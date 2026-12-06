@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
 import { getStockOptions } from "../options";
 import { AdjustmentForm } from "../stock-forms";
 
@@ -13,26 +16,32 @@ export default async function AdjustStockPage() {
         : null;
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link href="/stock" className={backLinkClass}>
           ← Stock
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Adjust stock
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Correct a balance with a signed quantity and a reason.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            title="Adjust stock"
+            subtitle="Correct a balance with a signed quantity and a reason. The original movements stay in the ledger."
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
+      <Panel>
+        <PanelHeader
+          title="Adjustment"
+          description="Negative quantities remove stock; positive quantities add it. A reason is required for the audit trail."
+        />
         {blocked ? (
-          <p className="text-muted-foreground text-sm">{blocked}</p>
+          <EmptyState title="Not ready to adjust" description={blocked} />
         ) : (
-          <AdjustmentForm locations={locations} catalog={catalog} />
+          <div className="px-4 py-4 sm:px-5">
+            <AdjustmentForm locations={locations} catalog={catalog} />
+          </div>
         )}
-      </section>
+      </Panel>
     </div>
   );
 }

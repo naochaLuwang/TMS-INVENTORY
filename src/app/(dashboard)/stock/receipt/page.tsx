@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
 import { getStockOptions } from "../options";
 import { ReceiptForm } from "../stock-forms";
 
@@ -13,26 +16,32 @@ export default async function ReceiveStockPage() {
         : null;
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link href="/stock" className={backLinkClass}>
           ← Stock
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Receive stock
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Add stock received from a supplier or another source.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            title="Receive stock"
+            subtitle="Add stock received from a supplier or another source. Buy through purchase orders when the receipt needs a GRN and landed cost."
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
+      <Panel>
+        <PanelHeader
+          title="Direct receipt"
+          description="The unit cost updates the moving weighted average for this batch and location."
+        />
         {blocked ? (
-          <p className="text-muted-foreground text-sm">{blocked}</p>
+          <EmptyState title="Not ready to receive" description={blocked} />
         ) : (
-          <ReceiptForm locations={locations} catalog={catalog} />
+          <div className="px-4 py-4 sm:px-5">
+            <ReceiptForm locations={locations} catalog={catalog} />
+          </div>
         )}
-      </section>
+      </Panel>
     </div>
   );
 }

@@ -208,6 +208,29 @@ Built (scope reduced to the conservation-critical flow):
   under "Single-step transfers" on `/transfers`, so ledger history is never
   hidden by the document flow.
 
+## UI redesign (foundations complete)
+
+Scope agreed 2026-12-06: refresh the design system and app shell, then the eight
+highest-traffic screens, before Phase 4 features are built on top. Pointer and
+phone are treated as equal targets on every redesigned screen.
+
+- [x] Design tokens: surface ramp, brand tint scale (success/warning/danger/info
+      soft), Geist Sans + Geist Mono via `next/font`, accent focus ring,
+      reduced-motion and print rules.
+- [x] Shared primitives in `src/components/ui/`: `PageHeader`, `Panel` +
+      `PanelHeader`, `StatusBadge` (status → labelled tone), `DataTable`
+      (dense desktop table and mobile cards from one column spec), `Stat` +
+      `StatGrid`, `EmptyState`.
+- [x] Shell: grouped sidebar with icons and an accent active marker, sticky top
+      bar with a ⌘K command palette, mobile bottom tab bar with a "More" sheet.
+- [x] Screens rebuilt: Overview (action dashboard from real queries), Stock,
+      Products, Product detail, Transfers, Transfer detail, Procurement hub and
+      the opening/receipt/adjustment forms.
+- [ ] Remaining screens (requisitions, purchase orders, goods receipts, returns,
+      suppliers, locations, import, challan, transfer form, sign-in) still use
+      the previous markup; migrate them to the shared primitives next.
+- [ ] Visual check at 390/768/1440 px not run (Playwright still pending).
+
 ## Phase 4 — Inventory control
 
 Stock counts (full/cycle/blind, freeze policy), expiry dashboards and quarantine,

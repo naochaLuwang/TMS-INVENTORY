@@ -1,8 +1,116 @@
 import Link from "next/link";
 import { listTransfers } from "@/modules/transfers/server";
 import { listTransfers as listSingleStepTransfers } from "@/modules/inventory/server";
-import { formatDateTime, formatLabel } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, type Column } from "@/components/ui/data-table";
 import { buttonLinkClass } from "@/components/shared/form";
+import type { TransferRow } from "@/modules/transfers/server";
+import type { TransferRow as SingleStepRow } from "@/modules/inventory/server";
+
+const documentColumns: Column<TransferRow>[] = [
+  {
+    key: "transferNo",
+    header: "Transfer",
+    primary: true,
+    cell: (row) => (
+      <Link
+        href={`/transfers/${row.id}`}
+        className="font-mono text-[12.5px] font-medium hover:underline"
+      >
+        {row.transferNo}
+      </Link>
+    ),
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (row) => <StatusBadge status={row.status} />,
+  },
+  {
+    key: "from",
+    header: "From",
+    cell: (row) => row.sourceLocationName,
+  },
+  {
+    key: "to",
+    header: "To",
+    cell: (row) => row.destinationLocationName,
+  },
+  {
+    key: "lines",
+    header: "Lines",
+    align: "right",
+    cell: (row) => row.lineCount,
+  },
+  {
+    key: "units",
+    header: "Units",
+    align: "right",
+    cell: (row) => row.totalQty,
+  },
+  {
+    key: "created",
+    header: "Created",
+    cell: (row) => (
+      <span className="text-muted-foreground">
+        {formatDateTime(row.createdAt)}
+      </span>
+    ),
+  },
+  {
+    key: "reference",
+    header: "Reference",
+    hideOnMobile: true,
+    cell: (row) => (
+      <span className="text-muted-foreground">{row.referenceNo ?? "—"}</span>
+    ),
+  },
+];
+
+const singleStepColumns: Column<SingleStepRow>[] = [
+  {
+    key: "posted",
+    header: "Posted",
+    primary: true,
+    cell: (row) => (
+      <span className="text-muted-foreground text-[12.5px]">
+        {formatDateTime(row.createdAt)}
+      </span>
+    ),
+  },
+  {
+    key: "from",
+    header: "From",
+    cell: (row) => row.sourceLocationName,
+  },
+  {
+    key: "to",
+    header: "To",
+    cell: (row) => row.destinationLocationName,
+  },
+  {
+    key: "lines",
+    header: "Lines",
+    align: "right",
+    cell: (row) => row.lineCount,
+  },
+  {
+    key: "units",
+    header: "Units",
+    align: "right",
+    cell: (row) => row.totalQty,
+  },
+  {
+    key: "reference",
+    header: "Reference",
+    cell: (row) => (
+      <span className="text-muted-foreground">{row.referenceNo ?? "—"}</span>
+    ),
+  },
+];
 
 export default async function TransfersPage() {
   const [transfers, singleStep] = await Promise.all([
@@ -11,138 +119,52 @@ export default async function TransfersPage() {
   ]);
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Transfers</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            Reserve, dispatch and receive stock between locations. In-transit
-            stock is tracked until the destination receives it.
-          </p>
-        </div>
-        <Link href="/transfers/new" className={buttonLinkClass}>
-          New transfer
-        </Link>
-      </div>
+    <div className="space-y-6 sm:space-y-7">
+      <PageHeader
+        eyebrow="Transfers"
+        title="Transfers"
+        subtitle="Reserve, dispatch and receive stock between locations. In-transit stock is tracked until the destination receives it."
+        actions={
+          <Link href="/transfers/new" className={buttonLinkClass}>
+            New transfer
+          </Link>
+        }
+      />
 
-      <section className="bg-surface rounded-md border">
-        <div className="border-border border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">Transfer documents</h2>
-        </div>
-        {transfers.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-6 text-sm">
-            No transfer documents yet. Create the first one.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-muted-foreground border-border border-b text-left text-[11px] tracking-wide uppercase">
-                  <th className="px-4 py-2 font-medium">Transfer</th>
-                  <th className="px-4 py-2 font-medium">Created</th>
-                  <th className="px-4 py-2 font-medium">From</th>
-                  <th className="px-4 py-2 font-medium">To</th>
-                  <th className="px-4 py-2 text-right font-medium">Lines</th>
-                  <th className="px-4 py-2 text-right font-medium">Units</th>
-                  <th className="px-4 py-2 font-medium">Reference</th>
-                  <th className="px-4 py-2 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {transfers.map((transfer) => (
-                  <tr
-                    key={transfer.id}
-                    className="border-border border-b last:border-0"
-                  >
-                    <td className="px-4 py-2.5 font-medium">
-                      <Link
-                        href={`/transfers/${transfer.id}`}
-                        className="hover:underline"
-                      >
-                        {transfer.transferNo}
-                      </Link>
-                    </td>
-                    <td className="text-muted-foreground px-4 py-2.5 whitespace-nowrap">
-                      {formatDateTime(transfer.createdAt)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {transfer.sourceLocationName}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {transfer.destinationLocationName}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {transfer.lineCount}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {transfer.totalQty}
-                    </td>
-                    <td className="text-muted-foreground px-4 py-2.5">
-                      {transfer.referenceNo ?? "—"}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {formatLabel(transfer.status)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Panel>
+        <PanelHeader
+          title="Transfer documents"
+          description="Draft → reserved → dispatched → received, with discrepancies kept visible."
+        />
+        <DataTable
+          columns={documentColumns}
+          rows={transfers}
+          getKey={(row) => row.id}
+          caption="Transfer documents"
+          emptyTitle="No transfer documents yet"
+          emptyDescription="Create a draft, reserve it, then dispatch and receive."
+          emptyAction={
+            <Link href="/transfers/new" className={buttonLinkClass}>
+              New transfer
+            </Link>
+          }
+        />
+      </Panel>
 
       {singleStep.length > 0 ? (
-        <section className="bg-surface rounded-md border">
-          <div className="border-border border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">Single-step transfers</h2>
-            <p className="text-muted-foreground mt-0.5 text-xs">
-              Posted with the earlier one-step transfer and already moved in
-              full. They have no draft, dispatch or receipt stage, and cannot be
-              received or cancelled here.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-muted-foreground border-border border-b text-left text-[11px] tracking-wide uppercase">
-                  <th className="px-4 py-2 font-medium">Posted</th>
-                  <th className="px-4 py-2 font-medium">From</th>
-                  <th className="px-4 py-2 font-medium">To</th>
-                  <th className="px-4 py-2 text-right font-medium">Lines</th>
-                  <th className="px-4 py-2 text-right font-medium">Units</th>
-                  <th className="px-4 py-2 font-medium">Reference</th>
-                </tr>
-              </thead>
-              <tbody>
-                {singleStep.map((transfer) => (
-                  <tr
-                    key={transfer.movementGroupId}
-                    className="border-border border-b last:border-0"
-                  >
-                    <td className="text-muted-foreground px-4 py-2.5 whitespace-nowrap">
-                      {formatDateTime(transfer.createdAt)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {transfer.sourceLocationName}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {transfer.destinationLocationName}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {transfer.lineCount}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      {transfer.totalQty}
-                    </td>
-                    <td className="text-muted-foreground px-4 py-2.5">
-                      {transfer.referenceNo ?? "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <Panel>
+          <PanelHeader
+            title="Single-step transfers"
+            description="Posted with the earlier one-step transfer and already moved in full. They have no draft, dispatch or receipt stage, and cannot be received or cancelled here."
+          />
+          <DataTable
+            columns={singleStepColumns}
+            rows={singleStep}
+            getKey={(row) => row.movementGroupId}
+            caption="Single-step transfers from the stock ledger"
+            emptyTitle="No single-step transfers"
+          />
+        </Panel>
       ) : null}
     </div>
   );

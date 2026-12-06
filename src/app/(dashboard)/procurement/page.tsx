@@ -6,6 +6,9 @@ import {
   listRequisitions,
   listSuppliers,
 } from "@/modules/procurement/server";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { Stat, StatGrid } from "@/components/ui/stat";
 import { secondaryLinkClass } from "@/components/shared/form";
 
 export default async function ProcurementPage() {
@@ -18,92 +21,160 @@ export default async function ProcurementPage() {
       listPurchaseReturns(),
     ]);
 
-  const cards = [
-    {
-      href: "/procurement/suppliers",
-      title: "Suppliers",
-      value: suppliers.filter((supplier) => supplier.isActive).length,
-      hint: "Active suppliers",
-    },
-    {
-      href: "/procurement/requisitions",
-      title: "Requisitions",
-      value: requisitions.filter((row) => row.status === "submitted").length,
-      hint: "Awaiting approval",
-    },
-    {
-      href: "/procurement/purchase-orders",
-      title: "Purchase orders",
-      value: orders.filter((row) =>
-        ["submitted", "approved", "ordered", "partially_received"].includes(
-          row.status,
-        ),
-      ).length,
-      hint: "Open orders",
-    },
-    {
-      href: "/procurement/goods-receipts",
-      title: "Goods receipts",
-      value: receipts.filter((row) => row.status === "draft").length,
-      hint: "Draft receipts to post",
-    },
-    {
-      href: "/procurement/returns",
-      title: "Purchase returns",
-      value: returns.filter((row) => row.status === "draft").length,
-      hint: "Draft returns to post",
-    },
-  ];
+  const activeSuppliers = suppliers.filter((supplier) => supplier.isActive);
+  const submittedRequisitions = requisitions.filter(
+    (row) => row.status === "submitted",
+  );
+  const openOrders = orders.filter((row) =>
+    ["submitted", "approved", "ordered", "partially_received"].includes(
+      row.status,
+    ),
+  );
+  const draftReceipts = receipts.filter((row) => row.status === "draft");
+  const draftReturns = returns.filter((row) => row.status === "draft");
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Procurement</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Suppliers, requisitions, purchase orders, receipts and returns. Only
-          posted receipts and returns change stock.
-        </p>
-      </div>
+    <div className="space-y-6 sm:space-y-7">
+      <PageHeader
+        eyebrow="Procurement"
+        title="Procurement"
+        subtitle="Suppliers, requisitions, purchase orders, receipts and returns. Only posted receipts and returns change stock."
+        actions={
+          <>
+            <Link
+              href="/procurement/suppliers/new"
+              className={secondaryLinkClass}
+            >
+              Add supplier
+            </Link>
+            <Link
+              href="/procurement/purchase-orders/new"
+              className={secondaryLinkClass}
+            >
+              New purchase order
+            </Link>
+            <Link
+              href="/procurement/requisitions/new"
+              className={secondaryLinkClass}
+            >
+              New requisition
+            </Link>
+          </>
+        }
+      />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => (
-          <Link
-            key={card.href}
-            href={card.href}
-            className="bg-surface hover:border-border-strong rounded-md border px-4 py-4"
-          >
-            <p className="text-muted-foreground text-[13px]">{card.title}</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">
-              {card.value}
-            </p>
-            <p className="text-muted-foreground mt-0.5 text-xs">{card.hint}</p>
-          </Link>
-        ))}
-      </div>
+      <StatGrid>
+        <Stat
+          label="Active suppliers"
+          value={activeSuppliers.length}
+          hint={`${suppliers.length} total`}
+          href="/procurement/suppliers"
+        />
+        <Stat
+          label="Requisitions"
+          value={submittedRequisitions.length}
+          hint="Awaiting approval"
+          href="/procurement/requisitions"
+          tone={submittedRequisitions.length > 0 ? "warning" : "default"}
+        />
+        <Stat
+          label="Open orders"
+          value={openOrders.length}
+          hint={`${orders.length} purchase orders`}
+          href="/procurement/purchase-orders"
+        />
+        <Stat
+          label="To post"
+          value={draftReceipts.length + draftReturns.length}
+          hint={`${draftReceipts.length} receipt${draftReceipts.length === 1 ? "" : "s"} · ${draftReturns.length} return${draftReturns.length === 1 ? "" : "s"}`}
+          href="/procurement/goods-receipts"
+          tone={
+            draftReceipts.length + draftReturns.length > 0
+              ? "warning"
+              : "default"
+          }
+        />
+      </StatGrid>
 
-      <section className="bg-surface rounded-md border p-4">
-        <h2 className="text-sm font-semibold">Quick actions</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Link
-            href="/procurement/suppliers/new"
-            className={secondaryLinkClass}
-          >
-            Add supplier
-          </Link>
-          <Link
-            href="/procurement/purchase-orders/new"
-            className={secondaryLinkClass}
-          >
-            New purchase order
-          </Link>
-          <Link
-            href="/procurement/requisitions/new"
-            className={secondaryLinkClass}
-          >
-            New requisition
-          </Link>
-        </div>
-      </section>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Panel>
+          <PanelHeader
+            title="Inbound documents"
+            description="Requisition → purchase order → goods receipt."
+          />
+          <ul className="divide-border divide-y text-[13px]">
+            {[
+              {
+                href: "/procurement/requisitions",
+                label: "Requisitions",
+                value: requisitions.length,
+              },
+              {
+                href: "/procurement/purchase-orders",
+                label: "Purchase orders",
+                value: orders.length,
+              },
+              {
+                href: "/procurement/goods-receipts",
+                label: "Goods receipts",
+                value: receipts.length,
+              },
+            ].map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className="hover:bg-surface-muted/60 flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                >
+                  <span>{item.label}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {item.value}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel>
+          <PanelHeader
+            title="Outbound documents"
+            description="Supplier returns and posted corrections."
+          />
+          <ul className="divide-border divide-y text-[13px]">
+            <li>
+              <Link
+                href="/procurement/returns"
+                className="hover:bg-surface-muted/60 flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+              >
+                <span>Purchase returns</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {returns.length}
+                </span>
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/procurement/returns/new"
+                className="hover:bg-surface-muted/60 flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+              >
+                <span>Create a purchase return</span>
+                <span className="text-muted-foreground">→</span>
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/procurement/suppliers"
+                className="hover:bg-surface-muted/60 flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+              >
+                <span>Supplier list</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {suppliers.length}
+                </span>
+              </Link>
+            </li>
+          </ul>
+        </Panel>
+      </div>
     </div>
   );
 }

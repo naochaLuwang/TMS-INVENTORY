@@ -1,7 +1,9 @@
-import Link from "next/link";
+import { LogOut } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { signOut } from "@/lib/auth/actions";
 import { SidebarNav } from "@/components/shared/sidebar-nav";
+import { TopBar } from "@/components/shared/top-bar";
+import { MobileNav } from "@/components/shared/mobile-nav";
 
 export default async function DashboardLayout({
   children,
@@ -10,50 +12,54 @@ export default async function DashboardLayout({
 
   return (
     <div className="min-h-screen lg:flex">
-      <aside className="border-border bg-surface hidden w-[232px] shrink-0 border-r lg:block">
-        <div className="px-4 py-4">
-          <Link href="/" className="text-sm font-semibold tracking-tight">
-            TMS Inventory
-          </Link>
+      <aside className="border-border bg-surface sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r lg:flex">
+        <div className="border-border flex h-14 items-center gap-2.5 border-b px-4">
+          <span className="bg-primary text-primary-foreground grid size-7 shrink-0 place-items-center rounded-md text-[10px] font-semibold tracking-wide">
+            TMS
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-semibold tracking-tight">
+              TMS Inventory
+            </p>
+            <p className="text-muted-foreground truncate text-[11px]">
+              THE MAKEUP STORE
+            </p>
+          </div>
         </div>
-        <div className="px-2">
+
+        <div className="flex-1 overflow-y-auto py-4">
           <SidebarNav />
+        </div>
+
+        <div className="border-border border-t px-4 py-3">
+          <p className="text-muted-foreground truncate text-[11px]">
+            Signed in as {user.email}
+          </p>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="border-border bg-surface sticky top-0 z-10 border-b">
-          <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
-            <Link
-              href="/"
-              className="text-sm font-semibold tracking-tight lg:hidden"
-            >
-              TMS Inventory
-            </Link>
-            <div className="hidden min-w-0 flex-1 lg:block" />
-            <div className="flex items-center gap-3">
-              <span className="text-muted-foreground hidden max-w-[220px] truncate text-[13px] sm:inline">
-                {user.email}
-              </span>
-              <form action={signOut}>
-                <button
-                  type="submit"
-                  className="border-border hover:bg-surface-muted h-8 rounded-md border px-3 text-[13px]"
-                >
-                  Sign out
-                </button>
-              </form>
-            </div>
-          </div>
-          <div className="border-border border-t px-2 py-1.5 lg:hidden">
-            <SidebarNav />
-          </div>
-        </header>
+        <TopBar
+          email={user.email ?? ""}
+          accountSlot={
+            <form action={signOut}>
+              <button
+                type="submit"
+                className="border-border text-muted-foreground hover:text-foreground inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] transition-colors"
+              >
+                <LogOut className="size-3.5" aria-hidden />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            </form>
+          }
+        />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 lg:pb-10">
           {children}
         </main>
       </div>
+
+      <MobileNav />
     </div>
   );
 }

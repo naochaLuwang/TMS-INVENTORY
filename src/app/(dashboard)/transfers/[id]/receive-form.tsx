@@ -82,14 +82,18 @@ export function ReceiveForm({
                   </span>
                 </p>
                 <p className="text-muted-foreground text-xs">
-                  Outstanding{" "}
+                  Still in transit{" "}
                   <span className="text-foreground font-medium tabular-nums">
                     {line.outstanding}
                   </span>
                 </p>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Field label="Received (sellable)" htmlFor={`rec-${line.id}`}>
+                <Field
+                  label="Received (sellable)"
+                  htmlFor={`rec-${line.id}`}
+                  hint="Adds sellable stock at the destination."
+                >
                   <input
                     id={`rec-${line.id}`}
                     type="number"
@@ -102,7 +106,11 @@ export function ReceiveForm({
                     }
                   />
                 </Field>
-                <Field label="Damaged" htmlFor={`dmg-${line.id}`}>
+                <Field
+                  label="Damaged"
+                  htmlFor={`dmg-${line.id}`}
+                  hint="Stored as damaged, never sellable."
+                >
                   <input
                     id={`dmg-${line.id}`}
                     type="number"
