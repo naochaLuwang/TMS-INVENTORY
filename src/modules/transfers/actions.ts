@@ -1,0 +1,124 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { firstIssue } from "@/lib/validation/common";
+import { toActionError } from "@/lib/errors/app-error";
+import {
+  cancelTransfer,
+  closeTransfer,
+  createTransfer,
+  dispatchTransfer,
+  receiveTransfer,
+  reserveTransfer,
+  resolveDiscrepancy,
+  transitionTransfer,
+} from "./server";
+import {
+  closeTransferSchema,
+  createTransferSchema,
+  receiveTransferSchema,
+  resolveDiscrepancySchema,
+  transitionTransferSchema,
+} from "./schemas";
+
+export type FormState = { error?: string; correlationId?: string };
+
+function parse(formData: FormData): Record<string, unknown> {
+  const raw: Record<string, unknown> = Object.fromEntries(formData);
+  if (typeof raw.lines === "string") {
+    try {
+      raw.lines = JSON.parse(raw.lines);
+    } catch {
+      raw.lines = [];
+    }
+  }
+  return raw;
+}
+
+function refresh(id: string) {
+  revalidatePath("/transfers");
+  revalidatePath(`/transfers/${id}`);
+  revalidatePath("/stock");
+}
+
+export async function createTransferAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = createTransferSchema.safeParse(parse(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  let transferId: string;
+  try {
+    const result = await createTransfer(parsed.data, crypto.randomUUID());
+    transferId = result.transfer_id;
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/transfers");
+  redirect(`/transfers/${transferId}`);
+}
+
+export async function transitionTransferAction(
+  formData: FormData,
+): Promise<void> {
+  const parsed = transitionTransferSchema.safeParse(parse(formData));
+  if (!parsed.success) return;
+  await transitionTransfer(parsed.data, crypto.randomUUID());
+  refresh(parsed.data.id);
+}
+
+export async function resolveDiscrepancyAction(
+  formData: FormData,
+): Promise<void> {
+  const parsed = resolveDiscrepancySchema.safeParse(parse(formData));
+  if (!parsed.success) return;
+  await resolveDiscrepancy(parsed.data, crypto.randomUUID());
+  refresh(parsed.data.transferId);
+}
+
+export async function reserveTransferAction(formData: FormData): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  await reserveTransfer(id, crypto.randomUUID());
+  refresh(id);
+}
+
+export async function dispatchTransferAction(
+  formData: FormData,
+): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  await dispatchTransfer(id, crypto.randomUUID());
+  refresh(id);
+}
+
+export async function cancelTransferAction(formData: FormData): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  await cancelTransfer(id, crypto.randomUUID());
+  refresh(id);
+}
+
+export async function closeTransferAction(formData: FormData): Promise<void> {
+  const parsed = closeTransferSchema.safeParse(parse(formData));
+  if (!parsed.success) return;
+  await closeTransfer(parsed.data, crypto.randomUUID());
+  refresh(parsed.data.transferId);
+}
+
+export async function receiveTransferAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = receiveTransferSchema.safeParse(parse(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  try {
+    await receiveTransfer(parsed.data, crypto.randomUUID());
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  refresh(parsed.data.transferId);
+  redirect(`/transfers/${parsed.data.transferId}`);
+}
