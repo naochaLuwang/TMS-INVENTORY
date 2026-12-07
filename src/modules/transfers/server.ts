@@ -26,6 +26,7 @@ export type TransferRow = {
   destinationLocationName: string;
   referenceNo: string | null;
   createdAt: string;
+  dispatchedAt: string | null;
   lineCount: number;
   totalQty: number;
 };
@@ -74,7 +75,7 @@ export async function listTransfers(): Promise<TransferRow[]> {
   const { data, error } = await supabase
     .from("stock_transfers")
     .select(
-      "id, transfer_no, status, reference_no, created_at, source:locations!stock_transfers_source_location_id_fkey(name), destination:locations!stock_transfers_destination_location_id_fkey(name), stock_transfer_items(requested_qty)",
+      "id, transfer_no, status, reference_no, created_at, dispatched_at, source:locations!stock_transfers_source_location_id_fkey(name), destination:locations!stock_transfers_destination_location_id_fkey(name), stock_transfer_items(requested_qty)",
     )
     .order("created_at", { ascending: false })
     .limit(100);
@@ -96,6 +97,7 @@ export async function listTransfers(): Promise<TransferRow[]> {
       destinationLocationName: destination?.name ?? "",
       referenceNo: row.reference_no as string | null,
       createdAt: row.created_at as string,
+      dispatchedAt: row.dispatched_at as string | null,
       lineCount: items.length,
       totalQty: items.reduce((sum, item) => sum + item.requested_qty, 0),
     };

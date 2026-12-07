@@ -13,6 +13,8 @@ export default defineConfig([
       "playwright-report/**",
       "test-results/**",
       "next-env.d.ts",
+      // Vendored third-party skills are not ours to lint.
+      ".agents/skills/**",
     ],
   },
 ]);

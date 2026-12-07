@@ -48,6 +48,13 @@ export type MovementRow = {
   batchNo: string | null;
 };
 
+export type MovementFlowRow = {
+  createdAt: string;
+  movementType: string;
+  signedQty: number;
+  sku: string;
+};
+
 export type TransferRow = {
   movementGroupId: string;
   createdAt: string;
@@ -176,6 +183,40 @@ export async function listMovementsForVariants(
   if (error) throw fromDbError(error);
 
   return (data ?? []).map((row) => mapMovement(row));
+}
+
+/**
+ * Ledger rows inside a reporting window for the overview charts and insights.
+ * Capped, and the caller is told when the cap was hit so totals are never
+ * presented as complete when they are not.
+ */
+export async function listMovementFlow(
+  fromIso: string,
+  toIso: string,
+  limit = 2000,
+): Promise<{ rows: MovementFlowRow[]; truncated: boolean }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("inventory_movements")
+    .select("created_at, movement_type, signed_qty, product_variants(sku)")
+    .gte("created_at", fromIso)
+    .lt("created_at", toIso)
+    .order("created_at", { ascending: false })
+    .limit(limit + 1);
+
+  if (error) throw fromDbError(error);
+
+  const rows = (data ?? []).map((row) => {
+    const variant = one(row.product_variants as Nested<{ sku: string }>);
+    return {
+      createdAt: row.created_at as string,
+      movementType: row.movement_type as string,
+      signedQty: row.signed_qty as number,
+      sku: variant?.sku ?? "",
+    };
+  });
+
+  return { rows: rows.slice(0, limit), truncated: rows.length > limit };
 }
 
 export async function listTransfers(): Promise<TransferRow[]> {

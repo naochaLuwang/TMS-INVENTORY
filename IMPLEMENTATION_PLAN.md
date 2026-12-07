@@ -226,10 +226,112 @@ phone are treated as equal targets on every redesigned screen.
 - [x] Screens rebuilt: Overview (action dashboard from real queries), Stock,
       Products, Product detail, Transfers, Transfer detail, Procurement hub and
       the opening/receipt/adjustment forms.
-- [ ] Remaining screens (requisitions, purchase orders, goods receipts, returns,
-      suppliers, locations, import, challan, transfer form, sign-in) still use
-      the previous markup; migrate them to the shared primitives next.
+- [x] Remaining screens migrated to the same primitives: requisitions,
+      purchase orders (list, detail, receive), goods receipts (list, detail),
+      purchase returns, suppliers, locations, catalogue new/edit, import,
+      printable challan, transfer form, sign-in, and the route error/loading
+      states. No page still uses the old `bg-surface rounded-md border` panel.
+- [x] Overview dashboard: IST date filter (today / 7 / 30 / 90 days) driving a
+      ledger-flow column chart, movement mix, value by location and four exception
+      insights (expired stock, expiry within 30 days, stalled transfers, idle stock).
+      Eight KPI figures cover availability, reservations, in-transit stock, value,
+      expiry at risk and period in/out/net. Balance metrics are labelled as a current
+      snapshot; inbound/outbound totals exclude internal transfers so they equal the
+      real change in owned stock. Charts are server-rendered — no chart dependency
+      added. Flow is read from at most the latest 2,000 ledger rows per period and
+      says so when the cap is hit.
 - [ ] Visual check at 390/768/1440 px not run (Playwright still pending).
+
+## Phase 3.5 — Role-based inter-branch transfer requests (planned, not built)
+
+Goal: a branch employee can see what other branches and warehouses hold and ask for
+stock; only a manager who controls the source stock can approve it.
+
+### Already exists — reuse, do not rebuild
+
+- Lifecycle and approval stages: `draft → requested (submit) → approved (approve) →
+picking (reserve) → packed (pack) → in_transit → partially_received/received →
+closed`, plus `cancelled`. `transition_transfer` implements submit/approve/reject/
+  pack with idempotency, `FOR UPDATE` and audit rows; reject requires a reason.
+- `reserve_transfer` only runs from `approved`, so approving reserves nothing and
+  dispatch stays the only stock movement in the flow.
+- RLS already scopes `stock_transfers` to the source **or** destination location, so a
+  requester at the destination can see their own request.
+
+### Gaps
+
+| #   | Gap                                                                                                                                                        | Consequence today                                                        |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| G1  | `create_transfer` requires `inventory.transfer` **and** location access on both source and destination; `branch_associate` has neither for another branch. | No employee can request stock from another location.                     |
+| G2  | `transition_transfer` checks only `inventory.transfer` + source access for every action.                                                                   | Requester and approver are the same permission; no separation of duties. |
+| G3  | `inventory_balances` is readable only for assigned locations.                                                                                              | Nobody can see what other branches hold, so a request cannot be sized.   |
+| G4  | The transfer form needs a source the user already controls.                                                                                                | There is no request screen at all.                                       |
+
+### Design
+
+1. **Permissions** (one additive migration): `transfer.request` (raise a request naming
+   another location as source) and `transfer.approve` (approve/reject a request whose
+   source you control). `inventory.transfer` stays the source-side execution right
+   (reserve, pack, dispatch). Mapping: `transfer.request` → branch_associate,
+   branch_manager, warehouse_associate, warehouse_manager, inventory_manager;
+   `transfer.approve` → branch_manager, warehouse_manager, inventory_manager; owners and
+   super admins pass through `has_location_access`.
+2. **New RPC `request_transfer(p_payload, p_idempotency_key)`**: requires
+   `transfer.request` + destination access; source must be an active `branch` or
+   `warehouse` (never `in_transit`, a zone or the same location); inserts the document in
+   `requested` (requester is `created_by`), validates each variant, writes
+   `transfer.requested` to `audit_logs`. No balance or ledger rows. A separate RPC is
+   preferred over relaxing `create_transfer` because it keeps the existing
+   both-ends-owned path unchanged and makes the cross-location path auditable by
+   construction.
+3. **`transition_transfer` permission split** (same signature): `submit` needs
+   `transfer.request` or `inventory.transfer`; `approve`/`reject` need
+   `transfer.approve` + source access; `pack` needs `inventory.transfer` + source access.
+4. **Cross-location visibility RPC `list_network_availability(p_query, p_location_id)`**:
+   `security definer`, fixed `search_path`, `EXECUTE` to authenticated only, requires
+   `transfer.request`; returns location code/name/type, variant SKU/name and
+   `available = on_hand - reserved` for `classification = 'sellable'`, excluding
+   `IN-TRANSIT`; omits unit cost, batches and actor data. A `security_invoker` view plus
+   a permissive balances policy was rejected: it would expose cost and batch detail to
+   every branch and widen RLS permanently.
+5. **Screens**: `/transfers/request` (source picker, SKU search with availability at the
+   chosen source, lines, reason); an "Awaiting approval" filter on `/transfers` for
+   holders of `transfer.approve`; Approve/Reject on transfer detail for source approvers
+   (reject already requires a reason); a "Stock across locations" panel on product
+   detail; one dashboard "Needs attention" row when requests await the viewer's
+   approval.
+6. **Optional**: `stock_transfers.approved_by` / `approved_at` columns for the detail
+   page. Skip them unless the UI needs them — `audit_logs` already records actor, action
+   and reason.
+
+### Decisions needing sign-off
+
+| #   | Question                                    | Recommendation                                                                                        | Why                                                                                   |
+| --- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| D1  | Who approves a request?                     | **Decided 2026-12-07:** holder of `transfer.approve` at the source location; owner/super admin global | The location giving up the stock carries the risk and the availability check.         |
+| D2  | Exact quantities across branches, or bands? | **Decided:** exact available quantity, never unit cost                                                | Needed to size a request; cost stays private to the owning location.                  |
+| D3  | Reserve stock at approval?                  | **Decided:** no — reserve stays at picking                                                            | Approval-time reservations need the reservation expiry sweep that does not exist yet. |
+| D4  | May any branch request from any location?   | **Decided:** yes, any active branch or warehouse                                                      | Add a location-group filter only when branches are actually grouped by ownership.     |
+| D5  | Who sees a request?                         | **Decided:** source and destination, as RLS already does; the approver sees requester and reason      | The requester needs status; the source needs the queue.                               |
+
+### Verification for the phase
+
+- Allowed/denied matrix: branch associate can request and cannot approve; branch manager
+  approves only where they hold source access; an in-transit or same-location source is
+  rejected.
+- Stock is untouched by request and approval (`on_hand_qty` and `reserved_qty` identical
+  before and after); only dispatch moves stock.
+- Two requests for the last unit can coexist; the second reserve fails cleanly with
+  `INSUFFICIENT_STOCK` and the document stays `approved` with a cancel path.
+- Audit rows for request/approve/reject; idempotent replay returns the same result; UI
+  has real loading/empty/denied states and is keyboard operable.
+
+### Size
+
+Permissions + `request_transfer` ≈ 1 day; approval split + availability RPC ≈ 1.5 days;
+request screen ≈ 2 days; approval queue, detail actions and dashboard row ≈ 1 day; tests
+(SQL matrix, Vitest, one Playwright path) ≈ 1.5 days; docs ≈ 0.5 day. Roughly 7 working
+days, database first so the rules are tested before any screen is built.
 
 ## Phase 4 — Inventory control
 

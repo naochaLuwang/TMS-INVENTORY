@@ -1,3 +1,6 @@
+# Vendored third-party skills keep their upstream formatting.
+.agents/skills/unslop
+
 node_modules
 .next
 out

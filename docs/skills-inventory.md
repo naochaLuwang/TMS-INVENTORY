@@ -32,6 +32,25 @@ All live under `.agents/skills/<name>/SKILL.md` in this repository.
 | `deployment-and-devops`           | This repo | Vercel, Supabase CLI, CI, environments, observability, rollback                           | `README.md`                                    |
 | `system-integration`              | This repo | E-commerce/POS/HRM adapters, imports, webhooks, reconciliation                            | `docs/risks.md` (R1, R9)                       |
 
+## Vendored third-party skills
+
+Copied into `.agents/skills/<name>` from upstream and kept byte-for-byte (excluded from
+Prettier in `.prettierignore`). They never override project rules: `AGENTS.md`,
+`DESIGN.md` and the repository-local skills above win on any conflict, and a vendored
+skill may not add dependencies, rewrite accepted design tokens or change inventory
+behaviour on its own.
+
+| Skill    | Source                             | Licence                                          | State                                                                                                        |
+| -------- | ---------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `unslop` | https://github.com/heydamir/unslop | CC BY 4.0 (credit Damir Sokolovsky, `@heydamir`) | Installed 2026-12-07. Design craft review only: spacing, colour, icons, copy, type, layout, details, motion. |
+
+`unslop` ships two optional Node scripts. `scripts/snapshot.mjs` and
+`scripts/story.mjs` need the `playwright` (or `playwright-core`) package resolvable
+from the project and, for the story video, `ffmpeg` on `PATH`. Neither is installed
+here, so both scripts exit with `Playwright is not installed`; the skill's audit and
+redline instructions work without them. Do not add Playwright as a production
+dependency for this — the project already has `@playwright/test` for its own checks.
+
 ## Skills available in the environment (not created here)
 
 Discovered in the agent environment; listed for awareness. They are not vendored into
