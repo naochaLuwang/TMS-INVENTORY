@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { can, requireCapability } from "@/lib/auth/viewer";
 import { listCatalog } from "@/modules/catalog/server";
 import { formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
@@ -96,6 +97,7 @@ const columns: Column<CatalogRow>[] = [
 ];
 
 export default async function CataloguePage() {
+  const viewer = await requireCapability("catalog.read");
   const items = await listCatalog();
 
   return (
@@ -105,14 +107,16 @@ export default async function CataloguePage() {
         title="Products"
         subtitle="Every SKU is a product with its own barcode, batches and movement history."
         actions={
-          <>
-            <Link href="/catalogue/import" className={secondaryLinkClass}>
-              Import
-            </Link>
-            <Link href="/catalogue/new" className={buttonLinkClass}>
-              Add product
-            </Link>
-          </>
+          can(viewer, "catalog.write") ? (
+            <>
+              <Link href="/catalogue/import" className={secondaryLinkClass}>
+                Import
+              </Link>
+              <Link href="/catalogue/new" className={buttonLinkClass}>
+                Add product
+              </Link>
+            </>
+          ) : null
         }
       />
 
@@ -129,9 +133,11 @@ export default async function CataloguePage() {
           emptyTitle="No products yet"
           emptyDescription="Add a product with its first batch, or import a CSV/XLSX file."
           emptyAction={
-            <Link href="/catalogue/new" className={buttonLinkClass}>
-              Add product
-            </Link>
+            can(viewer, "catalog.write") ? (
+              <Link href="/catalogue/new" className={buttonLinkClass}>
+                Add product
+              </Link>
+            ) : undefined
           }
         />
       </Panel>

@@ -27,17 +27,12 @@ insert into auth.users (
 
 insert into public.user_roles (user_id, role_id)
 select '11111111-1111-4111-8111-111111111111', id
-from public.roles where code = 'inventory_manager';
+from public.roles where code = 'owner';
 
 insert into public.locations (id, code, name, type)
 values
   ('22222222-2222-4222-8222-222222222222', 'T-SRC', 'Transfer Source', 'warehouse'),
   ('33333333-3333-4333-8333-333333333333', 'T-DST', 'Transfer Destination', 'branch');
-
-insert into public.user_locations (user_id, location_id)
-values
-  ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'),
-  ('11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333');
 
 insert into public.brands (id, name)
 values ('44444444-4444-4444-8444-444444444444', 'Transfer Brand');
@@ -173,8 +168,10 @@ select public.receive_transfer(
 
 insert into results
 select 'transfer rows are readable by an authorised member',
-  (select count(*) = 1 from public.stock_transfers)
-  and (select count(*) >= 1 from public.stock_transfer_items),
+  (select count(*) = 1 from public.stock_transfers
+   where id = (select (result ->> 'transfer_id')::uuid from t1))
+  and (select count(*) >= 1 from public.stock_transfer_items
+       where transfer_id = (select (result ->> 'transfer_id')::uuid from t1)),
   'select policies allow location-scoped reads';
 
 reset role;
@@ -229,7 +226,8 @@ select 'full receipt marks transfer received',
 insert into results
 select 'failed over-receipt leaves transit unchanged',
   (select coalesce(sum(on_hand_qty), 0) = 0 from public.inventory_balances
-   where location_id = (select id from transit)),
+   where variant_id = '66666666-6666-4666-8666-666666666666'
+     and location_id = (select id from transit)),
   'transit drained after valid final receipt';
 
 insert into results
@@ -310,7 +308,8 @@ select 'close returns residual to source and records discrepancy',
   (select status = 'closed' from public.stock_transfers
    where id = (select (result ->> 'transfer_id')::uuid from t2))
   and (select coalesce(sum(on_hand_qty), 0) = 0 from public.inventory_balances
-       where location_id = (select id from transit))
+       where variant_id = '66666666-6666-4666-8666-666666666666'
+         and location_id = (select id from transit))
   and (select count(*) = 1 from public.transfer_discrepancies
        where transfer_id = (select (result ->> 'transfer_id')::uuid from t2)
          and qty = 3 and status = 'open'),

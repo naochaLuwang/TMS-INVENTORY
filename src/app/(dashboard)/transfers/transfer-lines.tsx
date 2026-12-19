@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { inputClass, selectClass } from "@/components/shared/form";
+import {
+  inputClass,
+  secondaryButtonClass,
+  secondaryButtonSmClass,
+  selectClass,
+} from "@/components/shared/form";
 import { BarcodeScanner } from "@/components/shared/barcode-scanner";
 import { sortBatchesFefo } from "@/modules/inventory/fefo";
 import type { CatalogOption } from "../stock/stock-line-fields";
@@ -124,7 +129,7 @@ export function TransferLines({ catalog }: { catalog: CatalogOption[] }) {
                       : current.filter((item) => item.key !== line.key),
                   )
                 }
-                className="border-border hover:bg-surface-muted h-9 rounded-md border px-3 text-sm"
+                className={secondaryButtonSmClass}
               >
                 Remove
               </button>
@@ -136,7 +141,7 @@ export function TransferLines({ catalog }: { catalog: CatalogOption[] }) {
       <button
         type="button"
         onClick={() => setLines((current) => [...current, makeLine()])}
-        className="border-border bg-surface hover:bg-surface-muted h-9 rounded-md border px-3 text-sm font-medium"
+        className={secondaryButtonClass}
       >
         Add line
       </button>

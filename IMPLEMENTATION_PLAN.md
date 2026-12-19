@@ -3,18 +3,39 @@
 Living plan. Update after every meaningful change. Do not mark work done until its
 verification command has actually run.
 
-Status: Phase 1 and Phase 2 complete. Phase 3 (two-phase transfers) built:
-transfer documents with reserve → dispatch to in-transit → partial/damaged
-receive → close-with-discrepancy and cancel. Database verified by
-`supabase/tests/phase3_smoke.sql` (11/11) and `supabase db lint`; app gates
-(typecheck, lint, format, unit tests, build) pass. Transfer UI is not yet
-browser-tested (Playwright spec updated but not run). Approval/picking/packing
-stages, per-line multi-batch allocations and code immutability remain deferred;
-the printable transfer challan and discrepancy resolution are built.
-Adjustment approval workflow is deferred to Phase 4; pgTAP remains blocked by
-missing Docker.
-Public self-signup is disabled; staff accounts are admin-created.
-Last updated: 2026-12-06.
+Status: Phase 1, Phase 2 and Phase 3 (two-phase transfers) complete. Phase 3.5
+(role-based inter-branch transfer requests), Phase 3.6 (admin console), Phase
+3.7 (single-location accounts and strict location isolation), Phase 3.8
+(role-aware access and navigation) and Phase 3.9 (destination transfer receiving)
+are built: request
+→ approve/reject → reserve → pack → dispatch → receive, plus staff provisioning
+from `/admin` for owners/super admins. Phase 4.0 (stock adjustment approval) is
+built: submit → approve/post or reject, with the direct posting path closed to
+clients. Phase 4.1 (cycle stock counts) is built: snapshot → count → submit →
+approve (variance posted as one adjustment) or cancel. Phase 4.2 (expiry
+dashboard, quarantine, release and disposal) is built. Phase 4.3 (tester/GWP/
+sample conversions with approval) is built. Phase 4.4 (notification centre and
+approval inbox) is built. Phase 4.5 (replenishment: reorder rules, suggestions
+and transfer requests raised from them) is built. Phase 5 started: the reporting
+slice (stock valuation and movement history with CSV/XLSX export) is built;
+integrations are not started.
+Database verified by
+`supabase/tests/phase35_smoke.sql` (15/15), `phase3_smoke.sql` (14/14),
+`phase37_location_scope.sql` (4/4), `phase38_transfer_receive.sql` (6/6),
+`phase4_admin_smoke.sql` (11/11), `phase4_adjustment_approval.sql` (17/17),
+`phase4_stock_count.sql` (17/17), `phase4_quarantine.sql` (22/22),
+`phase4_conversions.sql` (19/19), `phase4_notifications.sql` (11/11),
+`phase4_replenishment.sql` (16/16) and `phase1_smoke.sql` (17/17) against the dev
+project; `supabase db lint`
+clean; app gates (typecheck, lint, format,
+unit tests, build) pass. Transfer and admin screens are not yet browser-tested
+(Playwright still pending).
+Adjustment approval, cycle counts, expiry/quarantine, tester/GWP conversions,
+the notification centre and replenishment are done. Full-count location freeze
+and blind count entry remain deferred. pgTAP remains blocked by missing Docker.
+Public self-signup is disabled; the first owner is bootstrapped in the Supabase
+Dashboard, then staff accounts are created from the admin console.
+Last updated: 2026-12-19.
 
 ## Blockers
 
@@ -136,7 +157,8 @@ receive → see balances and movements → approved adjustment.
       Product detail shows dated movement history including `From → To`.
       Note: immediate single-step transfer; superseded by the Phase 3 document
       flow (the RPC is retained for compatibility).
-- [ ] Adjustment approval workflow (Phase 4) — current adjustment posts immediately.
+- [x] Adjustment approval workflow (Phase 4.0): create → submit → approve/post or
+      reject. The direct posting RPC is closed to clients.
 - [x] Barcode scanning baseline: manual entry, keyboard-wedge (Enter), and camera via
       the native `BarcodeDetector` API (no extra dependency; unsupported browsers get
       a manual-entry fallback). Used on stock postings and transfers.
@@ -238,14 +260,61 @@ phone are treated as equal targets on every redesigned screen.
       expiry at risk and period in/out/net. Balance metrics are labelled as a current
       snapshot; inbound/outbound totals exclude internal transfers so they equal the
       real change in owned stock. Charts are server-rendered — no chart dependency
-      added. Flow is read from at most the latest 2,000 ledger rows per period and
-      says so when the cap is hit.
+      added. Flow is read from at most the latest 2,000 ledger rows per period and says so when the cap is hit.
+- [x] Stock screen rebuilt for catalogue scale: URL-driven search (SKU, product or
+      shade), a location filter and three views — by product (one row per product with
+      every location combined, sorted by value at cost), by batch, and movements —
+      each paged at 25 rows with server-rendered pagination. Balances are read in
+      pages up to 5,000 rows instead of being silently cut at 200, and both screens
+      say when that cap is hit. Ledger search and paging run in SQL, so a long history
+      is not read to show one page.
 - [ ] Visual check at 390/768/1440 px not run (Playwright still pending).
 
-## Phase 3.5 — Role-based inter-branch transfer requests (planned, not built)
+## Phase 3.5 — Role-based inter-branch transfer requests (built)
 
 Goal: a branch employee can see what other branches and warehouses hold and ask for
 stock; only a manager who controls the source stock can approve it.
+
+### Built
+
+- [x] Permissions `transfer.request` and `transfer.approve`, granted by role as
+      designed below; owner/super admin cover both. Migration `20261203001900`.
+- [x] `request_transfer` writes a `requested` document and audit row, requires
+      `transfer.request` + destination access, and accepts any active branch or
+      warehouse (never in-transit, a zone or the same location). No balance or
+      ledger rows.
+- [x] Request lines are variant + quantity; `request_transfer` allocates them across
+      the source's eligible batches in FEFO order at creation, so the existing
+      one-batch-per-line reserve/dispatch/receive path is unchanged. Reserve still
+      re-checks availability under lock and fails cleanly if stock has moved.
+- [x] `list_network_locations` and `list_network_availability` (security definer,
+      fixed `search_path`, authenticated only, `transfer.request` required). The
+      availability result omits unit cost, batch and actor data; excludes expired
+      batches and the in-transit location.
+- [x] `transition_transfer` permission split: submit (request/transfer + source
+      access), approve/reject (`transfer.approve` + source access), pack
+      (`inventory.transfer` + source access).
+- [x] `reserve_transfer` / `dispatch_transfer` now need source access only;
+      `close_transfer` / `resolve_transfer_discrepancy` accept either side when the
+      caller holds `inventory.transfer`.
+- [x] Screens: `/transfers/request` (source picker, live availability search, line
+      quantities, reason); "Awaiting your approval" panel on `/transfers`; detail
+      actions gated by capability (approve/reject vs pick/dispatch vs receive);
+      "Stock across locations" panel on product detail; overview insight when
+      requests await the viewer's approval. "Request stock" link shown only to
+      holders of `transfer.request`.
+- [x] Verified: `phase35_smoke.sql` 15/15 (FEFO split, no stock change on
+      request/approve, requester cannot approve, non-source approver denied,
+      same-location rejected, idempotent replay, reject with reason, expired/in-transit
+      excluded, conservation); `phase3_smoke.sql` still 14/14; `supabase db lint`
+      clean; typecheck, lint, format, 51 unit tests, build pass. Types regenerated.
+
+### Deferred / known gaps
+
+- A requester cannot withdraw their own request; cancel stays source-side.
+- Destination receipt still requires `inventory.transfer`, so a branch with only
+  `branch_manager`/`branch_associate` cannot receive (pre-existing; not changed here).
+- Playwright coverage for request/approval and the 390/768/1440 visual check.
 
 ### Already exists — reuse, do not rebuild
 
@@ -333,11 +402,334 @@ request screen ≈ 2 days; approval queue, detail actions and dashboard row ≈ 
 (SQL matrix, Vitest, one Playwright path) ≈ 1.5 days; docs ≈ 0.5 day. Roughly 7 working
 days, database first so the rules are tested before any screen is built.
 
+## Phase 3.6 — Admin console and staff provisioning (built)
+
+Goal: create and manage staff accounts from a separate admin area instead of
+running SQL, without exposing the service key to the browser.
+
+### Built
+
+- [x] Separate `(admin)` route group at `/admin` with its own shell; gated by
+      `admin.roles` (owner/super admin). Non-admins are redirected to `/`; the
+      Admin link appears only for them in the desktop and mobile nav.
+- [x] Staff list (name, email, type, locations, active) and create form with an
+      Admin/User account type. Admin maps to `super_admin`; User takes one
+      business role. Admin sets a temporary password (12–72 chars).
+- [x] Edit name/role/locations/active. Deactivation updates `profiles.is_active`
+      and applies a Supabase sign-in ban; activation removes the ban. Owner and
+      multi-role accounts are shown as SQL-managed and are not editable here.
+- [x] `admin_upsert_staff` (`security definer`, fixed `search_path`, authenticated
+      only) replaces roles/locations transactionally, validates roles and
+      active branch/warehouse locations, writes `audit_logs` (`staff.create` /
+      `staff.update`, before/after without secrets), and guards self-deactivation
+      and removal of the last active owner.
+- [x] Server action uses a server-only service-key client to create a confirmed
+      auth user (profile row comes from the existing trigger), then calls the RPC.
+      If assignment fails, the auth user is deleted (compensating rollback).
+- [x] `src/lib/supabase/admin.ts` is `server-only`; the secret key never reaches
+      the client bundle. Actions re-check `admin.roles` server-side; the RPC
+      enforces it again.
+- [x] Verified: `phase4_admin_smoke.sql` 10/10 (anon cannot execute; non-admin
+      denied; role/location replacement; audit actor; deactivation; self and
+      last-owner guards; unknown role/location rejected); `supabase db lint`
+      clean; typecheck, lint, 56 unit tests, format and build pass. Service-key
+      create/ban/delete verified against the dev project and cleaned up.
+
+### Deferred / known gaps
+
+- The first owner (and any recovery owner) is still bootstrapped in the Supabase
+  Dashboard + SQL. Multi-role accounts stay SQL-managed.
+- No email invites, password reset, permanent delete, audit viewer or bulk import.
+- Deactivation bans new sign-ins/refreshes, but an already-issued access token
+  keeps its read access until it expires; stock RPCs already reject inactive
+  users via `app.is_active_user()`.
+- No browser test of the admin screens yet.
+
+## Phase 3.7 — Single-location accounts and strict location isolation (built)
+
+Goal: every non-admin staff account belongs to exactly one location, and no
+branch can read or write another branch's stock, documents or procurement rows.
+
+### Built
+
+- [x] `user_locations_user_single_idx` unique index on `user_locations.user_id`
+      (guarded by a duplicate check in the migration). Owners/super admins still
+      see every location by role.
+- [x] `admin_upsert_staff` rejects more than one location and requires exactly
+      one for non-admin accounts (`VALIDATION_FAILED: one location per account`).
+- [x] Admin console location checkboxes replaced by a single select; org-wide
+      admins may leave it as "All locations (admin)".
+- [x] Parent-location RLS added to procurement child tables
+      (`purchase_requisition_items`, `purchase_order_items`,
+      `goods_receipt_items`, `purchase_return_items`, `purchase_order_events`),
+      closing a direct-Data-API path to another branch's rows. Stock, transfers
+      and parent procurement documents were already location-scoped.
+- [x] Catalogue, batches, suppliers and price history remain shared by design.
+- [x] Role capability matrix on the create/edit staff screens shows ticks and
+      crosses per feature, loaded from `roles` / `role_permissions`, with a note
+      that each role is limited to its own location.
+- [x] Verified: `phase37_location_scope.sql` 4/4 (other-location children
+      hidden, cross-location child write blocked, own-location children visible,
+      second location rejected); `phase4_admin_smoke.sql` 11/11; `phase3_smoke`
+      14/14 and `phase35_smoke` 15/15 still pass; `supabase db lint` clean.
+
+### Notes
+
+- `phase3_smoke.sql` now runs its source/destination transfer flow as an owner,
+  because a single-location non-admin can no longer hold both ends. Role-based
+  cross-location requests remain covered by `phase35_smoke.sql`.
+- The role matrix is informational; the database remains the source of truth for
+  permissions.
+
+## Phase 3.8 — Role-aware access and navigation (built)
+
+Goal: every visible action belongs to the signed-in role, and no module shows a
+dead end.
+
+### Built
+
+- [x] `src/lib/auth/viewer.ts` reads the viewer's permissions and accessible
+      location count once per request (`getViewer`, `can`, `canAny`,
+      `requireCapability`). The database remains the source of truth.
+- [x] Sidebar and mobile navigation are permission-aware. The mobile “More”
+      sheet keeps destinations only; creation shortcuts were removed. Empty
+      groups disappear, and Admin stays hidden from non-admins.
+- [x] Mutation pages redirect unauthorised direct visits: stock opening,
+      receipt and adjustment; catalogue new, import and edit; location new;
+      procurement create/edit/receive/return; and transfer creation.
+- [x] CTAs are hidden when unusable: stock CTAs, catalogue Add/Import/Edit,
+      location Add, procurement Add supplier/New PO/New requisition, supplier
+      edit/archive, requisition submit/approve/reject, PO actions, GRN post and
+      purchase-return actions, and transfer New transfer.
+- [x] “New transfer” is shown only with `inventory.transfer` and at least two
+      accessible business locations, so single-location staff see the request
+      flow instead of a blocked form.
+- [x] `runOperation` now performs an early permission check from the operation
+      name for unambiguous writes (catalogue, stock, locations, procurement and
+      transfer create/reserve/dispatch/cancel). RPCs still enforce permission
+      and location inside the transaction; state-dependent transfer transitions
+      defer to the RPC.
+- [x] The overview page only fetches and renders transfer and procurement data
+      the viewer may access. Header and empty-state actions follow the role, and
+      single-location accounts see “Request stock” instead of transfer creation.
+- [x] Transfer detail and challan pages apply the same module-access guard as
+      navigation. Earlier single-step transfer history stays available behind a
+      collapsed disclosure instead of competing with the two-phase workflow.
+- [x] Verified: typecheck, lint, format, 57 unit tests and build pass; DB smoke
+      suites still pass (`phase3` 14/14, `phase35` 15/15, `phase37` 4/4,
+      `phase4` 11/11). Browser verification is still pending.
+
+## Phase 3.9 — Destination transfer receiving (built)
+
+Goal: the location that receives stock can finish the transfer without access to
+the source location.
+
+### Built
+
+- [x] `receive_transfer` now requires `inventory.receive` at the destination
+      instead of `inventory.transfer` at both ends.
+- [x] `close_transfer` and `resolve_transfer_discrepancy` accept either
+      `inventory.receive` at the destination or `inventory.transfer` at the
+      source through `app.assert_transfer_receive_permission`.
+- [x] `getTransferCapabilities` reports receive and close from the new rules, so
+      receiving and close panels appear for branch managers at the destination.
+- [x] `runOperation` gates `transfers.receive` on `inventory.receive`; close and
+      discrepancy resolution defer to the RPC.
+- [x] Verified: `phase35_smoke.sql` now receives as a destination
+      `branch_manager` (15/15); `phase38_transfer_receive.sql` proves receipt,
+      short close, discrepancy resolution and denial for a request-only
+      associate (6/6); all earlier smoke suites and `supabase db lint` still
+      pass. Browser verification is still pending.
+
+### Deferred
+
+- Source-only roles still cannot close a transfer owned by a remote destination;
+  that is intentional until a source-side cancellation/dispute path is designed.
+
 ## Phase 4 — Inventory control
 
 Stock counts (full/cycle/blind, freeze policy), expiry dashboards and quarantine,
 tester/GWP conversions with approval, replenishment rules and requests, notification
 centre and approval inbox.
+
+### Phase 4.0 — Stock adjustment approval (built)
+
+Goal: corrections move no stock until a manager at the location approves them, and
+the direct post path cannot bypass the decision.
+
+- [x] Migration `20261203002400_adjustment_approval.sql`: `stock_adjustments` +
+      `stock_adjustment_items`, `adjustment_status` (`submitted`, `posted`,
+      `rejected`), RLS read-only for staff with the permission and location access.
+- [x] Permissions: `inventory.adjust` raises an adjustment (now also
+      `warehouse_associate` / `branch_associate`), `inventory.adjust.approve`
+      approves or rejects it (managers, owner/super admin), limited to the
+      document's location.
+- [x] `create_stock_adjustment` validates every line and writes the submitted
+      document with audit and idempotency; it never touches balances.
+- [x] `transition_stock_adjustment` is the single atomic posting operation:
+      approve locks the document, applies the signed lines in the shared lock order,
+      writes the ledger group, updates balances, status, audit and idempotency;
+      reject records a required reason and moves no stock.
+- [x] `post_adjustment` execution is revoked from clients (service_role only), so
+      the approval step cannot be bypassed.
+- [x] UI: `/stock/adjustments` list and `/stock/adjustments/[id]` detail with
+      approve/reject for approvers; the adjustment form now submits for approval.
+      Stock page links to the list.
+- [x] Verified: `phase4_adjustment_approval.sql` 17/17 (no stock on submit,
+      requester cannot approve, other-location approver denied, approval applies
+      the delta + ledger + status, idempotent replay, reject needs a reason and
+      moves no stock, over-removal rejected and document stays submitted, direct
+      RPC denied, audit rows); `phase1_smoke.sql` updated to the new flow (17/17);
+      `supabase db lint` clean; typecheck, lint, format, 62 unit tests and build
+      pass; types regenerated.
+- [ ] Browser verification of the adjustment screens.
+- [x] Phase 4.1 — Cycle stock counts (built): `start_stock_count` snapshots each
+      positive balance at the location, `save_stock_count_lines` records counted
+      quantities (no stock), `submit_stock_count` locks entry, and
+      `approve_stock_count` recomputes variance against the current balance and
+      posts one adjustment in the same transaction; `cancel_stock_count` moves no
+      stock. One open count per location; movements after `started_at` require
+      `p_acknowledge_movements`. UI: `/stock/counts` + `/stock/counts/[id]`.
+      Verified by `phase4_stock_count.sql` 17/17; permissions `inventory.count`
+      and `inventory.count.approve`.
+- [ ] Full-count location freeze and blind entry are deliberately deferred.
+- [x] Notifications (Phase 4.4) and replenishment (Phase 4.5) were built later
+      as their own slices.
+
+### Phase 4.2 — Expiry dashboard and quarantine (built)
+
+Goal: staff see what is close to expiry and isolate or write off stock safely,
+while expired batches never return to sellable.
+
+- [x] Migration `20261203002600_expiry_quarantine.sql`: permission
+      `inventory.quarantine` (owner, super admin, inventory manager, warehouse
+      manager, branch manager).
+- [x] `quarantine_stock` (one atomic RPC): moves available sellable units to the
+      `quarantined` classification at the same location in one ledger group
+      (sellable -q, quarantined +q, movement type `conversion`); reserved units
+      cannot be quarantined; reason required; idempotent; audit row.
+- [x] `resolve_quarantine` (one atomic RPC): `release` returns quarantined units
+      to sellable only if the batch is not expired in IST (otherwise
+      `BATCH_EXPIRED`); `dispose` posts a `disposal` movement and reduces total
+      stock; reason required; idempotent; audit row.
+- [x] Balances are locked in the shared order (quarantined before sellable);
+      existing balances, grants and RLS are unchanged (no new tables).
+- [x] Screens: `/stock/expiry` expiry dashboard (bands expired / 30 / 90 / 180 /
+      healthy, location and band filters, IST today) and `/stock/quarantine`
+      (quarantine form, quarantined list with release and dispose actions); links
+      from the Stock header. Client-side redirection is permission-gated in the
+      UI; the database still enforces permission and location.
+- [x] Verified: `phase4_quarantine.sql` 22/22 (permission and location denials,
+      reserved units blocked, conservation and ledger groups, idempotent replay
+      and mismatch, release/dispose effects, expired release rejected, direct
+      write denied, reconciliation zero, audit rows); `supabase db lint` exits 0
+      with two unused-variable warnings on the two new functions; types
+      regenerated; typecheck, lint, format, 74 unit tests and build pass.
+- [ ] Browser verification of the expiry and quarantine screens.
+- [ ] Moving expired sellable balances into the `expired` classification in bulk
+      is still manual (adjustment or quarantine flow); a scheduled sweep is not
+      built.
+
+### Phase 4.3 — Tester/GWP conversions (built)
+
+Goal: sellable units become testers, gifts with purchase or samples only through
+an approved document, conserving total units and value.
+
+- [x] Migration `20261203002700_stock_conversions.sql`: `stock_conversions` +
+      `stock_conversion_items`, `conversion_status` (`submitted`, `posted`,
+      `rejected`); source is always `sellable`, target is `tester`, `gwp` or
+      `sample`; RLS read-only for staff with the permission and location access.
+- [x] Permissions `inventory.convert` (associates and managers raise) and
+      `inventory.convert.approve` (managers, owner/super admin).
+- [x] `create_stock_conversion` validates every line (variant, batch ownership,
+      bin, non-expired source in IST), writes the submitted document with audit
+      and idempotency; it never touches balances.
+- [x] `transition_stock_conversion` is the single atomic posting operation:
+      approve locks the document, locks balances in the shared classification
+      order, rejects insufficient available stock, writes two ledger rows per
+      line (`conversion`, one group: sellable −q, target +q, source average cost
+      carried), updates status, audit and idempotency; reject records a required
+      reason and moves no stock.
+- [x] UI: `/stock/conversion` form, `/stock/conversions` list and
+      `/stock/conversions/[id]` detail with approve/reject for approvers; Stock
+      header link.
+- [x] Verified: `phase4_conversions.sql` 19/19 (no stock on submit, requester
+      cannot approve, other-location approver denied, approval splits balances
+      and conserves the ledger group, cost carried, idempotent replay, reject
+      needs a reason and moves no stock, over-conversion rejected and document
+      stays submitted, expired source rejected, direct insert denied,
+      reconciliation zero, audit rows); `supabase db lint` exits 0 (warning
+      only); types regenerated; typecheck, lint, format, 77 unit tests and build
+      pass.
+- [ ] Browser verification of the conversion screens.
+- [ ] Tester/GWP valuation (cost vs zero) is still an open question
+      (`docs/risks.md` R15); the mechanics carry cost until it is decided.
+
+### Phase 4.4 — Notification centre and approval inbox (built)
+
+Goal: approvals and decisions are visible without polling each document list,
+and notifications never become the source of truth.
+
+- [x] Migration `20261203002800_notifications.sql`: `notifications` (recipient,
+      kind, title, body, href, entity link, `dedupe_key`, `read_at`), unique
+      `(user_id, dedupe_key)`, indexes for newest-first and unread reads.
+- [x] RLS: users read their own rows only; column grant allows updating
+      `read_at` only. No client insert/delete.
+- [x] Definer helper `app.notify` (deduplicated insert, revoked from clients).
+- [x] Triggers on `stock_adjustments` and `stock_conversions` write notifications
+      in the same transaction: submission notifies approvers at that location
+      (not the requester); approval/rejection notifies the requester (not the
+      deciding actor). Delivery adapters stay out of scope.
+- [x] UI: `/notifications` inbox (unread first styling, mark read, mark all
+      read), linked from the sidebar and mobile menu.
+- [x] Verified: `phase4_notifications.sql` 11/11 (approver notified on submit,
+      requester and other locations not, requester notified on decision,
+      conversion submissions notify too, cross-user reads and updates denied,
+      own mark-read works, other columns not updatable, direct insert and
+      `app.notify` denied, dedupe key unique); `supabase db lint` exits 0;
+      types regenerated; typecheck, lint, format, 79 unit tests and build pass.
+- [ ] Email/WhatsApp/push delivery adapters are not built.
+- [ ] Counts and transfer requests do not yet emit notifications (extend the
+      same trigger pattern when needed).
+- [ ] Browser verification of the inbox.
+
+### Phase 4.5 — Replenishment (built)
+
+Goal: a location sets reorder points per product, sees exactly what fell below
+them, and requests the shortfall from another location without retyping lines.
+
+- [x] Migration `20261203002900_replenishment.sql`: permission
+      `inventory.replenish` (owner, super admin, inventory manager, warehouse
+      manager, branch manager); `reorder_rules` (per location + variant,
+      `reorder_point`, `target_qty`, `is_active`, unique per pair,
+      `target_qty > reorder_point`), RLS read-only for staff with the permission
+      and location access.
+- [x] `set_reorder_rule` (one atomic RPC): validates location type and active
+      variant, upserts the rule with audit (`reorder_rule.saved`) and
+      idempotency. It moves no stock and is not blocked by a location freeze.
+- [x] `list_replenishment_suggestions`: active rules where available sellable
+      stock (non-expired batches by IST date, minus reservations) is at or below
+      the reorder point; suggested quantity is `target - available`.
+- [x] Acting on a suggestion reuses the existing transfer-request workflow
+      (`request_transfer`): the source manager still approves, and reserve →
+      dispatch → receive moves the stock. No separate `replenishment_requests`
+      document is built; `stock_transfers` already carries approval and the
+      movement.
+- [x] UI: `/stock/replenishment` (location switch, rule form with edit prefill,
+      rules table, suggestion list with per-line quantities and a source
+      picker); linked from the Stock header.
+- [x] Verified: `phase4_replenishment.sql` 16/16 (permission and location
+      denials, rule upsert, idempotent replay and mismatch, target validation,
+      unknown variant, suggestion thresholds, inactive rule, expired batch
+      excluded, cross-location reads empty, direct insert denied, audit rows,
+      no stock moved); `supabase db lint` clean for the new functions; types
+      regenerated; typecheck, lint, format, 83 unit tests and build pass.
+- [ ] Browser verification of the replenishment screen.
+- [ ] Replenishment does not raise purchase requisitions for the warehouse
+      (supplier-side replenishment); only transfer requests are raised.
+- [ ] Suggestions do not account for in-transit or open transfer requests yet;
+      requesting the same line twice is possible until the first request is
+      approved.
 
 ## Phase 5 — Reporting and integrations
 
@@ -345,6 +737,41 @@ Reports (stock, movement, valuation, ageing, expiry, low/out/dead/slow/fast, tur
 shrinkage, audits, transfers, suppliers, tester/GWP) with export; e-commerce/POS/HRM
 adapters (CSV first, API only after verification), mapping, outbox, retries,
 reconciliation. Sales-dependent metrics labelled incomplete until sales data exists.
+
+### Phase 5.1 — Reporting (built slice)
+
+Goal: real reports over the ledger with exports, and no invented sales metrics.
+
+- [x] `/reports` index: links to the built reports and the existing expiry,
+      transfer and procurement views; fast/slow movers, turnover, days of cover
+      and sell-through are listed as unavailable until a sales integration.
+- [x] Stock valuation report (`/reports/stock`): per product and location,
+      sellable/reserved/available, non-sellable, weighted unit cost and value at
+      moving average cost; location filter; totals strip; truncation warning.
+- [x] Movement history report (`/reports/movements`): IST date-range (today/7d/
+      30d/90d), location and movement-type filters over `inventory_movements`,
+      paged, reusing `listMovementsPage` (extended with `fromIso`/`toIso`/
+      `movementType`).
+- [x] CSV/XLSX export for both reports via `GET /api/v1/reports/[report]`
+      (`format`, page filters); authenticated, RLS-scoped, formula-injection
+      guarded, and refused with 422 when a report hits its read cap (5,000
+      movements / 5,000 balances) rather than exporting incomplete data.
+- [x] Pure aggregation and export helpers in `src/modules/reporting/` with unit
+      tests (aggregation, totals, CSV escaping, XLSX round-trip).
+- [x] Verified: typecheck, lint, format, 93 unit tests and build pass. No
+      migration: reports are read-only queries over existing tables.
+- [ ] Browser verification of the report pages and downloads.
+- [ ] Shrinkage, dead stock, supplier, transfer, tester/GWP and audit reports are
+      not built yet; expiry/ageing stays on the stock screen for now.
+- [ ] Reporting reads are capped (5,000 balances, 5,000 movements per export);
+      very large networks will need keyset pagination or SQL-side aggregation.
+
+### Phase 5.2 — Integrations (not started)
+
+E-commerce/POS/HRM adapters (CSV first), external product mappings, inbound
+`integration_events` with idempotency, an outbox with leases and retries, and
+reconciliation. Blocked on a verified external endpoint and credentials; no
+adapter is written against an invented API.
 
 ## Phase 6 — Production hardening
 

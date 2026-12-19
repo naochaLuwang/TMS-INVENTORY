@@ -20,6 +20,12 @@ const tones: Record<string, Tone> = {
   closed: "neutral",
   completed: "success",
   active: "success",
+  inactive: "neutral",
+  archived: "neutral",
+  frozen: "warning",
+  resolved: "success",
+  failed: "danger",
+  draft_receipt: "warning",
   partially_received: "warning",
   pending_approval: "warning",
   pending: "warning",
@@ -29,6 +35,8 @@ const tones: Record<string, Tone> = {
   cancelled: "danger",
   expired: "danger",
   quarantined: "danger",
+  expiring: "warning",
+  healthy: "success",
   discrepancy: "danger",
 };
 

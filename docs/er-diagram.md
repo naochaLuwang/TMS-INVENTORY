@@ -145,34 +145,50 @@ erDiagram
 
 ## Phase 4 — Counts, conversions, replenishment, notifications
 
+Adjustment approval (Phase 4.0), cycle stock counts (Phase 4.1), tester/GWP
+conversions (Phase 4.3), the notification centre (Phase 4.4) and replenishment
+(Phase 4.5) are built.
+`stock_adjustments` + `stock_adjustment_items` hold the submitted document and its
+signed lines, and approval state lives on the document (`submitted`, `posted`,
+`rejected`). `stock_count_sessions` + `stock_count_items` snapshot expected
+quantities, record counted quantities, and link to the one adjustment produced on
+approval (`adjustment_id`). The generic `approval_requests` table below remains a
+design option for the unbuilt slices, not a built table.
+
 ```mermaid
 erDiagram
   stock_count_sessions ||--o{ stock_count_items : counted
-  stock_count_sessions ||--o| stock_adjustments : produces
+  stock_count_sessions ||--o| stock_adjustments : may_produce
   stock_adjustments ||--o{ stock_adjustment_items : lines
   stock_conversions ||--o{ stock_conversion_items : lines
-  stock_count_sessions ||--o| approval_requests : approved_by
-  stock_adjustments ||--o| approval_requests : approved_by
-  stock_conversions ||--o| approval_requests : approved_by
 
   reorder_rules }o--|| product_variants : applies_to
   reorder_rules }o--|| locations : applies_at
-  reorder_rules ||--o{ replenishment_requests : suggests
-  replenishment_requests ||--o| approval_requests : approved_by
 
   profiles ||--o{ notifications : receives
-  notifications ||--o| approval_requests : links
 ```
 
-- `stock_count_items`: expected qty snapshot, counted qty, variance, recount flag,
-  counted_by/at. No balance writes.
-- `stock_adjustments`: reason code, approval state, linked session.
-- `stock_conversions`: sellable → tester/GWP/sample or classification changes; two
-  ledger rows per item, total conserved.
-- `reorder_rules`: min/max/reorder point per `(variant, location)`, unique.
-- `approval_requests`: one generic configurable approval record (`entity_type`,
-  `entity_id`, `required_permission`, state) used by PO, adjustment, conversion,
-  transfer; avoids four near-identical tables but keeps a single audit trail.
+- `stock_adjustments`: location, reason, reference, `requested_by`, status and the
+  approve/reject actor + timestamps, `movement_group_id` once posted. Lines are
+  `(variant, batch?, bin?, classification, qty_delta, unit_cost)`.
+- `stock_count_sessions`: location, status (`counting`, `submitted`, `approved`,
+  `cancelled`), started/submitted/approved/cancelled actors + timestamps, notes,
+  `cancelled_reason`, and `adjustment_id` once approved. One open count per
+  location; approval recomputes variance against current stock and requires an
+  acknowledgement when stock moved after `started_at`.
+- `stock_count_items`: expected qty snapshot, counted qty, counted_by/at. No
+  balance writes; variance is posted only through the linked adjustment.
+- `stock_conversions`: sellable → tester/GWP/sample; two ledger rows per item in
+  one group, total units and value conserved. Built slice: source is always
+  sellable; approval is a separate atomic RPC.
+- `reorder_rules`: reorder point and target per `(variant, location)`, unique.
+  Suggestions are computed from current available stock, not stored. Acting on a
+  suggestion creates a `stock_transfers` request, so `replenishment_requests` is
+  not built: the transfer request already carries approval and the stock
+  movement.
+- `approval_requests` (deferred): a generic configurable approval record was
+  considered for PO, adjustment, conversion and transfer; Phase 4.0 stores the
+  decision on each document instead and writes `audit_logs`.
 
 ## Phase 5 — Integrations and platform
 
@@ -201,21 +217,21 @@ payload_hash)` unique, processing state, attempts, error.
 
 ## Table dispositions vs the brief's suggested list
 
-| Suggested                                                                                                                                  | Decision                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `profiles`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_locations`                                                     | Keep. Minimal RBAC + explicit location scope.                                             |
-| `locations`, `storage_bins`, `brands`, `categories`, `products`, `product_variants`, `product_barcodes`, `product_batches`                 | Keep.                                                                                     |
-| `inventory_balances`, `inventory_movements`, `stock_reservations`                                                                          | Keep; add append-only guard, balance identity, deterministic locks.                       |
-| `inventory_cost_layers`                                                                                                                    | **Deferred.** Moving weighted average in v1 (D6); add only if FIFO valuation is required. |
-| `suppliers`, `supplier_products`, `purchase_*`, `goods_receipt*`, `purchase_returns*`                                                      | Keep.                                                                                     |
-| `stock_transfers`, `stock_transfer_items`, `transfer_allocations`, `transfer_receipts`, `transfer_receipt_items`, `transfer_discrepancies` | Keep.                                                                                     |
-| `stock_count_sessions`, `stock_count_items`, `stock_adjustments`, `stock_adjustment_items`                                                 | Keep.                                                                                     |
-| `stock_conversions`                                                                                                                        | Keep as document + items; implements tester/GWP conversions.                              |
-| `reorder_rules`, `replenishment_requests`                                                                                                  | Keep.                                                                                     |
-| `notifications`                                                                                                                            | Keep; add dedupe key.                                                                     |
-| `approval_requests`                                                                                                                        | Keep as a generic approval record (replaces per-document approval columns).               |
-| `audit_logs`                                                                                                                               | Keep; append-only.                                                                        |
-| `external_product_mappings`, `integration_connections`, `integration_events`, `outbox_events`, `idempotency_keys`, `attachments`           | Keep; `idempotency_keys` in private schema.                                               |
+| Suggested                                                                                                                                  | Decision                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `profiles`, `roles`, `permissions`, `role_permissions`, `user_roles`, `user_locations`                                                     | Keep. Minimal RBAC + explicit location scope.                                                                |
+| `locations`, `storage_bins`, `brands`, `categories`, `products`, `product_variants`, `product_barcodes`, `product_batches`                 | Keep.                                                                                                        |
+| `inventory_balances`, `inventory_movements`, `stock_reservations`                                                                          | Keep; add append-only guard, balance identity, deterministic locks.                                          |
+| `inventory_cost_layers`                                                                                                                    | **Deferred.** Moving weighted average in v1 (D6); add only if FIFO valuation is required.                    |
+| `suppliers`, `supplier_products`, `purchase_*`, `goods_receipt*`, `purchase_returns*`                                                      | Keep.                                                                                                        |
+| `stock_transfers`, `stock_transfer_items`, `transfer_allocations`, `transfer_receipts`, `transfer_receipt_items`, `transfer_discrepancies` | Keep.                                                                                                        |
+| `stock_count_sessions`, `stock_count_items`, `stock_adjustments`, `stock_adjustment_items`                                                 | Keep.                                                                                                        |
+| `stock_conversions`                                                                                                                        | Keep as document + items; implements tester/GWP conversions.                                                 |
+| `reorder_rules`, `replenishment_requests`                                                                                                  | `reorder_rules` kept and built; `replenishment_requests` not built (replenishment reuses `stock_transfers`). |
+| `notifications`                                                                                                                            | Keep; add dedupe key.                                                                                        |
+| `approval_requests`                                                                                                                        | Keep as a generic approval record (replaces per-document approval columns).                                  |
+| `audit_logs`                                                                                                                               | Keep; append-only.                                                                                           |
+| `external_product_mappings`, `integration_connections`, `integration_events`, `outbox_events`, `idempotency_keys`, `attachments`           | Keep; `idempotency_keys` in private schema.                                                                  |
 
 No redundant stock tables: stock is **only** `inventory_balances` + `inventory_movements`
 (+ reservations). Document tables never store authoritative balances.

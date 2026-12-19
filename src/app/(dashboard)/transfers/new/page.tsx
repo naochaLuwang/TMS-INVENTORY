@@ -1,9 +1,18 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { can, getViewer } from "@/lib/auth/viewer";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
 import { getStockOptions } from "../../stock/options";
 import { TransferForm } from "../transfer-form";
 
 export default async function NewTransferPage() {
+  const viewer = await getViewer();
+  if (!can(viewer, "inventory.transfer") || viewer.locationCount < 2) {
+    redirect("/transfers");
+  }
   const { locations, catalog } = await getStockOptions();
   const blocked =
     locations.length < 2
@@ -13,27 +22,33 @@ export default async function NewTransferPage() {
         : null;
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <Link href="/transfers" className={backLinkClass}>
           ← Transfers
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          New transfer
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Create a draft, reserve it, then dispatch and receive. Stock is only
-          moved on dispatch and receipt.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Transfers"
+            title="New transfer"
+            subtitle="Create a draft, reserve it, then dispatch and receive. Stock only moves on dispatch and receipt."
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
+      <Panel>
+        <PanelHeader
+          title="Transfer details"
+          description="Pick the source and destination, then add the batches being sent."
+        />
         {blocked ? (
-          <p className="text-muted-foreground text-sm">{blocked}</p>
+          <EmptyState title="Not ready to transfer" description={blocked} />
         ) : (
-          <TransferForm locations={locations} catalog={catalog} />
+          <div className="px-4 py-4 sm:px-5">
+            <TransferForm locations={locations} catalog={catalog} />
+          </div>
         )}
-      </section>
+      </Panel>
     </div>
   );
 }

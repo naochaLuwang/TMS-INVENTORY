@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import {
   listSuppliers,
   listVariantOptions,
@@ -6,8 +7,11 @@ import {
 import { listLocations } from "@/modules/locations/server";
 import { RequisitionForm } from "../requisition-form";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 
 export default async function NewRequisitionPage() {
+  await requireCapability("procurement.write");
   const [locations, suppliers, variants] = await Promise.all([
     listLocations(),
     listSuppliers(),
@@ -15,30 +19,37 @@ export default async function NewRequisitionPage() {
   ]);
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <Link href="/procurement/requisitions" className={backLinkClass}>
           ← Requisitions
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          New requisition
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          A requisition requests stock. It changes no stock until it becomes a
-          purchase order and a receipt is posted.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Procurement"
+            title="New requisition"
+            subtitle="A requisition requests stock. It changes no stock until it becomes a purchase order and a receipt is posted."
+          />
+        </div>
       </div>
-      <section className="bg-surface rounded-md border p-5">
-        <RequisitionForm
-          locations={locations.map((location) => ({
-            id: location.id,
-            code: location.code,
-            name: location.name,
-          }))}
-          suppliers={suppliers}
-          variants={variants}
+
+      <Panel>
+        <PanelHeader
+          title="Request details"
+          description="Choose the location that needs stock, an optional supplier, then add lines."
         />
-      </section>
+        <div className="px-4 py-4 sm:px-5">
+          <RequisitionForm
+            locations={locations.map((location) => ({
+              id: location.id,
+              code: location.code,
+              name: location.name,
+            }))}
+            suppliers={suppliers}
+            variants={variants}
+          />
+        </div>
+      </Panel>
     </div>
   );
 }

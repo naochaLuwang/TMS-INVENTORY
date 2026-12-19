@@ -1,0 +1,227 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import {
+  createStaffAction,
+  updateStaffAction,
+  type FormState,
+} from "@/modules/staff/actions";
+import type {
+  StaffLocation,
+  StaffRole,
+  StaffRow,
+} from "@/modules/staff/server";
+import {
+  buttonClass,
+  Field,
+  FormError,
+  inputClass,
+  selectClass,
+  secondaryButtonSmClass,
+} from "@/components/shared/form";
+
+const initialState: FormState = {};
+
+export function StaffForm({
+  roles,
+  locations,
+  staff,
+}: {
+  roles: StaffRole[];
+  locations: StaffLocation[];
+  staff?: StaffRow;
+}) {
+  const isEdit = Boolean(staff);
+  const [state, formAction, pending] = useActionState(
+    isEdit ? updateStaffAction : createStaffAction,
+    initialState,
+  );
+  const [accountType, setAccountType] = useState<"admin" | "user">(() => {
+    if (!staff) return "user";
+    return staff.roles.some((role) => role.code === "super_admin")
+      ? "admin"
+      : "user";
+  });
+  const [showPassword, setShowPassword] = useState(false);
+
+  const currentRole =
+    staff?.roles.find(
+      (role) => role.code !== "owner" && role.code !== "super_admin",
+    )?.code ?? "";
+
+  return (
+    <form action={formAction} className="space-y-5">
+      {staff ? <input type="hidden" name="userId" value={staff.id} /> : null}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="Account type"
+          htmlFor="accountType"
+          hint={
+            accountType === "admin"
+              ? "Admins can open this console and manage every location."
+              : "Users get one operational role and the locations you assign."
+          }
+        >
+          <select
+            id="accountType"
+            name="accountType"
+            className={selectClass}
+            value={accountType}
+            onChange={(event) =>
+              setAccountType(event.target.value as "admin" | "user")
+            }
+          >
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </select>
+        </Field>
+
+        <Field label="Full name" htmlFor="fullName">
+          <input
+            id="fullName"
+            name="fullName"
+            required
+            maxLength={120}
+            defaultValue={staff?.fullName ?? ""}
+            className={inputClass}
+            placeholder="Priya Sharma"
+          />
+        </Field>
+
+        {accountType === "user" ? (
+          <Field
+            label="Role"
+            htmlFor="role"
+            hint="A user holds one role at a time here; multi-role accounts stay SQL-managed."
+          >
+            <select
+              id="role"
+              name="role"
+              className={selectClass}
+              defaultValue={currentRole}
+              required
+            >
+              <option value="" disabled>
+                Choose a role
+              </option>
+              {roles.map((role) => (
+                <option key={role.code} value={role.code}>
+                  {role.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+
+        {staff ? (
+          <Field label="Email" htmlFor="email" hint="Email cannot be changed.">
+            <input
+              id="email"
+              type="email"
+              disabled
+              defaultValue={staff.email ?? ""}
+              className={inputClass}
+            />
+          </Field>
+        ) : (
+          <Field label="Email" htmlFor="email">
+            <input
+              id="email"
+              name="email"
+              type="email"
+              required
+              maxLength={160}
+              autoComplete="off"
+              className={inputClass}
+              placeholder="name@themakeupstore.in"
+            />
+          </Field>
+        )}
+
+        {staff ? (
+          <div className="flex items-center gap-2 pt-6">
+            <input
+              id="isActive"
+              name="isActive"
+              type="checkbox"
+              value="true"
+              defaultChecked={staff.isActive}
+              className="border-border size-4 rounded"
+            />
+            <label htmlFor="isActive" className="text-[12.5px] font-medium">
+              Account active
+            </label>
+          </div>
+        ) : (
+          <Field
+            label="Temporary password"
+            htmlFor="password"
+            hint="At least 12 characters. Share it securely; the user can change it after signing in."
+          >
+            <div className="flex gap-2">
+              <input
+                id="password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={12}
+                maxLength={72}
+                autoComplete="new-password"
+                className={inputClass}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((value) => !value)}
+                className={secondaryButtonSmClass}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+          </Field>
+        )}
+      </div>
+
+      <Field
+        label="Location"
+        htmlFor="locationId"
+        hint={
+          accountType === "admin"
+            ? "Optional for admins; they can access every location anyway."
+            : "Each user works from exactly one branch or warehouse."
+        }
+      >
+        {locations.length > 0 ? (
+          <select
+            id="locationId"
+            name="locationIds"
+            className={selectClass}
+            defaultValue={staff?.locations[0]?.id ?? ""}
+            required={accountType === "user"}
+          >
+            <option value="">
+              {accountType === "admin"
+                ? "All locations (admin)"
+                : "Choose a location"}
+            </option>
+            {locations.map((location) => (
+              <option key={location.id} value={location.id}>
+                {location.code} · {location.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p className="text-muted-foreground text-[12.5px]">
+            No branch or warehouse exists yet. Create a location first.
+          </p>
+        )}
+      </Field>
+
+      <FormError error={state.error} correlationId={state.correlationId} />
+
+      <button type="submit" disabled={pending} className={buttonClass}>
+        {pending ? "Saving..." : isEdit ? "Save access" : "Create staff"}
+      </button>
+    </form>
+  );
+}

@@ -7,11 +7,6 @@ export type Json =
   | Json[];
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "17.1";
-  };
   graphql_public: {
     Tables: {
       [_ in never]: never;
@@ -599,6 +594,57 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [];
+      };
+      notifications: {
+        Row: {
+          body: string | null;
+          created_at: string;
+          dedupe_key: string;
+          entity_id: string | null;
+          entity_type: string | null;
+          href: string | null;
+          id: string;
+          kind: string;
+          read_at: string | null;
+          title: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string | null;
+          created_at?: string;
+          dedupe_key: string;
+          entity_id?: string | null;
+          entity_type?: string | null;
+          href?: string | null;
+          id?: string;
+          kind: string;
+          read_at?: string | null;
+          title: string;
+          user_id: string;
+        };
+        Update: {
+          body?: string | null;
+          created_at?: string;
+          dedupe_key?: string;
+          entity_id?: string | null;
+          entity_type?: string | null;
+          href?: string | null;
+          id?: string;
+          kind?: string;
+          read_at?: string | null;
+          title?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "notifications_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       permissions: {
         Row: {
@@ -1494,6 +1540,75 @@ export type Database = {
           },
         ];
       };
+      reorder_rules: {
+        Row: {
+          created_at: string;
+          created_by: string;
+          id: string;
+          is_active: boolean;
+          location_id: string;
+          reorder_point: number;
+          target_qty: number;
+          updated_at: string;
+          updated_by: string | null;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by: string;
+          id?: string;
+          is_active?: boolean;
+          location_id: string;
+          reorder_point: number;
+          target_qty: number;
+          updated_at?: string;
+          updated_by?: string | null;
+          variant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string;
+          reorder_point?: number;
+          target_qty?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "reorder_rules_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "reorder_rules_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "reorder_rules_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "reorder_rules_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       role_permissions: {
         Row: {
           permission_id: string;
@@ -1546,6 +1661,498 @@ export type Database = {
           name?: string;
         };
         Relationships: [];
+      };
+      stock_adjustment_items: {
+        Row: {
+          adjustment_id: string;
+          batch_id: string | null;
+          bin_id: string | null;
+          classification: string;
+          created_at: string;
+          id: string;
+          qty_delta: number;
+          unit_cost: number | null;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          adjustment_id: string;
+          batch_id?: string | null;
+          bin_id?: string | null;
+          classification?: string;
+          created_at?: string;
+          id?: string;
+          qty_delta: number;
+          unit_cost?: number | null;
+          variant_id: string;
+        };
+        Update: {
+          adjustment_id?: string;
+          batch_id?: string | null;
+          bin_id?: string | null;
+          classification?: string;
+          created_at?: string;
+          id?: string;
+          qty_delta?: number;
+          unit_cost?: number | null;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_adjustment_items_adjustment_id_fkey";
+            columns: ["adjustment_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_adjustments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_adjustment_items_batch_id_fkey";
+            columns: ["batch_id"];
+            isOneToOne: false;
+            referencedRelation: "product_batches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_adjustment_items_bin_id_fkey";
+            columns: ["bin_id"];
+            isOneToOne: false;
+            referencedRelation: "storage_bins";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_adjustment_items_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_adjustments: {
+        Row: {
+          adjustment_no: string;
+          approved_at: string | null;
+          approved_by: string | null;
+          created_at: string;
+          id: string;
+          location_id: string;
+          movement_group_id: string | null;
+          posted_at: string | null;
+          reason: string;
+          reference_no: string | null;
+          rejected_at: string | null;
+          rejected_by: string | null;
+          rejected_reason: string | null;
+          requested_by: string;
+          status: Database["public"]["Enums"]["adjustment_status"];
+          submitted_at: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          adjustment_no: string;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          created_at?: string;
+          id?: string;
+          location_id: string;
+          movement_group_id?: string | null;
+          posted_at?: string | null;
+          reason: string;
+          reference_no?: string | null;
+          rejected_at?: string | null;
+          rejected_by?: string | null;
+          rejected_reason?: string | null;
+          requested_by: string;
+          status?: Database["public"]["Enums"]["adjustment_status"];
+          submitted_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          adjustment_no?: string;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          created_at?: string;
+          id?: string;
+          location_id?: string;
+          movement_group_id?: string | null;
+          posted_at?: string | null;
+          reason?: string;
+          reference_no?: string | null;
+          rejected_at?: string | null;
+          rejected_by?: string | null;
+          rejected_reason?: string | null;
+          requested_by?: string;
+          status?: Database["public"]["Enums"]["adjustment_status"];
+          submitted_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_adjustments_approved_by_fkey";
+            columns: ["approved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_adjustments_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_adjustments_rejected_by_fkey";
+            columns: ["rejected_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_adjustments_requested_by_fkey";
+            columns: ["requested_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_conversion_items: {
+        Row: {
+          batch_id: string | null;
+          bin_id: string | null;
+          conversion_id: string;
+          created_at: string;
+          from_classification: string;
+          id: string;
+          qty: number;
+          to_classification: string;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          batch_id?: string | null;
+          bin_id?: string | null;
+          conversion_id: string;
+          created_at?: string;
+          from_classification?: string;
+          id?: string;
+          qty: number;
+          to_classification: string;
+          variant_id: string;
+        };
+        Update: {
+          batch_id?: string | null;
+          bin_id?: string | null;
+          conversion_id?: string;
+          created_at?: string;
+          from_classification?: string;
+          id?: string;
+          qty?: number;
+          to_classification?: string;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_conversion_items_batch_id_fkey";
+            columns: ["batch_id"];
+            isOneToOne: false;
+            referencedRelation: "product_batches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_conversion_items_bin_id_fkey";
+            columns: ["bin_id"];
+            isOneToOne: false;
+            referencedRelation: "storage_bins";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_conversion_items_conversion_id_fkey";
+            columns: ["conversion_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_conversions";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_conversion_items_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_conversions: {
+        Row: {
+          approved_at: string | null;
+          approved_by: string | null;
+          conversion_no: string;
+          created_at: string;
+          id: string;
+          location_id: string;
+          movement_group_id: string | null;
+          posted_at: string | null;
+          reason: string;
+          rejected_at: string | null;
+          rejected_by: string | null;
+          rejected_reason: string | null;
+          requested_by: string;
+          status: Database["public"]["Enums"]["conversion_status"];
+          submitted_at: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          approved_at?: string | null;
+          approved_by?: string | null;
+          conversion_no: string;
+          created_at?: string;
+          id?: string;
+          location_id: string;
+          movement_group_id?: string | null;
+          posted_at?: string | null;
+          reason: string;
+          rejected_at?: string | null;
+          rejected_by?: string | null;
+          rejected_reason?: string | null;
+          requested_by: string;
+          status?: Database["public"]["Enums"]["conversion_status"];
+          submitted_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          approved_at?: string | null;
+          approved_by?: string | null;
+          conversion_no?: string;
+          created_at?: string;
+          id?: string;
+          location_id?: string;
+          movement_group_id?: string | null;
+          posted_at?: string | null;
+          reason?: string;
+          rejected_at?: string | null;
+          rejected_by?: string | null;
+          rejected_reason?: string | null;
+          requested_by?: string;
+          status?: Database["public"]["Enums"]["conversion_status"];
+          submitted_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_conversions_approved_by_fkey";
+            columns: ["approved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_conversions_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_conversions_rejected_by_fkey";
+            columns: ["rejected_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_conversions_requested_by_fkey";
+            columns: ["requested_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_count_items: {
+        Row: {
+          batch_id: string | null;
+          bin_id: string | null;
+          classification: string;
+          counted_at: string | null;
+          counted_by: string | null;
+          counted_qty: number | null;
+          created_at: string;
+          expected_qty: number;
+          id: string;
+          session_id: string;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          batch_id?: string | null;
+          bin_id?: string | null;
+          classification?: string;
+          counted_at?: string | null;
+          counted_by?: string | null;
+          counted_qty?: number | null;
+          created_at?: string;
+          expected_qty: number;
+          id?: string;
+          session_id: string;
+          variant_id: string;
+        };
+        Update: {
+          batch_id?: string | null;
+          bin_id?: string | null;
+          classification?: string;
+          counted_at?: string | null;
+          counted_by?: string | null;
+          counted_qty?: number | null;
+          created_at?: string;
+          expected_qty?: number;
+          id?: string;
+          session_id?: string;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_count_items_batch_id_fkey";
+            columns: ["batch_id"];
+            isOneToOne: false;
+            referencedRelation: "product_batches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_items_bin_id_fkey";
+            columns: ["bin_id"];
+            isOneToOne: false;
+            referencedRelation: "storage_bins";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_items_counted_by_fkey";
+            columns: ["counted_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_items_session_id_fkey";
+            columns: ["session_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_count_sessions";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_items_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_count_sessions: {
+        Row: {
+          adjustment_id: string | null;
+          approved_at: string | null;
+          approved_by: string | null;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+          cancelled_reason: string | null;
+          count_no: string;
+          created_at: string;
+          id: string;
+          location_id: string;
+          notes: string | null;
+          started_at: string;
+          started_by: string;
+          status: Database["public"]["Enums"]["stock_count_status"];
+          submitted_at: string | null;
+          submitted_by: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          adjustment_id?: string | null;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+          cancelled_reason?: string | null;
+          count_no: string;
+          created_at?: string;
+          id?: string;
+          location_id: string;
+          notes?: string | null;
+          started_at?: string;
+          started_by: string;
+          status?: Database["public"]["Enums"]["stock_count_status"];
+          submitted_at?: string | null;
+          submitted_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          adjustment_id?: string | null;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+          cancelled_reason?: string | null;
+          count_no?: string;
+          created_at?: string;
+          id?: string;
+          location_id?: string;
+          notes?: string | null;
+          started_at?: string;
+          started_by?: string;
+          status?: Database["public"]["Enums"]["stock_count_status"];
+          submitted_at?: string | null;
+          submitted_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_count_sessions_adjustment_id_fkey";
+            columns: ["adjustment_id"];
+            isOneToOne: false;
+            referencedRelation: "stock_adjustments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_sessions_approved_by_fkey";
+            columns: ["approved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_sessions_cancelled_by_fkey";
+            columns: ["cancelled_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_sessions_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_sessions_started_by_fkey";
+            columns: ["started_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_count_sessions_submitted_by_fkey";
+            columns: ["submitted_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       stock_reservations: {
         Row: {
@@ -2172,6 +2779,33 @@ export type Database = {
         };
         Returns: Json;
       };
+      admin_upsert_staff: {
+        Args: {
+          p_full_name: string;
+          p_is_active: boolean;
+          p_location_ids: string[];
+          p_role_codes: string[];
+          p_user_id: string;
+        };
+        Returns: Json;
+      };
+      approve_stock_count: {
+        Args: {
+          p_acknowledge_movements: boolean;
+          p_idempotency_key: string;
+          p_reason: string;
+          p_session_id: string;
+        };
+        Returns: Json;
+      };
+      cancel_stock_count: {
+        Args: {
+          p_idempotency_key: string;
+          p_reason: string;
+          p_session_id: string;
+        };
+        Returns: Json;
+      };
       cancel_transfer: {
         Args: { p_idempotency_key: string; p_transfer_id: string };
         Returns: Json;
@@ -2208,6 +2842,25 @@ export type Database = {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
       };
+      create_stock_adjustment: {
+        Args: {
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_reason: string;
+          p_reference_no: string;
+        };
+        Returns: Json;
+      };
+      create_stock_conversion: {
+        Args: {
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       create_transfer: {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
@@ -2221,6 +2874,43 @@ export type Database = {
         Returns: boolean;
       };
       has_permission: { Args: { p_permission: string }; Returns: boolean };
+      list_network_availability: {
+        Args: { p_location_id: string; p_query: string };
+        Returns: {
+          available: number;
+          location_code: string;
+          location_id: string;
+          location_name: string;
+          location_type: string;
+          product_name: string;
+          sku: string;
+          variant_id: string;
+          variant_name: string;
+        }[];
+      };
+      list_network_locations: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          code: string;
+          location_id: string;
+          name: string;
+          type: string;
+        }[];
+      };
+      list_replenishment_suggestions: {
+        Args: { p_location_id: string };
+        Returns: {
+          available: number;
+          product_name: string;
+          reorder_point: number;
+          rule_id: string;
+          sku: string;
+          suggested_qty: number;
+          target_qty: number;
+          variant_id: string;
+          variant_name: string;
+        }[];
+      };
       post_adjustment: {
         Args: {
           p_idempotency_key: string;
@@ -2273,12 +2963,25 @@ export type Database = {
         };
         Returns: Json;
       };
+      quarantine_stock: {
+        Args: {
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       receive_transfer: {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
       };
       release_reservation: {
         Args: { p_idempotency_key: string; p_reservation_id: string };
+        Returns: Json;
+      };
+      request_transfer: {
+        Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
       };
       reserve_stock: {
@@ -2298,12 +3001,49 @@ export type Database = {
         Args: { p_idempotency_key: string; p_transfer_id: string };
         Returns: Json;
       };
+      resolve_quarantine: {
+        Args: {
+          p_action: string;
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       resolve_transfer_discrepancy: {
         Args: {
           p_discrepancy_id: string;
           p_idempotency_key: string;
           p_reason: string;
         };
+        Returns: Json;
+      };
+      save_stock_count_lines: {
+        Args: { p_items: Json; p_session_id: string };
+        Returns: Json;
+      };
+      set_reorder_rule: {
+        Args: {
+          p_idempotency_key: string;
+          p_is_active: boolean;
+          p_location_id: string;
+          p_reorder_point: number;
+          p_target_qty: number;
+          p_variant_id: string;
+        };
+        Returns: Json;
+      };
+      start_stock_count: {
+        Args: {
+          p_idempotency_key: string;
+          p_location_id: string;
+          p_notes: string;
+        };
+        Returns: Json;
+      };
+      submit_stock_count: {
+        Args: { p_idempotency_key: string; p_session_id: string };
         Returns: Json;
       };
       transition_purchase_order: {
@@ -2321,6 +3061,24 @@ export type Database = {
           p_idempotency_key: string;
           p_reason: string;
           p_requisition_id: string;
+        };
+        Returns: Json;
+      };
+      transition_stock_adjustment: {
+        Args: {
+          p_action: string;
+          p_adjustment_id: string;
+          p_idempotency_key: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      transition_stock_conversion: {
+        Args: {
+          p_action: string;
+          p_conversion_id: string;
+          p_idempotency_key: string;
+          p_reason: string;
         };
         Returns: Json;
       };
@@ -2351,6 +3109,8 @@ export type Database = {
       };
     };
     Enums: {
+      adjustment_status: "submitted" | "posted" | "rejected";
+      conversion_status: "submitted" | "posted" | "rejected";
       grn_status: "draft" | "posted" | "cancelled";
       purchase_order_status:
         | "draft"
@@ -2370,6 +3130,7 @@ export type Database = {
         | "converted"
         | "closed";
       return_status: "draft" | "posted" | "cancelled";
+      stock_count_status: "counting" | "submitted" | "approved" | "cancelled";
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -2500,6 +3261,8 @@ export const Constants = {
   },
   public: {
     Enums: {
+      adjustment_status: ["submitted", "posted", "rejected"],
+      conversion_status: ["submitted", "posted", "rejected"],
       grn_status: ["draft", "posted", "cancelled"],
       purchase_order_status: [
         "draft",
@@ -2521,6 +3284,7 @@ export const Constants = {
         "closed",
       ],
       return_status: ["draft", "posted", "cancelled"],
+      stock_count_status: ["counting", "submitted", "approved", "cancelled"],
     },
   },
 } as const;

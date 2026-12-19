@@ -1,25 +1,33 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { LocationForm } from "../location-form";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 
-export default function NewLocationPage() {
+export default async function NewLocationPage() {
+  await requireCapability("locations.write");
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link href="/locations" className={backLinkClass}>
           ← Locations
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          New location
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Warehouses, branches and operational zones.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Settings"
+            title="New location"
+            subtitle="Warehouses, branches and operational zones. Staff access is granted per location."
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
-        <LocationForm />
-      </section>
+      <Panel>
+        <PanelHeader title="Location details" />
+        <div className="px-4 py-4 sm:px-5">
+          <LocationForm />
+        </div>
+      </Panel>
     </div>
   );
 }

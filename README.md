@@ -9,10 +9,11 @@ Tailwind 4, Supabase SSR auth, domain services and screens for Overview, Product
 scanning and movement history), Stock, Locations, Procurement (suppliers →
 requisitions → purchase orders → goods receipts → returns) and Transfers (draft →
 reserve → dispatch → receive/partial → close, printable challan, discrepancy
-resolution). Eighteen migrations are applied to the dev project and types are
-generated. Public self-signup is disabled. Adjustment approvals and stock counts are
-Phase 4; pgTAP is blocked by missing Docker. Next: Phase 4 stock counts and
-adjustment approval.
+resolution). Twenty-eight migrations are applied to the dev project and types are
+generated. Public self-signup is disabled. Phase 4 has adjustment approvals, stock
+counts, the expiry dashboard with quarantine (release/dispose), tester/GWP/sample
+conversions with approval and the notification centre; pgTAP is blocked by missing
+Docker. Next: Phase 4 replenishment.
 See `IMPLEMENTATION_PLAN.md`.
 
 ## Documents
@@ -62,18 +63,21 @@ Never run `supabase db reset` against a linked remote project.
 
 ## Creating staff accounts
 
-Public self-signup is disabled. Create the account in the Supabase Dashboard
-(Authentication → Users → Add user), then assign a role and location. A profile row is
-created automatically.
+Public self-signup is disabled. Bootstrap the first owner once in the Supabase
+Dashboard (Authentication → Users → Add user), then assign the role with SQL:
 
 ```sql
--- Replace the ids. Assign at least one role and one location.
 insert into public.user_roles (user_id, role_id)
 select '<auth-user-id>', id from public.roles where code = 'owner';
-
-insert into public.user_locations (user_id, location_id)
-select '<auth-user-id>', id from public.locations where code = '<location-code>';
 ```
+
+After that, sign in as the owner and use **Admin → Staff** (`/admin/users`) to
+create everyone else: choose Admin or User, set a temporary password, assign a
+role and one location (admins may cover all locations). A role capability table
+shows what each role can do. The console also edits access and deactivates
+accounts.
+The first owner and multi-role accounts stay SQL-managed, so the console cannot
+lock you out of the database.
 
 Also disable new user signups on the remote project in the Supabase Dashboard
 (Authentication settings). The local `supabase/config.toml` already sets

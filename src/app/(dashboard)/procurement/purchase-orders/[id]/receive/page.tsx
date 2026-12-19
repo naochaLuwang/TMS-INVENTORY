@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { notFound } from "next/navigation";
 import {
   getPurchaseOrder,
@@ -6,12 +7,16 @@ import {
 } from "@/modules/procurement/server";
 import { ReceiveForm } from "./receive-form";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default async function ReceiveGoodsPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireCapability("procurement.receive");
   const { id } = await params;
   const [order, variants] = await Promise.all([
     getPurchaseOrder(id),
@@ -37,7 +42,7 @@ export default async function ReceiveGoodsPage({
     .filter((line) => line.outstanding > 0);
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-5">
       <div>
         <Link
           href={`/procurement/purchase-orders/${order.id}`}
@@ -45,27 +50,39 @@ export default async function ReceiveGoodsPage({
         >
           ← {order.poNo}
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Receive goods
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          {order.supplierName} · {order.locationName}. Posting the receipt adds
-          accepted units to sellable stock and damaged units to the damaged
-          classification.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Goods receipt"
+            title="Receive goods"
+            subtitle={`${order.supplierName} · ${order.locationName}. Posting adds accepted units to sellable stock and damaged units to the damaged classification.`}
+          />
+        </div>
       </div>
 
-      {outstanding.length === 0 ? (
-        <section className="bg-surface rounded-md border p-5">
-          <p className="text-sm">
-            Nothing left to receive on this purchase order.
-          </p>
-        </section>
-      ) : (
-        <section className="bg-surface rounded-md border p-5">
-          <ReceiveForm poId={order.id} lines={outstanding} />
-        </section>
-      )}
+      <Panel>
+        <PanelHeader
+          title="Outstanding lines"
+          description="Received and damaged quantities are checked against the ordered quantity inside the posting transaction."
+        />
+        {outstanding.length === 0 ? (
+          <EmptyState
+            title="Nothing left to receive"
+            description="Every line on this purchase order has already been received."
+            action={
+              <Link
+                href={`/procurement/purchase-orders/${order.id}`}
+                className={backLinkClass}
+              >
+                Back to {order.poNo}
+              </Link>
+            }
+          />
+        ) : (
+          <div className="px-4 py-4 sm:px-5">
+            <ReceiveForm poId={order.id} lines={outstanding} />
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }

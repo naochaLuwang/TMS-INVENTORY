@@ -14,13 +14,26 @@ usability → maintainability → performance → visual polish.
 
 ## Current status
 
-**Phases 1–2 complete; Phase 3 core built.** Next.js 16 app, Supabase
-schema/RLS/RPCs, auth, flattened product catalogue, stock postings, procurement
-(suppliers → requisitions → POs → GRNs → returns), two-phase transfers
-(reserve → dispatch → in-transit → receive/discrepancy), movement history,
-CSV/XLSX import, barcode scanning, and unit/DB tests. Phase 3 approval/picking/
-packing stages, multi-batch allocations and printable docs are deferred.
-Adjustment approvals are deferred to Phase 4; pgTAP is blocked by missing Docker.
+**Phases 1–3 complete; Phases 3.5–3.9 and Phase 4.0 built.** Next.js 16 app,
+Supabase schema/RLS/RPCs, auth, flattened product catalogue, stock postings,
+procurement (suppliers → requisitions → POs → GRNs → returns), two-phase
+transfers with approval/picking/packing (request → approve → reserve → pack →
+dispatch → in-transit → receive/discrepancy), role-based inter-branch transfer
+requests, an admin console (`/admin`) for staff provisioning with single-location
+accounts and a role capability matrix, role-aware navigation and action gating,
+strict per-location stock/procurement isolation, destination receiving for branch
+managers, stock adjustment approval (submit → approve/post or reject), cycle stock
+counts (snapshot → count → submit → approve variance as one adjustment, or cancel), movement
+history, CSV/XLSX import, barcode scanning, and unit/DB tests. Transfer lines stay
+one batch per request line (requests FEFO-split at creation); pick lists/carton
+labels and the requester-withdrawal path are deferred. Phase 4.2 (expiry
+dashboard, quarantine, release and disposal) and Phase 4.3 (tester/GWP/sample
+conversions with approval) and Phase 4.4 (notification centre and approval
+inbox) are built. Phase 4.5 (replenishment: reorder rules, suggestion list and
+transfer requests raised from them) is built; full-count freeze and blind entry
+are deferred. Phase 5 started with the reporting slice (stock valuation and
+movement history with CSV/XLSX export); integrations are not started. The first owner is bootstrapped in the Supabase Dashboard; later
+staff are created from `/admin`. pgTAP is blocked by missing Docker.
 See `IMPLEMENTATION_PLAN.md`. Do not describe unbuilt features as complete.
 
 ## Read first

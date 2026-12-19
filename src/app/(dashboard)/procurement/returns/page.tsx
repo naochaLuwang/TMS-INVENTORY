@@ -1,91 +1,128 @@
 import Link from "next/link";
+import { can, requireCapability } from "@/lib/auth/viewer";
 import { listPurchaseReturns } from "@/modules/procurement/server";
 import { postPurchaseReturnAction } from "@/modules/procurement/actions";
-import { formatDate, formatLabel } from "@/lib/format";
-import { backLinkClass, buttonLinkClass } from "@/components/shared/form";
+import { formatDate } from "@/lib/format";
+import {
+  backLinkClass,
+  buttonLinkClass,
+  secondaryButtonSmClass,
+} from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, type Column } from "@/components/ui/data-table";
+
+type ReturnRow = Awaited<ReturnType<typeof listPurchaseReturns>>[number];
+
+const columns: Column<ReturnRow>[] = [
+  {
+    key: "returnNo",
+    header: "Return",
+    primary: true,
+    cell: (row) => (
+      <span className="font-mono text-[12.5px] font-medium">
+        {row.returnNo}
+      </span>
+    ),
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (row) => <StatusBadge status={row.status} />,
+  },
+  {
+    key: "grn",
+    header: "GRN",
+    cell: (row) => <span className="font-mono text-[12px]">{row.grnNo}</span>,
+  },
+  {
+    key: "supplier",
+    header: "Supplier",
+    cell: (row) => row.supplierName,
+  },
+  {
+    key: "reason",
+    header: "Reason",
+    cell: (row) => <span className="text-muted-foreground">{row.reason}</span>,
+  },
+  {
+    key: "date",
+    header: "Date",
+    cell: (row) => (
+      <span className="text-muted-foreground">
+        {formatDate(row.returnDate)}
+      </span>
+    ),
+  },
+  {
+    key: "actions",
+    header: "",
+    cell: (row) =>
+      row.status === "draft" ? (
+        <form action={postPurchaseReturnAction}>
+          <input type="hidden" name="id" value={row.id} />
+          <button type="submit" className={secondaryButtonSmClass}>
+            Post return
+          </button>
+        </form>
+      ) : null,
+  },
+];
 
 export default async function PurchaseReturnsPage() {
+  const viewer = await requireCapability("procurement.read");
   const returns = await listPurchaseReturns();
+  const visibleColumns = can(viewer, "procurement.return")
+    ? columns
+    : columns.filter((column) => column.key !== "actions");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <Link href="/procurement" className={backLinkClass}>
           ← Procurement
         </Link>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Purchase returns
-            </h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Returns reference a posted receipt and post a negative stock
-              movement when posted.
-            </p>
-          </div>
-          <Link href="/procurement/returns/new" className={buttonLinkClass}>
-            New return
-          </Link>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Procurement"
+            title="Purchase returns"
+            subtitle="A return references a posted receipt and moves stock out of the location when posted."
+            actions={
+              can(viewer, "procurement.return") ? (
+                <Link
+                  href="/procurement/returns/new"
+                  className={buttonLinkClass}
+                >
+                  New return
+                </Link>
+              ) : null
+            }
+          />
         </div>
       </div>
 
-      <section className="bg-surface rounded-md border">
-        {returns.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-6 text-sm">
-            No purchase returns yet.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-muted-foreground border-border border-b text-left text-[11px] tracking-wide uppercase">
-                  <th className="px-4 py-2 font-medium">Return</th>
-                  <th className="px-4 py-2 font-medium">GRN</th>
-                  <th className="px-4 py-2 font-medium">Supplier</th>
-                  <th className="px-4 py-2 font-medium">Reason</th>
-                  <th className="px-4 py-2 font-medium">Date</th>
-                  <th className="px-4 py-2 font-medium">Status</th>
-                  <th className="px-4 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {returns.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="border-border border-b last:border-0"
-                  >
-                    <td className="px-4 py-2.5 tabular-nums">{row.returnNo}</td>
-                    <td className="px-4 py-2.5 tabular-nums">{row.grnNo}</td>
-                    <td className="px-4 py-2.5">{row.supplierName}</td>
-                    <td className="text-muted-foreground px-4 py-2.5">
-                      {row.reason}
-                    </td>
-                    <td className="text-muted-foreground px-4 py-2.5">
-                      {formatDate(row.returnDate)}
-                    </td>
-                    <td className="px-4 py-2.5 capitalize">
-                      {formatLabel(row.status)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {row.status === "draft" ? (
-                        <form action={postPurchaseReturnAction}>
-                          <input type="hidden" name="id" value={row.id} />
-                          <button
-                            type="submit"
-                            className="border-border hover:bg-surface-muted h-8 rounded-md border px-3 text-[13px]"
-                          >
-                            Post return
-                          </button>
-                        </form>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Panel>
+        <PanelHeader
+          title="All purchase returns"
+          description="Draft returns do not affect stock until they are posted."
+        />
+        <DataTable
+          columns={visibleColumns}
+          rows={returns}
+          getKey={(row) => row.id}
+          caption="Purchase returns"
+          emptyTitle="No purchase returns yet"
+          emptyDescription="Return damaged or wrong stock against a posted goods receipt."
+          emptyAction={
+            can(viewer, "procurement.return") ? (
+              <Link href="/procurement/returns/new" className={buttonLinkClass}>
+                New return
+              </Link>
+            ) : undefined
+          }
+        />
+      </Panel>
     </div>
   );
 }

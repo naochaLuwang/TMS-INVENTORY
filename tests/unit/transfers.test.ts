@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  availabilityQuerySchema,
   closeTransferSchema,
   createTransferSchema,
   receiveTransferSchema,
+  requestTransferSchema,
   resolveDiscrepancySchema,
   transitionTransferSchema,
 } from "@/modules/transfers/schemas";
@@ -73,5 +75,82 @@ describe("closeTransferSchema", () => {
       reason: "x",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("requestTransferSchema", () => {
+  it("accepts variant quantities between different locations", () => {
+    const result = requestTransferSchema.safeParse({
+      sourceLocationId: ids.source,
+      destinationLocationId: ids.destination,
+      reason: "Branch top-up",
+      lines: [{ variantId: ids.variant, qty: 4 }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("requires a reason and at least one line", () => {
+    expect(
+      requestTransferSchema.safeParse({
+        sourceLocationId: ids.source,
+        destinationLocationId: ids.destination,
+        reason: "x",
+        lines: [{ variantId: ids.variant, qty: 1 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      requestTransferSchema.safeParse({
+        sourceLocationId: ids.source,
+        destinationLocationId: ids.destination,
+        reason: "Need stock",
+        lines: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects the same source and destination", () => {
+    const result = requestTransferSchema.safeParse({
+      sourceLocationId: ids.source,
+      destinationLocationId: ids.source,
+      reason: "Need stock",
+      lines: [{ variantId: ids.variant, qty: 1 }],
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("transitionTransferSchema", () => {
+  it("requires a reason to reject", () => {
+    const missing = transitionTransferSchema.safeParse({
+      id: ids.item,
+      action: "reject",
+    });
+    expect(missing.success).toBe(false);
+
+    const provided = transitionTransferSchema.safeParse({
+      id: ids.item,
+      action: "reject",
+      reason: "Not needed",
+    });
+    expect(provided.success).toBe(true);
+  });
+});
+
+describe("resolveDiscrepancySchema", () => {
+  it("requires a resolution reason", () => {
+    const result = resolveDiscrepancySchema.safeParse({
+      discrepancyId: ids.item,
+      transferId: ids.source,
+      reason: "x",
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("availabilityQuerySchema", () => {
+  it("requires a valid source location", () => {
+    expect(
+      availabilityQuerySchema.safeParse({ sourceLocationId: "nope" }).success,
+    ).toBe(false);
   });
 });

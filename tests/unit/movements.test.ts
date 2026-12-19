@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import {
+  groupMovements,
+  summariseTransfer,
+  type GroupableMovement,
+} from "@/lib/movements";
+
+function movement(
+  overrides: Partial<GroupableMovement> &
+    Pick<GroupableMovement, "id" | "movementType" | "signedQty">,
+): GroupableMovement {
+  return {
+    movementGroupId: "group-1",
+    locationName: "",
+    sourceLocationName: "Main Warehouse",
+    destinationLocationName: "Wangkhei",
+    createdAt: "2026-12-10T10:00:00Z",
+    batchNo: null,
+    referenceNo: null,
+    reason: null,
+    ...overrides,
+  };
+}
+
+describe("groupMovements", () => {
+  it("collapses the dispatch and receipt rows of one transfer", () => {
+    const rows = [
+      movement({
+        id: "receipt-in",
+        movementType: "transfer_receipt",
+        signedQty: 3,
+      }),
+      movement({
+        id: "receipt-transit-out",
+        movementType: "transfer_receipt",
+        signedQty: -3,
+      }),
+      movement({
+        id: "dispatch-transit-in",
+        movementType: "transfer_dispatch",
+        signedQty: 3,
+      }),
+      movement({
+        id: "dispatch-source-out",
+        movementType: "transfer_dispatch",
+        signedQty: -3,
+      }),
+      movement({
+        id: "opening",
+        movementType: "opening_balance",
+        movementGroupId: "group-2",
+        signedQty: 10,
+      }),
+    ];
+
+    const groups = groupMovements(rows);
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0].isTransfer).toBe(true);
+    expect(groups[0].rows).toHaveLength(4);
+    expect(groups[1].isTransfer).toBe(false);
+    expect(groups[1].rows[0].id).toBe("opening");
+  });
+});
+
+describe("summariseTransfer", () => {
+  it("reports a completed transfer once", () => {
+    const summary = summariseTransfer([
+      movement({
+        id: "receipt-in",
+        movementType: "transfer_receipt",
+        signedQty: 3,
+        batchNo: "B1",
+      }),
+      movement({
+        id: "receipt-transit-out",
+        movementType: "transfer_receipt",
+        signedQty: -3,
+        batchNo: "B1",
+      }),
+      movement({
+        id: "dispatch-transit-in",
+        movementType: "transfer_dispatch",
+        signedQty: 3,
+        batchNo: "B1",
+      }),
+      movement({
+        id: "dispatch-source-out",
+        movementType: "transfer_dispatch",
+        signedQty: -3,
+        batchNo: "B1",
+      }),
+    ]);
+
+    expect(summary).toMatchObject({
+      sent: 3,
+      received: 3,
+      status: "Received",
+      source: "Main Warehouse",
+      destination: "Wangkhei",
+      batches: ["B1"],
+    });
+  });
+
+  it("reports a partial receipt", () => {
+    const summary = summariseTransfer([
+      movement({
+        id: "receipt-in",
+        movementType: "transfer_receipt",
+        signedQty: 2,
+      }),
+      movement({
+        id: "dispatch-transit-in",
+        movementType: "transfer_dispatch",
+        signedQty: 5,
+      }),
+    ]);
+
+    expect(summary.sent).toBe(5);
+    expect(summary.received).toBe(2);
+    expect(summary.status).toBe("Partially received");
+  });
+
+  it("reports stock still in transit", () => {
+    const summary = summariseTransfer([
+      movement({
+        id: "dispatch",
+        movementType: "transfer_dispatch",
+        signedQty: 4,
+      }),
+    ]);
+
+    expect(summary.status).toBe("In transit");
+  });
+
+  it("reports a returned transfer", () => {
+    const summary = summariseTransfer([
+      movement({
+        id: "reject",
+        movementType: "transfer_reject",
+        signedQty: 4,
+      }),
+    ]);
+
+    expect(summary.received).toBe(0);
+    expect(summary.status).toBe("Returned");
+  });
+});

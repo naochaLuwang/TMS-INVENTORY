@@ -4,39 +4,94 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
+  BarChart3,
+  Bell,
   Boxes,
   LayoutDashboard,
   MapPin,
   Package,
+  Shield,
   ShoppingCart,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { Capability } from "@/lib/auth/viewer";
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Visible when the viewer holds any one of these permissions. */
+  permissions?: Capability[];
+};
 
-const groups: { label: string; items: NavItem[] }[] = [
+const baseGroups: { label: string; items: NavItem[] }[] = [
   {
     label: "Overview",
-    items: [{ href: "/", label: "Overview", icon: LayoutDashboard }],
+    items: [
+      { href: "/", label: "Overview", icon: LayoutDashboard },
+      { href: "/notifications", label: "Notifications", icon: Bell },
+    ],
   },
   {
     label: "Inventory",
     items: [
-      { href: "/catalogue", label: "Products", icon: Package },
-      { href: "/stock", label: "Stock", icon: Boxes },
+      {
+        href: "/catalogue",
+        label: "Products",
+        icon: Package,
+        permissions: ["catalog.read"],
+      },
+      {
+        href: "/stock",
+        label: "Stock",
+        icon: Boxes,
+        permissions: ["inventory.read"],
+      },
     ],
   },
   {
-    label: "Procurement",
-    items: [{ href: "/procurement", label: "Procurement", icon: ShoppingCart }],
-  },
-  {
-    label: "Transfers",
-    items: [{ href: "/transfers", label: "Transfers", icon: ArrowLeftRight }],
+    label: "Operations",
+    items: [
+      {
+        href: "/procurement",
+        label: "Procurement",
+        icon: ShoppingCart,
+        permissions: ["procurement.read"],
+      },
+      {
+        href: "/transfers",
+        label: "Transfers",
+        icon: ArrowLeftRight,
+        permissions: [
+          "inventory.transfer",
+          "transfer.request",
+          "transfer.approve",
+        ],
+      },
+      {
+        href: "/reports",
+        label: "Reports",
+        icon: BarChart3,
+        permissions: ["inventory.read"],
+      },
+    ],
   },
   {
     label: "Settings",
-    items: [{ href: "/locations", label: "Locations", icon: MapPin }],
+    items: [
+      {
+        href: "/locations",
+        label: "Locations",
+        icon: MapPin,
+        permissions: ["locations.read"],
+      },
+      {
+        href: "/admin",
+        label: "Admin",
+        icon: Shield,
+        permissions: ["admin.roles"],
+      },
+    ],
   },
 ];
 
@@ -44,8 +99,21 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-export function SidebarNav() {
+function isVisible(item: NavItem, permissions: Capability[]) {
+  if (!item.permissions) return true;
+  return item.permissions.some((permission) =>
+    permissions.includes(permission),
+  );
+}
+
+export function SidebarNav({ permissions }: { permissions: Capability[] }) {
   const pathname = usePathname();
+  const groups = baseGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isVisible(item, permissions)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <nav aria-label="Main" className="space-y-5 px-3">

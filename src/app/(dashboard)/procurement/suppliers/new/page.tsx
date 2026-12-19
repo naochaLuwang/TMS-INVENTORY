@@ -1,21 +1,33 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { SupplierForm } from "../supplier-form";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 
-export default function NewSupplierPage() {
+export default async function NewSupplierPage() {
+  await requireCapability("procurement.write");
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link href="/procurement/suppliers" className={backLinkClass}>
           ← Suppliers
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          New supplier
-        </h1>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Procurement"
+            title="New supplier"
+            subtitle="Suppliers can be archived later but never deleted once referenced."
+          />
+        </div>
       </div>
-      <section className="bg-surface rounded-md border p-5">
-        <SupplierForm />
-      </section>
+
+      <Panel>
+        <PanelHeader title="Supplier details" />
+        <div className="px-4 py-4 sm:px-5">
+          <SupplierForm />
+        </div>
+      </Panel>
     </div>
   );
 }

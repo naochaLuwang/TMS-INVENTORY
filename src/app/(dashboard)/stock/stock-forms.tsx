@@ -2,7 +2,8 @@
 
 import { useActionState, type ReactNode } from "react";
 import {
-  postAdjustmentAction,
+  createAdjustmentAction,
+  createConversionAction,
   postOpeningAction,
   postReceiptAction,
   type FormState,
@@ -186,7 +187,7 @@ export function AdjustmentForm({
   catalog: CatalogOption[];
 }) {
   const [state, action, pending] = useActionState(
-    postAdjustmentAction,
+    createAdjustmentAction,
     initialState,
   );
 
@@ -239,7 +240,80 @@ export function AdjustmentForm({
         disabled={pending}
         className={`${primaryButtonClass} w-full sm:w-auto`}
       >
-        {pending ? "Posting…" : "Post adjustment"}
+        {pending ? "Submitting…" : "Submit for approval"}
+      </button>
+    </form>
+  );
+}
+
+export function ConversionForm({
+  locations,
+  catalog,
+}: {
+  locations: LocationOption[];
+  catalog: CatalogOption[];
+}) {
+  const [state, action, pending] = useActionState(
+    createConversionAction,
+    initialState,
+  );
+
+  return (
+    <form action={action} className="space-y-6">
+      <FormSection title="Product and location">
+        <StockLineFields
+          idPrefix="conversion"
+          locations={locations}
+          catalog={catalog}
+        />
+      </FormSection>
+
+      <FormSection title="Conversion">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Convert to" htmlFor="conversion-target">
+            <select
+              id="conversion-target"
+              name="toClassification"
+              required
+              defaultValue="tester"
+              className={inputClass}
+            >
+              <option value="tester">Tester</option>
+              <option value="gwp">Gift with purchase</option>
+              <option value="sample">Sample</option>
+            </select>
+          </Field>
+          <Field label="Quantity" htmlFor="conversion-qty">
+            <input
+              id="conversion-qty"
+              name="qty"
+              type="number"
+              min={1}
+              step={1}
+              required
+              inputMode="numeric"
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Reason" htmlFor="conversion-reason">
+            <input
+              id="conversion-reason"
+              name="reason"
+              required
+              maxLength={300}
+              className={inputClass}
+            />
+          </Field>
+        </div>
+      </FormSection>
+
+      <FormError error={state.error} correlationId={state.correlationId} />
+      <button
+        type="submit"
+        disabled={pending}
+        className={`${primaryButtonClass} w-full sm:w-auto`}
+      >
+        {pending ? "Submitting…" : "Submit for approval"}
       </button>
     </form>
   );

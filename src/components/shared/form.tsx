@@ -18,6 +18,8 @@ export const secondaryButtonClass = `${buttonBase} border-border bg-surface hove
 
 export const dangerButtonClass = `${buttonBase} border-danger/30 bg-danger-soft text-danger hover:bg-danger/10 h-9 border px-3.5`;
 
+export const secondaryButtonSmClass = `${buttonBase} border-border bg-surface hover:bg-surface-muted h-8 border px-2.5 text-[12px]`;
+
 export const buttonClass = primaryButtonClass;
 export const buttonLinkClass = primaryButtonClass;
 export const secondaryLinkClass = secondaryButtonClass;

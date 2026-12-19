@@ -9,15 +9,19 @@ import {
   closeTransfer,
   createTransfer,
   dispatchTransfer,
+  listNetworkAvailability,
   receiveTransfer,
+  requestTransfer,
   reserveTransfer,
   resolveDiscrepancy,
   transitionTransfer,
 } from "./server";
 import {
+  availabilityQuerySchema,
   closeTransferSchema,
   createTransferSchema,
   receiveTransferSchema,
+  requestTransferSchema,
   resolveDiscrepancySchema,
   transitionTransferSchema,
 } from "./schemas";
@@ -59,6 +63,40 @@ export async function createTransferAction(
 
   revalidatePath("/transfers");
   redirect(`/transfers/${transferId}`);
+}
+
+export async function requestTransferAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = requestTransferSchema.safeParse(parse(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  let transferId: string;
+  try {
+    const result = await requestTransfer(parsed.data, crypto.randomUUID());
+    transferId = result.transfer_id;
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/transfers");
+  redirect(`/transfers/${transferId}`);
+}
+
+export async function searchAvailabilityAction(input: {
+  sourceLocationId: string;
+  query?: string;
+}) {
+  const parsed = availabilityQuerySchema.safeParse(input);
+  if (!parsed.success) return { rows: [] };
+
+  try {
+    const rows = await listNetworkAvailability(parsed.data);
+    return { rows };
+  } catch (error) {
+    return { rows: [], error: toActionError(error).error };
+  }
 }
 
 export async function transitionTransferAction(

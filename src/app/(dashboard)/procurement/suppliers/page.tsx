@@ -1,104 +1,137 @@
 import Link from "next/link";
+import { can, requireCapability } from "@/lib/auth/viewer";
 import { listSuppliers } from "@/modules/procurement/server";
 import { archiveSupplierAction } from "@/modules/procurement/actions";
 import {
   backLinkClass,
   buttonLinkClass,
+  secondaryButtonSmClass,
   secondaryLinkClass,
 } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, type Column } from "@/components/ui/data-table";
+
+type SupplierRow = Awaited<ReturnType<typeof listSuppliers>>[number];
+
+const columns: Column<SupplierRow>[] = [
+  {
+    key: "code",
+    header: "Code",
+    primary: true,
+    cell: (row) => (
+      <span className="font-mono text-[12.5px] font-medium">{row.code}</span>
+    ),
+  },
+  {
+    key: "name",
+    header: "Name",
+    cell: (row) => row.name,
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (row) => (
+      <StatusBadge status={row.isActive ? "active" : "archived"} />
+    ),
+  },
+  {
+    key: "contact",
+    header: "Contact",
+    cell: (row) => (
+      <span className="text-muted-foreground">{row.contactName ?? "—"}</span>
+    ),
+  },
+  {
+    key: "phone",
+    header: "Phone",
+    cell: (row) => (
+      <span className="text-muted-foreground tabular-nums">
+        {row.phone ?? "—"}
+      </span>
+    ),
+  },
+  {
+    key: "actions",
+    header: "",
+    cell: (row) => (
+      <div className="flex items-center justify-end gap-1.5">
+        <Link
+          href={`/procurement/suppliers/${row.id}/edit`}
+          className={`${secondaryLinkClass} h-8 px-2.5 text-[12px]`}
+        >
+          Edit
+        </Link>
+        {row.isActive ? (
+          <form action={archiveSupplierAction}>
+            <input type="hidden" name="id" value={row.id} />
+            <button type="submit" className={secondaryButtonSmClass}>
+              Archive
+            </button>
+          </form>
+        ) : null}
+      </div>
+    ),
+  },
+];
 
 export default async function SuppliersPage() {
+  const viewer = await requireCapability("procurement.read");
   const suppliers = await listSuppliers();
+  const visibleColumns = can(viewer, "procurement.write")
+    ? columns
+    : columns.filter((column) => column.key !== "actions");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <Link href="/procurement" className={backLinkClass}>
           ← Procurement
         </Link>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Suppliers</h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Vendors you purchase from. Suppliers are archived, never deleted
-              once referenced.
-            </p>
-          </div>
-          <Link href="/procurement/suppliers/new" className={buttonLinkClass}>
-            Add supplier
-          </Link>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Procurement"
+            title="Suppliers"
+            subtitle="Vendors you purchase from. Suppliers are archived, never deleted once referenced."
+            actions={
+              can(viewer, "procurement.write") ? (
+                <Link
+                  href="/procurement/suppliers/new"
+                  className={buttonLinkClass}
+                >
+                  Add supplier
+                </Link>
+              ) : null
+            }
+          />
         </div>
       </div>
 
-      <section className="bg-surface rounded-md border">
-        {suppliers.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-6 text-sm">
-            No suppliers yet. Add the first one.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-muted-foreground border-border border-b text-left text-[11px] tracking-wide uppercase">
-                  <th className="px-4 py-2 font-medium">Code</th>
-                  <th className="px-4 py-2 font-medium">Name</th>
-                  <th className="px-4 py-2 font-medium">Contact</th>
-                  <th className="px-4 py-2 font-medium">Phone</th>
-                  <th className="px-4 py-2 font-medium">Status</th>
-                  <th className="px-4 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {suppliers.map((supplier) => (
-                  <tr
-                    key={supplier.id}
-                    className="border-border border-b last:border-0"
-                  >
-                    <td className="px-4 py-2.5 tabular-nums">
-                      {supplier.code}
-                    </td>
-                    <td className="px-4 py-2.5">{supplier.name}</td>
-                    <td className="text-muted-foreground px-4 py-2.5">
-                      {supplier.contactName ?? "—"}
-                    </td>
-                    <td className="text-muted-foreground px-4 py-2.5">
-                      {supplier.phone ?? "—"}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {supplier.isActive ? "Active" : "Archived"}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-2">
-                        <Link
-                          href={`/procurement/suppliers/${supplier.id}/edit`}
-                          className={secondaryLinkClass}
-                        >
-                          Edit
-                        </Link>
-                        {supplier.isActive ? (
-                          <form action={archiveSupplierAction}>
-                            <input
-                              type="hidden"
-                              name="id"
-                              value={supplier.id}
-                            />
-                            <button
-                              type="submit"
-                              className="border-border hover:bg-surface-muted h-9 rounded-md border px-3 text-sm"
-                            >
-                              Archive
-                            </button>
-                          </form>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Panel>
+        <PanelHeader
+          title="All suppliers"
+          description={`${suppliers.filter((supplier) => supplier.isActive).length} active of ${suppliers.length}.`}
+        />
+        <DataTable
+          columns={visibleColumns}
+          rows={suppliers}
+          getKey={(row) => row.id}
+          caption="Suppliers"
+          emptyTitle="No suppliers yet"
+          emptyDescription="Add a supplier before raising a purchase order against them."
+          emptyAction={
+            can(viewer, "procurement.write") ? (
+              <Link
+                href="/procurement/suppliers/new"
+                className={buttonLinkClass}
+              >
+                Add supplier
+              </Link>
+            ) : undefined
+          }
+        />
+      </Panel>
     </div>
   );
 }

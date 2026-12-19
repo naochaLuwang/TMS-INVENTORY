@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -7,6 +8,7 @@ import { getStockOptions } from "../options";
 import { AdjustmentForm } from "../stock-forms";
 
 export default async function AdjustStockPage() {
+  await requireCapability("inventory.adjust");
   const { locations, catalog } = await getStockOptions();
   const blocked =
     locations.length === 0
@@ -23,8 +25,8 @@ export default async function AdjustStockPage() {
         </Link>
         <div className="mt-2">
           <PageHeader
-            title="Adjust stock"
-            subtitle="Correct a balance with a signed quantity and a reason. The original movements stay in the ledger."
+            title="New adjustment"
+            subtitle="Record a signed correction with a reason. It stays unposted until an approver approves it."
           />
         </div>
       </div>
@@ -32,7 +34,7 @@ export default async function AdjustStockPage() {
       <Panel>
         <PanelHeader
           title="Adjustment"
-          description="Negative quantities remove stock; positive quantities add it. A reason is required for the audit trail."
+          description="Negative quantities remove stock; positive quantities add it. Stock moves only when an approver approves this document."
         />
         {blocked ? (
           <EmptyState title="Not ready to adjust" description={blocked} />

@@ -25,6 +25,28 @@ export const createTransferSchema = z
     message: "Choose a different destination.",
   });
 
+export const requestTransferLineSchema = z.object({
+  variantId: uuid,
+  qty: quantity,
+});
+
+export const requestTransferSchema = z
+  .object({
+    sourceLocationId: uuid,
+    destinationLocationId: uuid,
+    reason: z.string().trim().min(3, "Give a reason.").max(300),
+    lines: z.array(requestTransferLineSchema).min(1, "Add at least one line."),
+  })
+  .refine((value) => value.sourceLocationId !== value.destinationLocationId, {
+    path: ["destinationLocationId"],
+    message: "Choose a different destination.",
+  });
+
+export const availabilityQuerySchema = z.object({
+  sourceLocationId: uuid,
+  query: z.string().trim().max(80).optional(),
+});
+
 export const receiveLineSchema = z.object({
   itemId: uuid,
   receivedQty: z.coerce.number().int("Whole units only.").min(0),
@@ -60,6 +82,8 @@ export const resolveDiscrepancySchema = z.object({
 });
 
 export type CreateTransferInput = z.infer<typeof createTransferSchema>;
+export type RequestTransferInput = z.infer<typeof requestTransferSchema>;
+export type AvailabilityQueryInput = z.infer<typeof availabilityQuerySchema>;
 export type ReceiveTransferInput = z.infer<typeof receiveTransferSchema>;
 export type CloseTransferInput = z.infer<typeof closeTransferSchema>;
 export type TransitionTransferInput = z.infer<typeof transitionTransferSchema>;

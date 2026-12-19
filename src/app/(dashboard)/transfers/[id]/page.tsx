@@ -1,6 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { getTransfer } from "@/modules/transfers/server";
+import { canAny, getViewer } from "@/lib/auth/viewer";
+import { notFound, redirect } from "next/navigation";
+import {
+  getTransfer,
+  getTransferCapabilities,
+} from "@/modules/transfers/server";
 import {
   cancelTransferAction,
   closeTransferAction,
@@ -101,8 +105,22 @@ export default async function TransferDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const transfer = await getTransfer(id);
+  const [viewer, transfer] = await Promise.all([getViewer(), getTransfer(id)]);
+  if (
+    !canAny(viewer, [
+      "inventory.transfer",
+      "transfer.request",
+      "transfer.approve",
+    ])
+  ) {
+    redirect("/");
+  }
   if (!transfer) notFound();
+
+  const capabilities = await getTransferCapabilities(
+    transfer.sourceLocationId,
+    transfer.destinationLocationId,
+  );
 
   const inTransitQty = transfer.lines.reduce(
     (sum, line) =>
@@ -156,7 +174,7 @@ export default async function TransferDetailPage({
                   Print challan
                 </Link>
 
-                {transfer.status === "draft" ? (
+                {transfer.status === "draft" && capabilities.canExecute ? (
                   <>
                     <TransitionButton
                       id={transfer.id}
@@ -169,22 +187,28 @@ export default async function TransferDetailPage({
 
                 {transfer.status === "requested" ? (
                   <>
-                    <TransitionButton
-                      id={transfer.id}
-                      action="approve"
-                      label="Approve"
-                    />
-                    <TransitionButton
-                      id={transfer.id}
-                      action="reject"
-                      label="Reject"
-                      withReason
-                    />
-                    <CancelButton id={transfer.id} />
+                    {capabilities.canApprove ? (
+                      <>
+                        <TransitionButton
+                          id={transfer.id}
+                          action="approve"
+                          label="Approve"
+                        />
+                        <TransitionButton
+                          id={transfer.id}
+                          action="reject"
+                          label="Reject"
+                          withReason
+                        />
+                      </>
+                    ) : null}
+                    {capabilities.canExecute ? (
+                      <CancelButton id={transfer.id} />
+                    ) : null}
                   </>
                 ) : null}
 
-                {transfer.status === "approved" ? (
+                {transfer.status === "approved" && capabilities.canExecute ? (
                   <>
                     <ActionForm
                       action={reserveTransferAction}
@@ -195,7 +219,7 @@ export default async function TransferDetailPage({
                   </>
                 ) : null}
 
-                {transfer.status === "picking" ? (
+                {transfer.status === "picking" && capabilities.canExecute ? (
                   <>
                     <TransitionButton
                       id={transfer.id}
@@ -206,7 +230,7 @@ export default async function TransferDetailPage({
                   </>
                 ) : null}
 
-                {transfer.status === "packed" ? (
+                {transfer.status === "packed" && capabilities.canExecute ? (
                   <ActionForm
                     action={dispatchTransferAction}
                     id={transfer.id}
@@ -214,7 +238,7 @@ export default async function TransferDetailPage({
                   />
                 ) : null}
 
-                {transfer.status === "reserved" ? (
+                {transfer.status === "reserved" && capabilities.canExecute ? (
                   <>
                     <ActionForm
                       action={dispatchTransferAction}
@@ -310,7 +334,7 @@ export default async function TransferDetailPage({
         />
       </Panel>
 
-      {open && receiveLines.length > 0 ? (
+      {open && capabilities.canReceive && receiveLines.length > 0 ? (
         <Panel>
           <PanelHeader
             title="Receive goods"
@@ -322,7 +346,7 @@ export default async function TransferDetailPage({
         </Panel>
       ) : null}
 
-      {open ? (
+      {open && capabilities.canClose ? (
         <Panel>
           <PanelHeader
             title="Close with discrepancy"
@@ -371,7 +395,7 @@ export default async function TransferDetailPage({
                   </p>
                 </div>
                 <StatusBadge status={item.status} />
-                {item.status === "open" ? (
+                {item.status === "open" && capabilities.canClose ? (
                   <form
                     action={resolveDiscrepancyAction}
                     className="flex items-center gap-2"

@@ -1,29 +1,159 @@
 import Link from "next/link";
-import { listBalances, listMovements } from "@/modules/inventory/server";
+import { can, canAny, requireCapability } from "@/lib/auth/viewer";
+import { listBalances, listMovementsPage } from "@/modules/inventory/server";
+import type { BalanceRow, MovementRow } from "@/modules/inventory/server";
+import { listLocations } from "@/modules/locations/server";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { movementRouteLabel, movementTypeLabel } from "@/lib/movements";
-import { MovementQuantity } from "@/components/ui/movement-quantity";
+import {
+  groupByProduct,
+  pageOf,
+  rowMatches,
+  searchTerm,
+  STOCK_PAGE_SIZE,
+  type StockProductRow,
+} from "@/lib/stock-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { Stat, StatGrid } from "@/components/ui/stat";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { buttonLinkClass, secondaryLinkClass } from "@/components/shared/form";
-import type { BalanceRow, MovementRow } from "@/modules/inventory/server";
+import { MovementQuantity } from "@/components/ui/movement-quantity";
+import { SegmentedLinks } from "@/components/ui/segmented-links";
+import { Pager } from "@/components/ui/pager";
+import {
+  buttonLinkClass,
+  inputClass,
+  primaryButtonClass,
+  secondaryLinkClass,
+  selectClass,
+} from "@/components/shared/form";
 
-const balanceColumns: Column<BalanceRow>[] = [
-  {
-    key: "sku",
-    header: "SKU",
-    primary: true,
-    cell: (row) => (
-      <span className="font-mono text-[12.5px] font-medium">{row.sku}</span>
-    ),
-  },
+const IN_TRANSIT_LOCATION_CODE = "IN-TRANSIT";
+
+type StockView = "products" | "batches" | "movements";
+
+const VIEW_LABELS: Record<StockView, string> = {
+  products: "Products",
+  batches: "Batches",
+  movements: "Movements",
+};
+
+function qty(value: number) {
+  return value.toLocaleString("en-IN");
+}
+
+function firstParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function parseView(value: string | undefined): StockView {
+  return value === "batches" || value === "movements" ? value : "products";
+}
+
+function stockHref(params: {
+  view: StockView;
+  q: string;
+  loc: string;
+  page: number;
+}) {
+  const search = new URLSearchParams({ view: params.view });
+  if (params.q) search.set("q", params.q);
+  if (params.loc) search.set("loc", params.loc);
+  if (params.page > 1) search.set("page", String(params.page));
+  return `/stock?${search.toString()}`;
+}
+
+const productColumns: Column<StockProductRow>[] = [
   {
     key: "product",
     header: "Product",
+    primary: true,
     cell: (row) => (
       <div className="min-w-0">
+        <p className="font-mono text-[12px] font-medium">{row.sku}</p>
+        <p className="truncate font-medium">
+          <Link
+            href={`/stock?view=batches&q=${encodeURIComponent(row.sku)}`}
+            className="hover:underline"
+          >
+            {row.productName}
+          </Link>
+        </p>
+        {row.variantName && row.variantName !== row.productName ? (
+          <p className="text-muted-foreground truncate text-[11.5px]">
+            {row.variantName}
+          </p>
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    key: "locations",
+    header: "Where",
+    cell: (row) => {
+      const shown = row.locations.slice(0, 3);
+      const rest = row.locations.length - shown.length;
+      return (
+        <span className="text-muted-foreground text-[12px]">
+          {shown
+            .map((location) => `${location.code} ${qty(location.onHand)}`)
+            .join(" · ")}
+          {rest > 0 ? ` · +${rest} more` : ""}
+        </span>
+      );
+    },
+  },
+  {
+    key: "expiry",
+    header: "Earliest expiry",
+    hideOnMobile: true,
+    cell: (row) => (
+      <span className="text-muted-foreground tabular-nums">
+        {row.earliestExpiry ? formatDate(row.earliestExpiry) : "—"}
+      </span>
+    ),
+  },
+  {
+    key: "onHand",
+    header: "On hand",
+    align: "right",
+    cell: (row) => row.onHand,
+  },
+  {
+    key: "reserved",
+    header: "Reserved",
+    align: "right",
+    cell: (row) => (
+      <span
+        className={row.reserved > 0 ? "text-warning" : "text-muted-foreground"}
+      >
+        {row.reserved}
+      </span>
+    ),
+  },
+  {
+    key: "available",
+    header: "Available",
+    align: "right",
+    cell: (row) => <span className="font-medium">{row.available}</span>,
+  },
+  {
+    key: "value",
+    header: "Value",
+    align: "right",
+    hideOnMobile: true,
+    cell: (row) => formatMoney(row.value),
+  },
+];
+
+const batchColumns: Column<BalanceRow>[] = [
+  {
+    key: "product",
+    header: "Product",
+    primary: true,
+    cell: (row) => (
+      <div className="min-w-0">
+        <p className="font-mono text-[12px] font-medium">{row.sku}</p>
         <p className="truncate">{row.productName}</p>
         {row.variantName && row.variantName !== row.productName ? (
           <p className="text-muted-foreground truncate text-[11.5px]">
@@ -40,7 +170,7 @@ const balanceColumns: Column<BalanceRow>[] = [
   },
   {
     key: "batch",
-    header: "Batch",
+    header: "Batch · expiry",
     cell: (row) => (
       <>
         <span className="tabular-nums">{row.batchNo ?? "—"}</span>
@@ -64,7 +194,9 @@ const balanceColumns: Column<BalanceRow>[] = [
     header: "Reserved",
     align: "right",
     cell: (row) => (
-      <span className={row.reserved > 0 ? "text-warning" : ""}>
+      <span
+        className={row.reserved > 0 ? "text-warning" : "text-muted-foreground"}
+      >
         {row.reserved}
       </span>
     ),
@@ -74,12 +206,6 @@ const balanceColumns: Column<BalanceRow>[] = [
     header: "Available",
     align: "right",
     cell: (row) => row.onHand - row.reserved,
-  },
-  {
-    key: "cost",
-    header: "Avg cost",
-    align: "right",
-    cell: (row) => formatMoney(row.avgUnitCost),
   },
   {
     key: "class",
@@ -112,18 +238,12 @@ const movementColumns: Column<MovementRow>[] = [
   {
     key: "sku",
     header: "SKU",
-    cell: (row) => <span className="font-mono text-[12.5px]">{row.sku}</span>,
+    cell: (row) => <span className="font-mono text-[12px]">{row.sku}</span>,
   },
   {
-    key: "location",
+    key: "route",
     header: "From / to",
     cell: (row) => movementRouteLabel(row),
-  },
-  {
-    key: "batch",
-    header: "Batch",
-    hideOnMobile: true,
-    cell: (row) => row.batchNo ?? "—",
   },
   {
     key: "qty",
@@ -139,6 +259,7 @@ const movementColumns: Column<MovementRow>[] = [
   {
     key: "reference",
     header: "Reference",
+    hideOnMobile: true,
     cell: (row) => (
       <span className="text-muted-foreground">
         {row.referenceNo ?? row.reason ?? "—"}
@@ -147,60 +268,196 @@ const movementColumns: Column<MovementRow>[] = [
   },
 ];
 
-export default async function StockPage() {
-  const [balances, movements] = await Promise.all([
+export default async function StockPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const viewer = await requireCapability("inventory.read");
+  const params = await searchParams;
+  const view = parseView(firstParam(params.view));
+  const q = (firstParam(params.q) ?? "").trim();
+  const locParam = firstParam(params.loc) ?? "";
+  const pageParam = Number.parseInt(firstParam(params.page) ?? "1", 10);
+  const requestedPage =
+    Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+
+  const [balances, locations] = await Promise.all([
     listBalances(),
-    listMovements(),
+    listLocations(),
   ]);
 
-  const sellable = balances.filter((row) => row.classification === "sellable");
+  const locationOptions = locations.filter(
+    (location) => location.type !== "in_transit",
+  );
+  const location = locationOptions.find((row) => row.id === locParam) ?? null;
+  const locationId = location?.id ?? "";
+  const emptyStockAction = can(viewer, "inventory.opening_balance") ? (
+    <Link href="/stock/opening" className={secondaryLinkClass}>
+      Post opening stock
+    </Link>
+  ) : can(viewer, "inventory.receive") ? (
+    <Link href="/stock/receipt" className={secondaryLinkClass}>
+      Receive stock
+    </Link>
+  ) : undefined;
+
+  // In-transit stock belongs to a transfer, not to a location's shelf; the
+  // overview and the transfers screen already account for it.
+  const onShelf = balances.rows.filter(
+    (row) => row.locationCode !== IN_TRANSIT_LOCATION_CODE,
+  );
+  const scoped = locationId
+    ? onShelf.filter((row) => row.locationId === locationId)
+    : onShelf;
+
+  const sellable = scoped.filter((row) => row.classification === "sellable");
   const unitsOnHand = sellable.reduce((sum, row) => sum + row.onHand, 0);
   const unitsReserved = sellable.reduce((sum, row) => sum + row.reserved, 0);
   const stockValue = sellable.reduce(
     (sum, row) => sum + row.onHand * row.avgUnitCost,
     0,
   );
-  const inTransit = balances
-    .filter((row) => row.locationCode === "IN-TRANSIT")
-    .reduce((sum, row) => sum + row.onHand, 0);
+  const productCount = new Set(
+    sellable.filter((row) => row.onHand > 0).map((row) => row.variantId),
+  ).size;
+  const reservedShare =
+    unitsOnHand > 0 ? Math.round((unitsReserved / unitsOnHand) * 100) : 0;
+
+  const term = searchTerm(q);
+
+  const products = pageOf(
+    groupByProduct(sellable.filter((row) => rowMatches(row, term))),
+    requestedPage,
+  );
+
+  const batches = pageOf(
+    scoped
+      .filter((row) => rowMatches(row, term))
+      .sort(
+        (a, b) =>
+          a.productName.localeCompare(b.productName) ||
+          a.sku.localeCompare(b.sku) ||
+          (a.expiryDate ?? "9999").localeCompare(b.expiryDate ?? "9999") ||
+          a.locationCode.localeCompare(b.locationCode),
+      ),
+    requestedPage,
+  );
+
+  const movements =
+    view === "movements"
+      ? await listMovementsPage({
+          term: q,
+          locationId,
+          page: requestedPage,
+          pageSize: STOCK_PAGE_SIZE,
+        })
+      : { rows: [], total: 0, searchLimited: false };
+
+  const movementPageCount = Math.max(
+    1,
+    Math.ceil(movements.total / STOCK_PAGE_SIZE),
+  );
+  const movementPage = Math.min(requestedPage, movementPageCount);
+
+  const hasFilters = q !== "" || locationId !== "";
+  const resetHref = stockHref({ view, q: "", loc: "", page: 1 });
+
+  const tabs = (["products", "batches", "movements"] as StockView[]).map(
+    (item) => ({
+      label: VIEW_LABELS[item],
+      href: stockHref({ view: item, q, loc: locationId, page: 1 }),
+      active: item === view,
+    }),
+  );
+
+  const pageHref = (next: number) =>
+    stockHref({ view, q, loc: locationId, page: next });
 
   return (
     <div className="space-y-6 sm:space-y-7">
       <PageHeader
         eyebrow="Inventory"
         title="Stock"
-        subtitle="Balances at your locations, with the ledger behind them."
+        subtitle="Find a product, see where it sits, and read the ledger behind it."
+        meta={
+          <span>
+            {location
+              ? `${location.code} · ${location.name}`
+              : "All your locations"}{" "}
+            · snapshot as of {formatDateTime(new Date().toISOString())}
+          </span>
+        }
         actions={
           <>
-            <Link href="/stock/opening" className={secondaryLinkClass}>
-              Opening stock
+            {can(viewer, "inventory.opening_balance") ? (
+              <Link href="/stock/opening" className={secondaryLinkClass}>
+                Opening stock
+              </Link>
+            ) : null}
+            {canAny(viewer, [
+              "inventory.adjust",
+              "inventory.adjust.approve",
+            ]) ? (
+              <Link href="/stock/adjustments" className={secondaryLinkClass}>
+                Adjustments
+              </Link>
+            ) : null}
+            {canAny(viewer, ["inventory.count", "inventory.count.approve"]) ? (
+              <Link href="/stock/counts" className={secondaryLinkClass}>
+                Counts
+              </Link>
+            ) : null}
+            {canAny(viewer, [
+              "inventory.convert",
+              "inventory.convert.approve",
+            ]) ? (
+              <Link href="/stock/conversions" className={secondaryLinkClass}>
+                Conversions
+              </Link>
+            ) : null}
+            <Link href="/stock/expiry" className={secondaryLinkClass}>
+              Expiry
             </Link>
-            <Link href="/stock/adjustment" className={secondaryLinkClass}>
-              Adjust
-            </Link>
-            <Link href="/stock/receipt" className={buttonLinkClass}>
-              Receive stock
-            </Link>
+            {can(viewer, "inventory.replenish") ? (
+              <Link href="/stock/replenishment" className={secondaryLinkClass}>
+                Replenishment
+              </Link>
+            ) : null}
+            {can(viewer, "inventory.quarantine") ? (
+              <Link href="/stock/quarantine" className={secondaryLinkClass}>
+                Quarantine
+              </Link>
+            ) : null}
+            {can(viewer, "inventory.receive") ? (
+              <Link href="/stock/receipt" className={buttonLinkClass}>
+                Receive stock
+              </Link>
+            ) : null}
           </>
         }
       />
 
       <StatGrid>
         <Stat
-          label="Sellable on hand"
-          value={`${unitsOnHand.toLocaleString("en-IN")} pcs`}
-          hint={`${sellable.length} sellable balance rows`}
+          label="On hand"
+          value={`${qty(unitsOnHand)} pcs`}
+          hint={`${qty(productCount)} product${productCount === 1 ? "" : "s"} with stock`}
+        />
+        <Stat
+          label="Available"
+          value={`${qty(unitsOnHand - unitsReserved)} pcs`}
+          hint="On hand minus reserved"
         />
         <Stat
           label="Reserved"
-          value={`${unitsReserved.toLocaleString("en-IN")} pcs`}
-          hint="Held by open transfers"
-          tone={unitsReserved > 0 ? "warning" : "default"}
-        />
-        <Stat
-          label="In transit"
-          value={`${inTransit.toLocaleString("en-IN")} pcs`}
-          hint="Awaiting receipt"
+          value={`${qty(unitsReserved)} pcs`}
+          hint={
+            unitsOnHand > 0
+              ? `${reservedShare}% of on hand`
+              : "Nothing reserved"
+          }
+          tone={reservedShare >= 20 ? "warning" : "default"}
         />
         <Stat
           label="Value at cost"
@@ -209,39 +466,193 @@ export default async function StockPage() {
         />
       </StatGrid>
 
-      <Panel>
-        <PanelHeader
-          title="Balances"
-          description="One row per product, location, batch and classification."
-        />
-        <DataTable
-          columns={balanceColumns}
-          rows={balances}
-          getKey={(row) => row.id}
-          caption="Stock balances"
-          emptyTitle="No stock balances yet"
-          emptyDescription="Post opening stock or receive a purchase order to create balances."
-          emptyAction={
-            <Link href="/stock/opening" className={secondaryLinkClass}>
-              Post opening stock
-            </Link>
-          }
-        />
-      </Panel>
+      <div className="space-y-3">
+        <SegmentedLinks items={tabs} label="Stock view" />
+
+        <form
+          action="/stock"
+          method="get"
+          className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
+        >
+          <input type="hidden" name="view" value={view} />
+          <div className="min-w-[12rem] flex-1 space-y-1.5">
+            <label
+              htmlFor="stock-search"
+              className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+            >
+              Search
+            </label>
+            <input
+              id="stock-search"
+              name="q"
+              type="search"
+              defaultValue={q}
+              placeholder="SKU, product or shade"
+              className={inputClass}
+            />
+          </div>
+          <div className="w-full space-y-1.5 sm:w-56">
+            <label
+              htmlFor="stock-location"
+              className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+            >
+              Location
+            </label>
+            <select
+              id="stock-location"
+              name="loc"
+              defaultValue={locationId}
+              className={selectClass}
+            >
+              <option value="">All locations</option>
+              {locationOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.code} · {option.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="submit" className={primaryButtonClass}>
+              Apply
+            </button>
+            {hasFilters ? (
+              <Link href={resetHref} className={secondaryLinkClass}>
+                Clear
+              </Link>
+            ) : null}
+          </div>
+        </form>
+
+        {movements.searchLimited ? (
+          <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12.5px]">
+            More than 150 products match that search, so these movements cover
+            the first 150. Type more characters to narrow it.
+          </p>
+        ) : null}
+
+        {balances.truncated ? (
+          <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12.5px]">
+            Only the first 5,000 balance rows could be read, so these totals may
+            be incomplete. Narrow the list with a search or a location.
+          </p>
+        ) : null}
+      </div>
 
       <Panel>
         <PanelHeader
-          title="Recent movements"
-          description="Append-only ledger, newest first. A transfer writes two rows: “transfer out” leaves the source for in-transit, “transfer in” arrives at the destination, so the two rows are not a gain and a loss."
+          title={
+            view === "products"
+              ? "Stock by product"
+              : view === "batches"
+                ? "Stock by batch"
+                : "Movements"
+          }
+          description={
+            view === "products"
+              ? `One row per product with every location combined · sorted by value at cost · showing ${products.from}–${products.to} of ${products.total}`
+              : view === "batches"
+                ? `One row per product, location, batch and classification · showing ${batches.from}–${batches.to} of ${batches.total}`
+                : `Newest first · showing ${movements.total === 0 ? 0 : (movementPage - 1) * STOCK_PAGE_SIZE + 1}–${Math.min(movementPage * STOCK_PAGE_SIZE, movements.total)} of ${movements.total}`
+          }
         />
-        <DataTable
-          columns={movementColumns}
-          rows={movements}
-          getKey={(row) => row.id}
-          caption="Recent stock movements"
-          emptyTitle="No movements yet"
-          emptyDescription="Every receipt, transfer and adjustment is recorded here."
-        />
+
+        {view === "products" ? (
+          <>
+            <DataTable
+              columns={productColumns}
+              rows={products.items}
+              getKey={(row) => row.variantId}
+              caption="Stock by product"
+              emptyTitle={hasFilters ? "No product matches" : "No stock yet"}
+              emptyDescription={
+                hasFilters
+                  ? "Try another SKU, product or shade, or clear the location filter."
+                  : "Post opening stock or receive a purchase order to create balances."
+              }
+              emptyAction={
+                hasFilters ? (
+                  <Link href={resetHref} className={secondaryLinkClass}>
+                    Clear filters
+                  </Link>
+                ) : (
+                  emptyStockAction
+                )
+              }
+            />
+            <Pager
+              page={products.page}
+              pageCount={products.pageCount}
+              total={products.total}
+              label="products"
+              href={pageHref}
+            />
+          </>
+        ) : null}
+
+        {view === "batches" ? (
+          <>
+            <DataTable
+              columns={batchColumns}
+              rows={batches.items}
+              getKey={(row) => row.id}
+              caption="Stock by batch"
+              emptyTitle={hasFilters ? "No batch matches" : "No stock yet"}
+              emptyDescription={
+                hasFilters
+                  ? "Try another SKU, product or shade, or clear the location filter."
+                  : "Post opening stock or receive a purchase order to create balances."
+              }
+              emptyAction={
+                hasFilters ? (
+                  <Link href={resetHref} className={secondaryLinkClass}>
+                    Clear filters
+                  </Link>
+                ) : (
+                  emptyStockAction
+                )
+              }
+            />
+            <Pager
+              page={batches.page}
+              pageCount={batches.pageCount}
+              total={batches.total}
+              label="rows"
+              href={pageHref}
+            />
+          </>
+        ) : null}
+
+        {view === "movements" ? (
+          <>
+            <DataTable
+              columns={movementColumns}
+              rows={movements.rows}
+              getKey={(row) => row.id}
+              caption="Stock movements"
+              emptyTitle={q ? "No movement matches" : "No movements yet"}
+              emptyDescription={
+                q
+                  ? "Search matches the SKU, product, reference or reason."
+                  : "Every receipt, transfer and adjustment is recorded here."
+              }
+              emptyAction={
+                q ? (
+                  <Link href={resetHref} className={secondaryLinkClass}>
+                    Clear search
+                  </Link>
+                ) : undefined
+              }
+            />
+            <Pager
+              page={movementPage}
+              pageCount={movementPageCount}
+              total={movements.total}
+              label="movements"
+              href={pageHref}
+            />
+          </>
+        ) : null}
       </Panel>
     </div>
   );

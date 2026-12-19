@@ -1,25 +1,36 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { CatalogItemForm } from "../catalog-item-form";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 
-export default function NewProductPage() {
+export default async function NewProductPage() {
+  await requireCapability("catalog.write");
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <Link href="/catalogue" className={backLinkClass}>
           ← Products
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          New product
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Add a product with its SKU, barcode and first batch.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Catalogue"
+            title="New product"
+            subtitle="Add a product with its SKU, barcode and first batch. Tracking choices decide which fields stock posting asks for."
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
-        <CatalogItemForm />
-      </section>
+      <Panel>
+        <PanelHeader
+          title="Product details"
+          description="Nothing is created until the form is submitted."
+        />
+        <div className="px-4 py-4 sm:px-5">
+          <CatalogItemForm />
+        </div>
+      </Panel>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { LogOut } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
+import { getViewer } from "@/lib/auth/viewer";
 import { signOut } from "@/lib/auth/actions";
 import { SidebarNav } from "@/components/shared/sidebar-nav";
 import { TopBar } from "@/components/shared/top-bar";
@@ -9,6 +10,7 @@ export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const user = await requireUser();
+  const viewer = await getViewer();
 
   return (
     <div className="min-h-screen lg:flex">
@@ -28,7 +30,7 @@ export default async function DashboardLayout({
         </div>
 
         <div className="flex-1 overflow-y-auto py-4">
-          <SidebarNav />
+          <SidebarNav permissions={viewer.permissions} />
         </div>
 
         <div className="border-border border-t px-4 py-3">
@@ -59,7 +61,7 @@ export default async function DashboardLayout({
         </main>
       </div>
 
-      <MobileNav />
+      <MobileNav permissions={viewer.permissions} />
     </div>
   );
 }

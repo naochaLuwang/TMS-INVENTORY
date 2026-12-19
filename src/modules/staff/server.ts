@@ -1,0 +1,309 @@
+import "server-only";
+
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requirePermission } from "@/lib/auth/session";
+import { AppError, fromDbError } from "@/lib/errors/app-error";
+import { runOperation } from "@/lib/errors/run-operation";
+import { log } from "@/lib/logging/logger";
+import { listLocations } from "@/modules/locations/server";
+import type { CreateStaffInput, UpdateStaffInput } from "./schemas";
+import { capabilityRoleOrder, type RoleMatrix } from "./capabilities";
+
+export type StaffRole = { code: string; name: string };
+export type StaffLocation = { id: string; code: string; name: string };
+
+export type StaffRow = {
+  id: string;
+  fullName: string | null;
+  email: string | null;
+  isActive: boolean;
+  roles: StaffRole[];
+  locations: StaffLocation[];
+  createdAt: string;
+};
+
+type RoleJoinRow = {
+  user_id: string;
+  roles: StaffRole | StaffRole[] | null;
+};
+
+type LocationJoinRow = {
+  user_id: string;
+  locations: StaffLocation | StaffLocation[] | null;
+};
+
+function one<T>(value: T | T[] | null): T | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value;
+}
+
+export function isAdminStaff(staff: StaffRow) {
+  return staff.roles.some((role) => role.code === "super_admin");
+}
+
+/** Owner and multi-role accounts are managed outside the console. */
+export function isConsoleManaged(staff: StaffRow) {
+  return (
+    staff.roles.some((role) => role.code === "owner") || staff.roles.length > 1
+  );
+}
+
+export async function listStaff(): Promise<StaffRow[]> {
+  await requirePermission("admin.roles");
+  const supabase = await createClient();
+
+  const [profiles, roleRows, locationRows] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, full_name, email, is_active, created_at")
+      .order("created_at", { ascending: false }),
+    supabase.from("user_roles").select("user_id, roles(code, name)"),
+    supabase
+      .from("user_locations")
+      .select("user_id, locations(id, code, name)"),
+  ]);
+
+  if (profiles.error) throw fromDbError(profiles.error);
+  if (roleRows.error) throw fromDbError(roleRows.error);
+  if (locationRows.error) throw fromDbError(locationRows.error);
+
+  const rolesByUser = new Map<string, StaffRole[]>();
+  for (const row of (roleRows.data ?? []) as RoleJoinRow[]) {
+    const role = one(row.roles);
+    if (!role) continue;
+    const list = rolesByUser.get(row.user_id) ?? [];
+    list.push(role);
+    rolesByUser.set(row.user_id, list);
+  }
+
+  const locationsByUser = new Map<string, StaffLocation[]>();
+  for (const row of (locationRows.data ?? []) as LocationJoinRow[]) {
+    const location = one(row.locations);
+    if (!location) continue;
+    const list = locationsByUser.get(row.user_id) ?? [];
+    list.push(location);
+    locationsByUser.set(row.user_id, list);
+  }
+
+  return (profiles.data ?? []).map((profile) => ({
+    id: profile.id,
+    fullName: profile.full_name,
+    email: profile.email,
+    isActive: profile.is_active,
+    roles: (rolesByUser.get(profile.id) ?? []).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    ),
+    locations: (locationsByUser.get(profile.id) ?? []).sort((a, b) =>
+      a.code.localeCompare(b.code),
+    ),
+    createdAt: profile.created_at,
+  }));
+}
+
+export async function getStaff(id: string): Promise<StaffRow | null> {
+  const staff = await listStaff();
+  return staff.find((row) => row.id === id) ?? null;
+}
+
+export async function listStaffRoles(): Promise<StaffRole[]> {
+  await requirePermission("admin.roles");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("roles")
+    .select("code, name")
+    .order("name");
+
+  if (error) throw fromDbError(error);
+  return (data ?? []).filter(
+    (role) => role.code !== "owner" && role.code !== "super_admin",
+  );
+}
+
+export async function listRoleMatrix(): Promise<RoleMatrix> {
+  await requirePermission("admin.roles");
+  const supabase = await createClient();
+
+  const [roleRows, grantRows, permissionRows] = await Promise.all([
+    supabase.from("roles").select("id, code, name"),
+    supabase.from("role_permissions").select("role_id, permission_id"),
+    supabase.from("permissions").select("id, code"),
+  ]);
+
+  if (roleRows.error) throw fromDbError(roleRows.error);
+  if (grantRows.error) throw fromDbError(grantRows.error);
+  if (permissionRows.error) throw fromDbError(permissionRows.error);
+
+  const roleByCode = new Map<string, { code: string; name: string }>();
+  const roleCodeById = new Map<string, string>();
+  for (const role of (roleRows.data ?? []) as {
+    id: string;
+    code: string;
+    name: string;
+  }[]) {
+    roleByCode.set(role.code, { code: role.code, name: role.name });
+    roleCodeById.set(role.id, role.code);
+  }
+
+  const permissionCodeById = new Map<string, string>();
+  for (const permission of (permissionRows.data ?? []) as {
+    id: string;
+    code: string;
+  }[]) {
+    permissionCodeById.set(permission.id, permission.code);
+  }
+
+  const byRole: Record<string, string[]> = {};
+  for (const role of roleByCode.values()) byRole[role.code] = [];
+  for (const grant of (grantRows.data ?? []) as {
+    role_id: string;
+    permission_id: string;
+  }[]) {
+    const roleCode = roleCodeById.get(grant.role_id);
+    const permissionCode = permissionCodeById.get(grant.permission_id);
+    if (roleCode && permissionCode) byRole[roleCode].push(permissionCode);
+  }
+
+  const ordered = capabilityRoleOrder
+    .map((code) => roleByCode.get(code))
+    .filter((role): role is { code: string; name: string } => Boolean(role));
+  const extras = [...roleByCode.values()].filter(
+    (role) => !capabilityRoleOrder.includes(role.code),
+  );
+
+  return { roles: [...ordered, ...extras], byRole };
+}
+
+export async function listAssignableLocations(): Promise<StaffLocation[]> {
+  await requirePermission("admin.roles");
+  const locations = await listLocations();
+  return locations
+    .filter(
+      (location) =>
+        location.is_active &&
+        !location.is_system &&
+        (location.type === "branch" || location.type === "warehouse"),
+    )
+    .map(({ id, code, name }) => ({ id, code, name }));
+}
+
+function roleCodesFor(input: { accountType: "admin" | "user"; role?: string }) {
+  return input.accountType === "admin" ? ["super_admin"] : [input.role!];
+}
+
+async function assignAccess(input: {
+  userId: string;
+  fullName: string;
+  roleCodes: string[];
+  locationIds: string[];
+  isActive: boolean;
+}) {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_upsert_staff", {
+    p_user_id: input.userId,
+    p_full_name: input.fullName,
+    p_role_codes: input.roleCodes,
+    p_location_ids: input.locationIds,
+    p_is_active: input.isActive,
+  });
+  if (error) throw fromDbError(error);
+}
+
+function mapCreateError(error: {
+  message?: string;
+  status?: number;
+  code?: string;
+}): AppError {
+  const message = (error.message ?? "").toLowerCase();
+  if (
+    message.includes("already") ||
+    message.includes("exists") ||
+    error.code === "email_exists"
+  ) {
+    return new AppError(
+      "CONFLICT",
+      "A staff account with that email already exists.",
+      409,
+    );
+  }
+  return new AppError("INTERNAL", "Could not create the staff account.", 500);
+}
+
+export async function createStaff(input: CreateStaffInput) {
+  return runOperation("staff.create", async () => {
+    await requirePermission("admin.roles");
+    const admin = createAdminClient();
+
+    const { data, error } = await admin.auth.admin.createUser({
+      email: input.email,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { full_name: input.fullName },
+    });
+
+    if (error || !data.user) {
+      log("warn", "staff.auth_create_failed", {
+        status: error?.status,
+        code: error?.code,
+        message: error?.message,
+      });
+      throw mapCreateError(error ?? {});
+    }
+
+    const userId = data.user.id;
+    try {
+      await assignAccess({
+        userId,
+        fullName: input.fullName,
+        roleCodes: roleCodesFor(input),
+        locationIds: input.locationIds,
+        isActive: true,
+      });
+    } catch (accessError) {
+      const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
+      if (deleteError) {
+        log("error", "staff.rollback_failed", {
+          userId,
+          message: deleteError.message,
+        });
+      }
+      throw accessError;
+    }
+
+    return { id: userId };
+  });
+}
+
+export async function updateStaff(input: UpdateStaffInput) {
+  return runOperation("staff.update", async () => {
+    await requirePermission("admin.roles");
+
+    await assignAccess({
+      userId: input.userId,
+      fullName: input.fullName,
+      roleCodes: roleCodesFor(input),
+      locationIds: input.locationIds,
+      isActive: input.isActive,
+    });
+
+    const admin = createAdminClient();
+    const { error } = await admin.auth.admin.updateUserById(input.userId, {
+      user_metadata: { full_name: input.fullName },
+      ban_duration: input.isActive ? "none" : "876000h",
+    });
+    if (error) {
+      log("error", "staff.auth_update_failed", {
+        userId: input.userId,
+        status: error.status,
+        message: error.message,
+      });
+      throw new AppError(
+        "CONFLICT",
+        "Access was saved, but the sign-in state could not be updated. Save again.",
+        409,
+      );
+    }
+
+    return { id: input.userId };
+  });
+}

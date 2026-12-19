@@ -1,54 +1,74 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { getGoodsReceipt } from "@/modules/procurement/server";
 import { ReturnForm } from "../return-form";
-import { backLinkClass } from "@/components/shared/form";
+import { backLinkClass, secondaryLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default async function NewPurchaseReturnPage({
   searchParams,
 }: {
   searchParams: Promise<{ grnId?: string }>;
 }) {
+  await requireCapability("procurement.return");
   const { grnId } = await searchParams;
   const grn = grnId ? await getGoodsReceipt(grnId) : null;
+  const usable = grn && grn.status === "posted";
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <Link href="/procurement/returns" className={backLinkClass}>
           ← Purchase returns
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          New purchase return
-        </h1>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Procurement"
+            title="New purchase return"
+            subtitle="Returns reference a posted goods receipt and move stock out when the return is posted."
+          />
+        </div>
       </div>
 
-      {!grn || grn.status !== "posted" ? (
-        <section className="bg-surface rounded-md border p-5 text-sm">
-          <p>
-            Choose a posted goods receipt to return against. Open{" "}
-            <Link href="/procurement/goods-receipts" className="underline">
-              goods receipts
-            </Link>{" "}
-            and use “Start purchase return”.
-          </p>
-        </section>
-      ) : (
-        <section className="bg-surface rounded-md border p-5">
-          <p className="text-muted-foreground mb-4 text-sm">
-            Returning against {grn.grnNo} · {grn.supplierName}
-          </p>
-          <ReturnForm
-            grnId={grn.id}
-            lines={grn.lines.map((line) => ({
-              grnItemId: line.id,
-              sku: line.sku,
-              variantName: line.variantName,
-              acceptedQty: line.acceptedQty,
-              unitCost: line.unitCost,
-            }))}
+      <Panel>
+        <PanelHeader
+          title="Return against a receipt"
+          description={
+            usable
+              ? `Returning against ${grn.grnNo} · ${grn.supplierName}`
+              : undefined
+          }
+        />
+        {!usable ? (
+          <EmptyState
+            title="Choose a posted goods receipt"
+            description="Open goods receipts, pick a posted one and use “Start purchase return”."
+            action={
+              <Link
+                href="/procurement/goods-receipts"
+                className={secondaryLinkClass}
+              >
+                Open goods receipts
+              </Link>
+            }
           />
-        </section>
-      )}
+        ) : (
+          <div className="px-4 py-4 sm:px-5">
+            <ReturnForm
+              grnId={grn.id}
+              lines={grn.lines.map((line) => ({
+                grnItemId: line.id,
+                sku: line.sku,
+                variantName: line.variantName,
+                acceptedQty: line.acceptedQty,
+                unitCost: line.unitCost,
+              }))}
+            />
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }

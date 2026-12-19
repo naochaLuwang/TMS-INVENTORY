@@ -5,36 +5,96 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
+  BarChart3,
+  Bell,
   Boxes,
   LayoutDashboard,
   MapPin,
   MoreHorizontal,
   Package,
+  Shield,
   ShoppingCart,
   X,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { Capability } from "@/lib/auth/viewer";
 
-const tabs = [
+type MobileItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  permissions?: Capability[];
+};
+
+const tabCandidates: MobileItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
-  { href: "/stock", label: "Stock", icon: Boxes },
-  { href: "/transfers", label: "Transfers", icon: ArrowLeftRight },
-  { href: "/catalogue", label: "Products", icon: Package },
+  {
+    href: "/stock",
+    label: "Stock",
+    icon: Boxes,
+    permissions: ["inventory.read"],
+  },
+  {
+    href: "/transfers",
+    label: "Transfers",
+    icon: ArrowLeftRight,
+    permissions: ["inventory.transfer", "transfer.request", "transfer.approve"],
+  },
+  {
+    href: "/catalogue",
+    label: "Products",
+    icon: Package,
+    permissions: ["catalog.read"],
+  },
 ];
 
-const moreItems = [
-  { href: "/procurement", label: "Procurement", icon: ShoppingCart },
-  { href: "/locations", label: "Locations", icon: MapPin },
-  { href: "/catalogue/import", label: "Import products", icon: Package },
-  { href: "/catalogue/new", label: "Add product", icon: Package },
-  { href: "/stock/opening", label: "Post opening stock", icon: Boxes },
-  { href: "/stock/receipt", label: "Receive stock", icon: Boxes },
-  { href: "/stock/adjustment", label: "Adjust stock", icon: Boxes },
-  { href: "/transfers/new", label: "New transfer", icon: ArrowLeftRight },
+const moreCandidates: MobileItem[] = [
+  {
+    href: "/notifications",
+    label: "Notifications",
+    icon: Bell,
+  },
+  {
+    href: "/procurement",
+    label: "Procurement",
+    icon: ShoppingCart,
+    permissions: ["procurement.read"],
+  },
+  {
+    href: "/reports",
+    label: "Reports",
+    icon: BarChart3,
+    permissions: ["inventory.read"],
+  },
+  {
+    href: "/locations",
+    label: "Locations",
+    icon: MapPin,
+    permissions: ["locations.read"],
+  },
+  {
+    href: "/admin",
+    label: "Admin console",
+    icon: Shield,
+    permissions: ["admin.roles"],
+  },
 ];
 
-export function MobileNav() {
+function isVisible(item: MobileItem, permissions: Capability[]) {
+  if (!item.permissions) return true;
+  return item.permissions.some((permission) =>
+    permissions.includes(permission),
+  );
+}
+
+export function MobileNav({ permissions }: { permissions: Capability[] }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
+  const tabs = tabCandidates.filter((item) => isVisible(item, permissions));
+  const moreItems = moreCandidates.filter((item) =>
+    isVisible(item, permissions),
+  );
+  const columns = tabs.length + (moreItems.length > 0 ? 1 : 0);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -45,7 +105,12 @@ export function MobileNav() {
         aria-label="Primary"
         className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
-        <ul className="grid grid-cols-5">
+        <ul
+          className="grid"
+          style={{
+            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          }}
+        >
           {tabs.map((tab) => {
             const active = isActive(tab.href);
             const Icon = tab.icon;
@@ -64,17 +129,19 @@ export function MobileNav() {
               </li>
             );
           })}
-          <li>
-            <button
-              type="button"
-              onClick={() => setMoreOpen(true)}
-              aria-expanded={moreOpen}
-              className="text-muted-foreground flex h-14 w-full flex-col items-center justify-center gap-1 text-[10.5px] font-medium"
-            >
-              <MoreHorizontal className="size-[18px]" aria-hidden />
-              More
-            </button>
-          </li>
+          {moreItems.length > 0 ? (
+            <li>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(true)}
+                aria-expanded={moreOpen}
+                className="text-muted-foreground flex h-14 w-full flex-col items-center justify-center gap-1 text-[10.5px] font-medium"
+              >
+                <MoreHorizontal className="size-[18px]" aria-hidden />
+                More
+              </button>
+            </li>
+          ) : null}
         </ul>
       </nav>
 

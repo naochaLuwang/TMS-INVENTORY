@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { can, canAny, getViewer } from "@/lib/auth/viewer";
 import { createClient } from "@/lib/supabase/server";
 import {
   listBalances,
   listMovementFlow,
   listMovements,
 } from "@/modules/inventory/server";
-import { listTransfers } from "@/modules/transfers/server";
+import {
+  listAwaitingApproval,
+  listTransfers,
+} from "@/modules/transfers/server";
 import {
   listPurchaseOrders,
   listRequisitions,
@@ -101,11 +105,24 @@ export default async function OverviewPage({
   const bucketIndex = bucketIndexByDay(buckets, range.endDay);
   const renderedAt = new Date();
 
+  const viewer = await getViewer();
+  const canUseTransfers = canAny(viewer, [
+    "inventory.transfer",
+    "transfer.request",
+    "transfer.approve",
+  ]);
+  const canCreateTransfer =
+    can(viewer, "inventory.transfer") && viewer.locationCount >= 2;
+  const canRequestTransfer = can(viewer, "transfer.request");
+  const canReceive = can(viewer, "inventory.receive");
+  const canReadProcurement = can(viewer, "procurement.read");
+
   const [
-    balances,
+    balanceSnapshot,
     recentMovements,
     flow,
     transfers,
+    approvals,
     requisitions,
     orders,
     discrepancies,
@@ -113,19 +130,23 @@ export default async function OverviewPage({
     listBalances(),
     listMovements(),
     listMovementFlow(range.fromIso, range.toIso),
-    listTransfers(),
-    listRequisitions(),
-    listPurchaseOrders(),
-    createClient().then((supabase) =>
-      supabase
-        .from("transfer_discrepancies")
-        .select("id, qty, reason, status", { count: "exact" })
-        .eq("status", "open")
-        .order("created_at", { ascending: false })
-        .limit(4),
-    ),
+    canUseTransfers ? listTransfers() : Promise.resolve([]),
+    canUseTransfers ? listAwaitingApproval() : Promise.resolve([]),
+    canReadProcurement ? listRequisitions() : Promise.resolve([]),
+    canReadProcurement ? listPurchaseOrders() : Promise.resolve([]),
+    canUseTransfers
+      ? createClient().then((supabase) =>
+          supabase
+            .from("transfer_discrepancies")
+            .select("id, qty, reason, status", { count: "exact" })
+            .eq("status", "open")
+            .order("created_at", { ascending: false })
+            .limit(4),
+        )
+      : Promise.resolve(null),
   ]);
 
+  const balances = balanceSnapshot.rows;
   const today = range.endDay;
   const owned = balances.filter((row) => row.classification === "sellable");
   const atLocations = owned.filter(
@@ -261,13 +282,39 @@ export default async function OverviewPage({
     0,
   );
 
-  const openDiscrepancyRows = discrepancies.data ?? [];
+  const openDiscrepancyRows = discrepancies?.data ?? [];
   const openDiscrepancyCount =
-    discrepancies.count ?? openDiscrepancyRows.length;
+    discrepancies?.count ?? openDiscrepancyRows.length;
   const reservedShare =
     unitsOnHand > 0 ? Math.round((unitsReserved / unitsOnHand) * 100) : 0;
 
   const insights: Insight[] = [];
+
+  if (canUseTransfers && approvals.length > 0) {
+    const oldest = approvals[approvals.length - 1];
+    insights.push({
+      key: "approvals",
+      tone: "info",
+      title: `${qty(approvals.length)} transfer request${
+        approvals.length === 1 ? "" : "s"
+      } await your approval`,
+      detail: `${oldest.transferNo}: ${oldest.sourceLocationName} → ${oldest.destinationLocationName}. Approving reserves nothing; the source still picks and dispatches.`,
+      href: "/transfers",
+      hrefLabel: "Review requests",
+    });
+  }
+
+  if (balanceSnapshot.truncated) {
+    insights.push({
+      key: "balance-cap",
+      tone: "warning",
+      title: "Balance totals cover the first 5,000 rows only",
+      detail:
+        "There are more balances than one read returns, so the figures above are a lower bound. Use the stock screen with a location filter for exact counts.",
+      href: "/stock",
+      hrefLabel: "Open stock",
+    });
+  }
 
   if (expiredRows.length > 0) {
     insights.push({
@@ -299,7 +346,7 @@ export default async function OverviewPage({
     });
   }
 
-  if (stalledTransfers.length > 0) {
+  if (canUseTransfers && stalledTransfers.length > 0) {
     const oldest = stalledTransfers[0];
     insights.push({
       key: "stalled",
@@ -348,14 +395,24 @@ export default async function OverviewPage({
           </>
         }
         actions={
-          <>
-            <Link href="/stock/receipt" className={secondaryLinkClass}>
-              Receive stock
-            </Link>
-            <Link href="/transfers/new" className={buttonLinkClass}>
-              New transfer
-            </Link>
-          </>
+          canReceive || canCreateTransfer || canRequestTransfer ? (
+            <>
+              {canReceive ? (
+                <Link href="/stock/receipt" className={secondaryLinkClass}>
+                  Receive stock
+                </Link>
+              ) : null}
+              {canCreateTransfer ? (
+                <Link href="/transfers/new" className={buttonLinkClass}>
+                  New transfer
+                </Link>
+              ) : canRequestTransfer ? (
+                <Link href="/transfers/request" className={buttonLinkClass}>
+                  Request stock
+                </Link>
+              ) : null}
+            </>
+          ) : undefined
         }
       />
 
@@ -403,18 +460,20 @@ export default async function OverviewPage({
             }
             tone={reservedShare >= 20 ? "warning" : "default"}
           />
-          <Stat
-            label="In transit"
-            value={`${qty(unitsInTransit)} pcs`}
-            hint={
-              activeTransfers.length > 0
-                ? `${activeTransfers.length} open transfer${
-                    activeTransfers.length === 1 ? "" : "s"
-                  }`
-                : "No open transfers"
-            }
-            href="/transfers"
-          />
+          {canUseTransfers ? (
+            <Stat
+              label="In transit"
+              value={`${qty(unitsInTransit)} pcs`}
+              hint={
+                activeTransfers.length > 0
+                  ? `${activeTransfers.length} open transfer${
+                      activeTransfers.length === 1 ? "" : "s"
+                    }`
+                  : "No open transfers"
+              }
+              href="/transfers"
+            />
+          ) : null}
         </StatGrid>
 
         <StatGrid>
@@ -554,61 +613,75 @@ export default async function OverviewPage({
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Panel>
-            <PanelHeader
-              title="Transfers in progress"
-              description="Documents that still need dispatch, receipt or closure."
-              actions={
-                <Link
-                  href="/transfers"
-                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
-                >
-                  All transfers <ArrowRight className="size-3" aria-hidden />
-                </Link>
-              }
-            />
-            {activeTransfers.length === 0 ? (
-              <EmptyState
-                compact
-                title="No transfers in progress"
-                description="Drafts, dispatched stock and partially received transfers appear here."
-                action={
-                  <Link href="/transfers/new" className={secondaryLinkClass}>
-                    Create a transfer
+          {canUseTransfers ? (
+            <Panel>
+              <PanelHeader
+                title="Transfers in progress"
+                description="Documents that still need dispatch, receipt or closure."
+                actions={
+                  <Link
+                    href="/transfers"
+                    className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                  >
+                    All transfers <ArrowRight className="size-3" aria-hidden />
                   </Link>
                 }
               />
-            ) : (
-              <ul className="divide-border divide-y">
-                {activeTransfers.slice(0, 6).map((transfer) => (
-                  <li key={transfer.id}>
-                    <Link
-                      href={`/transfers/${transfer.id}`}
-                      className="hover:bg-surface-muted/60 flex items-center gap-3 px-4 py-2.5 sm:px-5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium">
-                          {transfer.transferNo}
-                          <span className="text-muted-foreground font-normal">
-                            {" "}
-                            · {transfer.sourceLocationName} →{" "}
-                            {transfer.destinationLocationName}
-                          </span>
-                        </p>
-                        <p className="text-muted-foreground mt-0.5 text-[11.5px]">
-                          {transfer.lineCount} line
-                          {transfer.lineCount === 1 ? "" : "s"} ·{" "}
-                          {transfer.totalQty} pcs ·{" "}
-                          {formatDateTime(transfer.createdAt)}
-                        </p>
-                      </div>
-                      <StatusBadge status={transfer.status} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
+              {activeTransfers.length === 0 ? (
+                <EmptyState
+                  compact
+                  title="No transfers in progress"
+                  description="Drafts, dispatched stock and partially received transfers appear here."
+                  action={
+                    canCreateTransfer ? (
+                      <Link
+                        href="/transfers/new"
+                        className={secondaryLinkClass}
+                      >
+                        Create a transfer
+                      </Link>
+                    ) : canRequestTransfer ? (
+                      <Link
+                        href="/transfers/request"
+                        className={secondaryLinkClass}
+                      >
+                        Request stock
+                      </Link>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <ul className="divide-border divide-y">
+                  {activeTransfers.slice(0, 6).map((transfer) => (
+                    <li key={transfer.id}>
+                      <Link
+                        href={`/transfers/${transfer.id}`}
+                        className="hover:bg-surface-muted/60 flex items-center gap-3 px-4 py-2.5 sm:px-5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-medium">
+                            {transfer.transferNo}
+                            <span className="text-muted-foreground font-normal">
+                              {" "}
+                              · {transfer.sourceLocationName} →{" "}
+                              {transfer.destinationLocationName}
+                            </span>
+                          </p>
+                          <p className="text-muted-foreground mt-0.5 text-[11.5px]">
+                            {transfer.lineCount} line
+                            {transfer.lineCount === 1 ? "" : "s"} ·{" "}
+                            {transfer.totalQty} pcs ·{" "}
+                            {formatDateTime(transfer.createdAt)}
+                          </p>
+                        </div>
+                        <StatusBadge status={transfer.status} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          ) : null}
 
           <Panel>
             <PanelHeader
@@ -725,82 +798,87 @@ export default async function OverviewPage({
             />
           </Panel>
 
-          <Panel>
-            <PanelHeader
-              title="Open discrepancies"
-              description="In-transit stock that never arrived."
-            />
-            {openDiscrepancyRows.length === 0 ? (
-              <EmptyState
-                compact
-                title="No open discrepancies"
-                description="Nothing is waiting to be reconciled."
+          {canUseTransfers ? (
+            <Panel>
+              <PanelHeader
+                title="Open discrepancies"
+                description="In-transit stock that never arrived."
               />
-            ) : (
-              <ul className="divide-border divide-y">
-                {openDiscrepancyRows.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-start gap-2 px-4 py-2.5 sm:px-5"
-                  >
-                    <span className="text-warning mt-0.5 text-[13px] font-medium tabular-nums">
-                      {item.qty} pcs
-                    </span>
-                    <p className="text-muted-foreground min-w-0 flex-1 text-[11.5px]">
-                      {item.reason}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {openDiscrepancyCount > openDiscrepancyRows.length ? (
-              <p className="text-muted-foreground border-border border-t px-4 py-2 text-[11.5px] sm:px-5">
-                Showing {openDiscrepancyRows.length} of {openDiscrepancyCount} ·{" "}
-                <Link href="/transfers" className="underline">
-                  see all
-                </Link>
-              </p>
-            ) : null}
-          </Panel>
+              {openDiscrepancyRows.length === 0 ? (
+                <EmptyState
+                  compact
+                  title="No open discrepancies"
+                  description="Nothing is waiting to be reconciled."
+                />
+              ) : (
+                <ul className="divide-border divide-y">
+                  {openDiscrepancyRows.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-start gap-2 px-4 py-2.5 sm:px-5"
+                    >
+                      <span className="text-warning mt-0.5 text-[13px] font-medium tabular-nums">
+                        {item.qty} pcs
+                      </span>
+                      <p className="text-muted-foreground min-w-0 flex-1 text-[11.5px]">
+                        {item.reason}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {openDiscrepancyCount > openDiscrepancyRows.length ? (
+                <p className="text-muted-foreground border-border border-t px-4 py-2 text-[11.5px] sm:px-5">
+                  Showing {openDiscrepancyRows.length} of {openDiscrepancyCount}{" "}
+                  ·{" "}
+                  <Link href="/transfers" className="underline">
+                    see all
+                  </Link>
+                </p>
+              ) : null}
+            </Panel>
+          ) : null}
 
-          <Panel>
-            <PanelHeader title="Procurement" />
-            <ul className="text-[12.5px]">
-              <li>
-                <Link
-                  href="/procurement/requisitions"
-                  className="hover:bg-surface-muted/60 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
-                >
-                  <span>Requisitions awaiting approval</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {submittedRequisitions.length}
-                  </span>
-                </Link>
-              </li>
-              <li className="border-border border-t">
-                <Link
-                  href="/procurement/purchase-orders"
-                  className="hover:bg-surface-muted/60 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
-                >
-                  <span>Open purchase orders</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {openOrders.length}
-                  </span>
-                </Link>
-              </li>
-              <li className="border-border border-t">
-                <Link
-                  href="/procurement/purchase-orders"
-                  className="hover:bg-surface-muted/60 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
-                >
-                  <span>Expected within 7 days</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {dueThisWeek.length}
-                  </span>
-                </Link>
-              </li>
-            </ul>
-          </Panel>
+          {canReadProcurement ? (
+            <Panel>
+              <PanelHeader title="Procurement" />
+              <ul className="text-[12.5px]">
+                <li>
+                  <Link
+                    href="/procurement/requisitions"
+                    className="hover:bg-surface-muted/60 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
+                  >
+                    <span>Requisitions awaiting approval</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {submittedRequisitions.length}
+                    </span>
+                  </Link>
+                </li>
+                <li className="border-border border-t">
+                  <Link
+                    href="/procurement/purchase-orders"
+                    className="hover:bg-surface-muted/60 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
+                  >
+                    <span>Open purchase orders</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {openOrders.length}
+                    </span>
+                  </Link>
+                </li>
+                <li className="border-border border-t">
+                  <Link
+                    href="/procurement/purchase-orders"
+                    className="hover:bg-surface-muted/60 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
+                  >
+                    <span>Expected within 7 days</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {dueThisWeek.length}
+                    </span>
+                  </Link>
+                </li>
+              </ul>
+            </Panel>
+          ) : null}
         </div>
       </div>
     </div>

@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { notFound } from "next/navigation";
 import { getCatalogItem } from "@/modules/catalog/server";
 import { formatDate } from "@/lib/format";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 import { ProductForm } from "../../product-form";
 import { VariantForm } from "../../variant-form";
 import { AddBarcodeForm, AddBatchForm } from "../../variant-extras";
@@ -12,6 +15,7 @@ export default async function EditProductPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireCapability("catalog.write");
   const { id } = await params;
   const item = await getCatalogItem(id);
   if (!item) notFound();
@@ -19,57 +23,76 @@ export default async function EditProductPage({
   const { product, variant } = item;
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <Link href={`/catalogue/${variant.id}`} className={backLinkClass}>
           ← {variant.name}
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Edit product · {variant.sku}
-        </h1>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow={product.brandName || "Product"}
+            title="Edit product"
+            subtitle={`${variant.sku}${variant.name !== product.name ? ` · ${product.name}` : ""}`}
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
-        <h2 className="mb-4 text-sm font-semibold">Item details</h2>
-        <VariantForm productId={product.id} variant={variant} />
-      </section>
-
-      <section className="bg-surface rounded-md border p-5">
-        <h2 className="mb-4 text-sm font-semibold">Product details</h2>
-        <ProductForm product={product} variantId={variant.id} />
-      </section>
-
-      <section className="bg-surface rounded-md border p-5">
-        <h2 className="text-sm font-semibold">Barcodes</h2>
-        <p className="text-muted-foreground mt-1 mb-4 text-sm">
-          Current: {variant.barcodes.join(", ") || "none"}
-        </p>
-        <AddBarcodeForm variantId={variant.id} productId={product.id} />
-      </section>
-
-      <section className="bg-surface rounded-md border p-5">
-        <h2 className="text-sm font-semibold">Batches</h2>
-        <p className="text-muted-foreground mt-1 mb-4 text-sm">
-          Current:{" "}
-          {variant.batches.length > 0
-            ? variant.batches
-                .map(
-                  (batch) =>
-                    `${batch.batchNo ?? "batch"}${
-                      batch.expiryDate
-                        ? ` · ${formatDate(batch.expiryDate)}`
-                        : ""
-                    }`,
-                )
-                .join(", ")
-            : "none"}
-        </p>
-        <AddBatchForm
-          variantId={variant.id}
-          productId={product.id}
-          trackExpiry={product.trackExpiry}
+      <Panel>
+        <PanelHeader
+          title="Item details"
+          description="The sellable SKU: name, shade, size, prices and tracking."
         />
-      </section>
+        <div className="px-4 py-4 sm:px-5">
+          <VariantForm productId={product.id} variant={variant} />
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title="Product details"
+          description="Shared by every SKU of this product."
+        />
+        <div className="px-4 py-4 sm:px-5">
+          <ProductForm product={product} variantId={variant.id} />
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title="Barcodes"
+          description={`Current: ${variant.barcodes.join(", ") || "none"}`}
+        />
+        <div className="px-4 py-4 sm:px-5">
+          <AddBarcodeForm variantId={variant.id} productId={product.id} />
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title="Batches"
+          description={`Current: ${
+            variant.batches.length > 0
+              ? variant.batches
+                  .map(
+                    (batch) =>
+                      `${batch.batchNo ?? "batch"}${
+                        batch.expiryDate
+                          ? ` · ${formatDate(batch.expiryDate)}`
+                          : ""
+                      }`,
+                  )
+                  .join(", ")
+              : "none"
+          }`}
+        />
+        <div className="px-4 py-4 sm:px-5">
+          <AddBatchForm
+            variantId={variant.id}
+            productId={product.id}
+            trackExpiry={product.trackExpiry}
+          />
+        </div>
+      </Panel>
     </div>
   );
 }

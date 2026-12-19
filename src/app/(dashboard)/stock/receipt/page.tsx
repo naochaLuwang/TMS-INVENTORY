@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -7,6 +8,7 @@ import { getStockOptions } from "../options";
 import { ReceiptForm } from "../stock-forms";
 
 export default async function ReceiveStockPage() {
+  await requireCapability("inventory.receive");
   const { locations, catalog } = await getStockOptions();
   const blocked =
     locations.length === 0

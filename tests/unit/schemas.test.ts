@@ -7,9 +7,17 @@ import {
 } from "@/modules/catalog/schemas";
 import {
   adjustmentSchema,
+  adjustmentTransitionSchema,
+  conversionSchema,
+  conversionTransitionSchema,
+  countApproveSchema,
+  countCancelSchema,
+  countSaveSchema,
   openingSchema,
   transferSchema,
 } from "@/modules/inventory/schemas";
+import { notificationReadSchema } from "@/modules/notifications/schemas";
+import { reorderRuleSchema } from "@/modules/replenishment/schemas";
 import { fromDbError } from "@/lib/errors/app-error";
 
 const productId = "99999999-9999-4999-8999-999999999999";
@@ -119,6 +127,22 @@ describe("importRowSchema", () => {
   });
 });
 
+describe("notificationReadSchema", () => {
+  it("rejects a non-uuid notification id", () => {
+    expect(notificationReadSchema.safeParse({ id: "nope" }).success).toBe(
+      false,
+    );
+  });
+
+  it("accepts a uuid", () => {
+    expect(
+      notificationReadSchema.safeParse({
+        id: "55555555-5555-4555-8555-555555555555",
+      }).success,
+    ).toBe(true);
+  });
+});
+
 describe("stock schemas", () => {
   const ids = {
     locationId: "22222222-2222-4222-8222-222222222222",
@@ -164,6 +188,127 @@ describe("stock schemas", () => {
       destinationLocationId: ids.locationId,
       variantId: ids.variantId,
       qty: 2,
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("requires a reason to reject an adjustment", () => {
+    const result = adjustmentTransitionSchema.safeParse({
+      id: ids.variantId,
+      action: "reject",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("allows approval without a reason", () => {
+    const result = adjustmentTransitionSchema.safeParse({
+      id: ids.variantId,
+      action: "approve",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts a conversion to a non-sellable classification", () => {
+    const result = conversionSchema.safeParse({
+      ...ids,
+      toClassification: "tester",
+      qty: 1,
+      reason: "Display tester",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects converting back to sellable", () => {
+    const result = conversionSchema.safeParse({
+      ...ids,
+      toClassification: "sellable",
+      qty: 1,
+      reason: "Not a conversion",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("requires a reason to reject a conversion", () => {
+    const result = conversionTransitionSchema.safeParse({
+      id: ids.variantId,
+      action: "reject",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("parses count line quantities from form strings", () => {
+    const result = countSaveSchema.safeParse({
+      id: ids.variantId,
+      items: [{ id: ids.locationId, countedQty: "4" }],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.items[0].countedQty).toBe(4);
+  });
+
+  it("rejects a negative counted quantity", () => {
+    const result = countSaveSchema.safeParse({
+      id: ids.variantId,
+      items: [{ id: ids.locationId, countedQty: -1 }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("treats an unchecked acknowledgement as false", () => {
+    const result = countApproveSchema.safeParse({ id: ids.variantId });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.acknowledge).toBe(false);
+  });
+
+  it("requires a reason to cancel a count", () => {
+    const result = countCancelSchema.safeParse({ id: ids.variantId });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("reorderRuleSchema", () => {
+  const ids = {
+    locationId: "22222222-2222-4222-8222-222222222222",
+    variantId: "55555555-5555-4555-8555-555555555555",
+  };
+
+  it("coerces form strings and the checkbox", () => {
+    const result = reorderRuleSchema.safeParse({
+      ...ids,
+      reorderPoint: "5",
+      targetQty: "10",
+      isActive: "on",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.reorderPoint).toBe(5);
+      expect(result.data.isActive).toBe(true);
+    }
+  });
+
+  it("treats a missing checkbox as inactive", () => {
+    const result = reorderRuleSchema.safeParse({
+      ...ids,
+      reorderPoint: "0",
+      targetQty: "5",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.isActive).toBe(false);
+  });
+
+  it("requires the target to exceed the reorder point", () => {
+    const result = reorderRuleSchema.safeParse({
+      ...ids,
+      reorderPoint: "10",
+      targetQty: "10",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a negative reorder point", () => {
+    const result = reorderRuleSchema.safeParse({
+      ...ids,
+      reorderPoint: "-1",
+      targetQty: "5",
     });
     expect(result.success).toBe(false);
   });

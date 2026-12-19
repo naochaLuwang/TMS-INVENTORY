@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { inputClass, selectClass } from "@/components/shared/form";
+import {
+  inputClass,
+  secondaryButtonClass,
+  secondaryButtonSmClass,
+  selectClass,
+} from "@/components/shared/form";
 import type { VariantOption } from "@/modules/procurement/server";
 
 type Line = { key: string; variantId: string; qty: string; unitCost: string };
@@ -104,7 +109,7 @@ export function LineItemsEditor({
                     : current.filter((item) => item.key !== line.key),
                 )
               }
-              className="border-border hover:bg-surface-muted h-9 rounded-md border px-3 text-sm"
+              className={secondaryButtonSmClass}
             >
               Remove
             </button>
@@ -114,7 +119,7 @@ export function LineItemsEditor({
       <button
         type="button"
         onClick={() => setLines((current) => [...current, makeLine()])}
-        className="border-border bg-surface hover:bg-surface-muted h-9 rounded-md border px-3 text-sm font-medium"
+        className={secondaryButtonClass}
       >
         Add line
       </button>

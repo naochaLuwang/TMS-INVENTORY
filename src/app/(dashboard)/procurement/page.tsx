@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { can, requireCapability } from "@/lib/auth/viewer";
 import {
   listGoodsReceipts,
   listPurchaseOrders,
@@ -12,6 +13,7 @@ import { Stat, StatGrid } from "@/components/ui/stat";
 import { secondaryLinkClass } from "@/components/shared/form";
 
 export default async function ProcurementPage() {
+  const viewer = await requireCapability("procurement.read");
   const [suppliers, requisitions, orders, receipts, returns] =
     await Promise.all([
       listSuppliers(),
@@ -40,26 +42,28 @@ export default async function ProcurementPage() {
         title="Procurement"
         subtitle="Suppliers, requisitions, purchase orders, receipts and returns. Only posted receipts and returns change stock."
         actions={
-          <>
-            <Link
-              href="/procurement/suppliers/new"
-              className={secondaryLinkClass}
-            >
-              Add supplier
-            </Link>
-            <Link
-              href="/procurement/purchase-orders/new"
-              className={secondaryLinkClass}
-            >
-              New purchase order
-            </Link>
-            <Link
-              href="/procurement/requisitions/new"
-              className={secondaryLinkClass}
-            >
-              New requisition
-            </Link>
-          </>
+          can(viewer, "procurement.write") ? (
+            <>
+              <Link
+                href="/procurement/suppliers/new"
+                className={secondaryLinkClass}
+              >
+                Add supplier
+              </Link>
+              <Link
+                href="/procurement/purchase-orders/new"
+                className={secondaryLinkClass}
+              >
+                New purchase order
+              </Link>
+              <Link
+                href="/procurement/requisitions/new"
+                className={secondaryLinkClass}
+              >
+                New requisition
+              </Link>
+            </>
+          ) : null
         }
       />
 

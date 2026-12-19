@@ -22,10 +22,12 @@ export function StockLineFields({
   idPrefix,
   locations,
   catalog,
+  batchHint,
 }: {
   idPrefix: string;
   locations: LocationOption[];
   catalog: CatalogOption[];
+  batchHint?: string;
 }) {
   const [variantId, setVariantId] = useState("");
   const [barcodeError, setBarcodeError] = useState<string>();
@@ -89,9 +91,10 @@ export function StockLineFields({
         label="Batch"
         htmlFor={`${idPrefix}-batch`}
         hint={
-          selected?.trackExpiry
+          batchHint ??
+          (selected?.trackExpiry
             ? "Expiry-tracked product. Expired batches are rejected."
-            : undefined
+            : undefined)
         }
       >
         <select

@@ -35,8 +35,22 @@ values
 
 insert into public.user_locations (user_id, location_id)
 values
-  ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222'),
-  ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222224');
+  ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
+
+-- A second owner runs the cross-location transfer: single-location accounts
+-- cannot hold both ends of a transfer (Phase 3.7).
+insert into auth.users (
+  id, instance_id, aud, role, email, encrypted_password,
+  email_confirmed_at, created_at, updated_at
+) values (
+  '11111111-1111-1111-1111-111111111112',
+  '00000000-0000-0000-0000-000000000000',
+  'authenticated', 'authenticated', 'smoke-owner@test.local', '',
+  now(), now(), now()
+);
+insert into public.user_roles (user_id, role_id)
+select '11111111-1111-1111-1111-111111111112', id
+from public.roles where code = 'owner';
 
 insert into public.brands (id, name) values ('33333333-3333-3333-3333-333333333333', 'Test Brand');
 
@@ -98,10 +112,14 @@ select public.post_purchase_receipt(
   'GRN-1', 'smoke-receipt-1'
 );
 
-select public.post_adjustment(
+select public.create_stock_adjustment(
   '22222222-2222-2222-2222-222222222222',
   '[{"variant_id":"55555555-5555-5555-5555-555555555555","batch_id":"66666666-6666-6666-6666-666666666666","qty_delta":-3}]'::jsonb,
-  'Damaged units', null, 'smoke-adj-1'
+  'Damaged units', 'ADJ-SMOKE-1', 'smoke-adj-create-1'
+);
+select public.transition_stock_adjustment(
+  (select id from public.stock_adjustments where reference_no = 'ADJ-SMOKE-1'),
+  'approve', null, 'smoke-adj-1'
 );
 
 select public.reserve_stock(
@@ -167,10 +185,14 @@ end $$;
 
 do $$
 begin
-  perform public.post_adjustment(
+  perform public.create_stock_adjustment(
     '22222222-2222-2222-2222-222222222222',
     '[{"variant_id":"55555555-5555-5555-5555-555555555555","batch_id":"66666666-6666-6666-6666-666666666666","qty_delta":-999}]'::jsonb,
-    'oversell', null, 'smoke-oversell-1'
+    'oversell', 'ADJ-OVERSELL', 'smoke-oversell-create'
+  );
+  perform public.transition_stock_adjustment(
+    (select id from public.stock_adjustments where reference_no = 'ADJ-OVERSELL'),
+    'approve', null, 'smoke-oversell-1'
   );
   insert into results values ('oversell rejected', false, 'no error raised');
 exception when others then
@@ -227,6 +249,12 @@ when others then
   insert into results values ('direct helper call denied', false, sqlerrm);
 end $$;
 
+-- Cross-location transfer runs as the owner, who has every location.
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"11111111-1111-1111-1111-111111111112","role":"authenticated"}', true
+);
+
 create temp table transfer_result on commit drop as
 select public.post_transfer(
   '22222222-2222-2222-2222-222222222222',
@@ -274,6 +302,10 @@ where movement_group_id = (
 
 do $$
 begin
+  perform set_config(
+    'request.jwt.claims',
+    '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true
+  );
   perform public.post_transfer(
     '22222222-2222-2222-2222-222222222222',
     '22222222-2222-2222-2222-222222222223',

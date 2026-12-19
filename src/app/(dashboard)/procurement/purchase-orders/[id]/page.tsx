@@ -1,171 +1,229 @@
 import Link from "next/link";
+import { can, requireCapability } from "@/lib/auth/viewer";
 import { notFound } from "next/navigation";
 import { getPurchaseOrder } from "@/modules/procurement/server";
 import { transitionPurchaseOrderAction } from "@/modules/procurement/actions";
-import { formatDate, formatLabel, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import {
   backLinkClass,
   buttonClass,
   inputClass,
+  secondaryButtonClass,
 } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, type Column } from "@/components/ui/data-table";
+
+type OrderLine = NonNullable<
+  Awaited<ReturnType<typeof getPurchaseOrder>>
+>["lines"][number];
+
+const lineColumns: Column<OrderLine>[] = [
+  {
+    key: "sku",
+    header: "SKU",
+    primary: true,
+    cell: (line) => <span className="font-mono text-[12.5px]">{line.sku}</span>,
+  },
+  {
+    key: "product",
+    header: "Product",
+    cell: (line) => line.variantName,
+  },
+  {
+    key: "ordered",
+    header: "Ordered",
+    align: "right",
+    cell: (line) => line.orderedQty,
+  },
+  {
+    key: "received",
+    header: "Received",
+    align: "right",
+    cell: (line) => line.receivedQty,
+  },
+  {
+    key: "accepted",
+    header: "Accepted",
+    align: "right",
+    cell: (line) => line.acceptedQty,
+  },
+  {
+    key: "damaged",
+    header: "Damaged",
+    align: "right",
+    cell: (line) => (
+      <span className={line.damagedQty > 0 ? "text-warning" : ""}>
+        {line.damagedQty}
+      </span>
+    ),
+  },
+  {
+    key: "rejected",
+    header: "Rejected",
+    align: "right",
+    hideOnMobile: true,
+    cell: (line) => line.rejectedQty,
+  },
+  {
+    key: "cost",
+    header: "Unit cost",
+    align: "right",
+    cell: (line) => formatMoney(line.unitCost),
+  },
+];
 
 export default async function PurchaseOrderDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const viewer = await requireCapability("procurement.read");
   const { id } = await params;
   const order = await getPurchaseOrder(id);
   if (!order) notFound();
 
-  const canReceive = ["approved", "ordered", "partially_received"].includes(
-    order.status,
-  );
+  const canReceive =
+    can(viewer, "procurement.receive") &&
+    ["approved", "ordered", "partially_received"].includes(order.status);
+  const canWrite = can(viewer, "procurement.write");
+  const canApprove = can(viewer, "procurement.approve");
+  const canCancel =
+    canWrite &&
+    ["draft", "submitted", "approved", "ordered"].includes(order.status);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <Link href="/procurement/purchase-orders" className={backLinkClass}>
           ← Purchase orders
         </Link>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {order.poNo}
-            </h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              {order.supplierName} · {order.locationName} ·{" "}
-              {formatLabel(order.status)}
-            </p>
-          </div>
-          {canReceive ? (
-            <Link
-              href={`/procurement/purchase-orders/${order.id}/receive`}
-              className={buttonClass}
-            >
-              Receive goods
-            </Link>
-          ) : null}
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Purchase order"
+            title={order.poNo}
+            meta={
+              <>
+                <StatusBadge status={order.status} />
+                <span>{order.supplierName}</span>
+                <span>{order.locationName}</span>
+                <span className="tabular-nums">
+                  {formatMoney(order.totalValue)}
+                </span>
+              </>
+            }
+            actions={
+              canReceive ? (
+                <Link
+                  href={`/procurement/purchase-orders/${order.id}/receive`}
+                  className={buttonClass}
+                >
+                  Receive goods
+                </Link>
+              ) : null
+            }
+          />
         </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-4">
-        <div className="grid gap-3 text-sm sm:grid-cols-3">
+      <Panel>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 text-[13px] sm:grid-cols-4 sm:px-5">
           <div>
-            <p className="text-muted-foreground text-xs">Order date</p>
-            <p>{formatDate(order.orderDate)}</p>
+            <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+              Order date
+            </dt>
+            <dd className="mt-1">{formatDate(order.orderDate)}</dd>
           </div>
           <div>
-            <p className="text-muted-foreground text-xs">Expected</p>
-            <p>{formatDate(order.expectedDate)}</p>
+            <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+              Expected
+            </dt>
+            <dd className="mt-1">{formatDate(order.expectedDate)}</dd>
           </div>
           <div>
-            <p className="text-muted-foreground text-xs">Value</p>
-            <p className="tabular-nums">{formatMoney(order.totalValue)}</p>
+            <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+              Value
+            </dt>
+            <dd className="mt-1 tabular-nums">
+              {formatMoney(order.totalValue)}
+            </dd>
           </div>
-        </div>
+          <div>
+            <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+              Lines
+            </dt>
+            <dd className="mt-1 tabular-nums">{order.lines.length}</dd>
+          </div>
+        </dl>
         {order.terms || order.notes ? (
-          <p className="text-muted-foreground mt-3 text-sm">
-            {order.terms ?? ""} {order.notes ?? ""}
+          <p className="border-border text-muted-foreground border-t px-4 py-3 text-[12.5px] sm:px-5">
+            {[order.terms, order.notes].filter(Boolean).join(" · ")}
           </p>
         ) : null}
-      </section>
+      </Panel>
 
-      <section className="bg-surface rounded-md border">
-        <div className="border-border border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">Lines</h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-muted-foreground border-border border-b text-left text-[11px] tracking-wide uppercase">
-                <th className="px-4 py-2 font-medium">SKU</th>
-                <th className="px-4 py-2 font-medium">Product</th>
-                <th className="px-4 py-2 text-right font-medium">Ordered</th>
-                <th className="px-4 py-2 text-right font-medium">Received</th>
-                <th className="px-4 py-2 text-right font-medium">Accepted</th>
-                <th className="px-4 py-2 text-right font-medium">Damaged</th>
-                <th className="px-4 py-2 text-right font-medium">Rejected</th>
-                <th className="px-4 py-2 text-right font-medium">Unit cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {order.lines.map((line) => (
-                <tr
-                  key={line.id}
-                  className="border-border border-b last:border-0"
-                >
-                  <td className="px-4 py-2.5 tabular-nums">{line.sku}</td>
-                  <td className="px-4 py-2.5">{line.variantName}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {line.orderedQty}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {line.receivedQty}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {line.acceptedQty}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {line.damagedQty}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {line.rejectedQty}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {formatMoney(line.unitCost)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Panel>
+        <PanelHeader
+          title="Lines"
+          description="A purchase order never moves stock. Received and accepted quantities come from posted goods receipts."
+        />
+        <DataTable
+          columns={lineColumns}
+          rows={order.lines}
+          getKey={(line) => line.id}
+          caption="Purchase order lines"
+          emptyTitle="No lines on this purchase order"
+        />
+      </Panel>
 
-      <section className="bg-surface rounded-md border p-4">
-        <h2 className="text-sm font-semibold">Actions</h2>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {order.status === "draft" ? (
-            <TransitionButton id={order.id} action="submit" label="Submit" />
-          ) : null}
-          {order.status === "submitted" ? (
-            <TransitionButton id={order.id} action="approve" label="Approve" />
-          ) : null}
-          {order.status === "approved" ? (
-            <TransitionButton
-              id={order.id}
-              action="order"
-              label="Mark ordered"
-            />
-          ) : null}
-          {["draft", "submitted", "approved", "ordered"].includes(
-            order.status,
-          ) ? (
-            <form
-              action={transitionPurchaseOrderAction}
-              className="flex items-center gap-1"
-            >
-              <input type="hidden" name="id" value={order.id} />
-              <input type="hidden" name="action" value="cancel" />
-              <input
-                name="reason"
-                placeholder="Cancellation reason"
-                maxLength={300}
-                className={`${inputClass} h-9 w-48`}
+      {canWrite || canApprove ? (
+        <Panel>
+          <PanelHeader title="Actions" />
+          <div className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:px-5">
+            {order.status === "draft" && canWrite ? (
+              <TransitionButton id={order.id} action="submit" label="Submit" />
+            ) : null}
+            {order.status === "submitted" && canApprove ? (
+              <TransitionButton
+                id={order.id}
+                action="approve"
+                label="Approve"
               />
-              <button
-                type="submit"
-                className="border-border hover:bg-surface-muted h-9 rounded-md border px-3 text-sm"
+            ) : null}
+            {order.status === "approved" && canWrite ? (
+              <TransitionButton
+                id={order.id}
+                action="order"
+                label="Mark ordered"
+              />
+            ) : null}
+            {["received", "partially_received"].includes(order.status) &&
+            canWrite ? (
+              <TransitionButton id={order.id} action="close" label="Close" />
+            ) : null}
+            {canCancel ? (
+              <form
+                action={transitionPurchaseOrderAction}
+                className="flex w-full items-center gap-1.5 sm:w-auto"
               >
-                Cancel
-              </button>
-            </form>
-          ) : null}
-          {["received", "partially_received"].includes(order.status) ? (
-            <TransitionButton id={order.id} action="close" label="Close" />
-          ) : null}
-        </div>
-      </section>
+                <input type="hidden" name="id" value={order.id} />
+                <input type="hidden" name="action" value="cancel" />
+                <input
+                  name="reason"
+                  placeholder="Cancellation reason"
+                  maxLength={300}
+                  aria-label="Cancellation reason"
+                  className={`${inputClass} h-9 w-full sm:w-48`}
+                />
+                <button type="submit" className={secondaryButtonClass}>
+                  Cancel
+                </button>
+              </form>
+            ) : null}
+          </div>
+        </Panel>
+      ) : null}
     </div>
   );
 }
@@ -183,10 +241,7 @@ function TransitionButton({
     <form action={transitionPurchaseOrderAction}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="action" value={action} />
-      <button
-        type="submit"
-        className="bg-primary text-primary-foreground h-9 rounded-md px-3 text-sm font-medium"
-      >
+      <button type="submit" className={buttonClass}>
         {label}
       </button>
     </form>

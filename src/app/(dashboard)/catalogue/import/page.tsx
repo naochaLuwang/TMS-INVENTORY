@@ -1,25 +1,36 @@
 import Link from "next/link";
+import { requireCapability } from "@/lib/auth/viewer";
 import { backLinkClass } from "@/components/shared/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 import { CatalogImport } from "../catalog-import";
 
-export default function ImportCataloguePage() {
+export default async function ImportCataloguePage() {
+  await requireCapability("catalog.write");
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-5">
       <div>
         <Link href="/catalogue" className={backLinkClass}>
           ← Products
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          Import catalogue
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Preview, validate and import products and variants from a spreadsheet.
-        </p>
+        <div className="mt-2">
+          <PageHeader
+            eyebrow="Catalogue"
+            title="Import catalogue"
+            subtitle="Preview, validate and import products and variants from a CSV or XLSX file. Duplicate SKUs and barcodes are rejected before anything is created."
+          />
+        </div>
       </div>
 
-      <section className="bg-surface rounded-md border p-5">
-        <CatalogImport />
-      </section>
+      <Panel>
+        <PanelHeader
+          title="Upload and preview"
+          description="Nothing is written until you confirm the preview."
+        />
+        <div className="px-4 py-4 sm:px-5">
+          <CatalogImport />
+        </div>
+      </Panel>
     </div>
   );
 }
