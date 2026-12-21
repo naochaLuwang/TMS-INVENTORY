@@ -115,44 +115,82 @@ export function StaffForm({
         ) : null}
 
         {staff ? (
-          <Field label="Email" htmlFor="email" hint="Email cannot be changed.">
+          <Field
+            label="Username"
+            htmlFor="username"
+            hint="Usernames cannot be changed here. Accounts created before usernames still sign in with their email."
+          >
             <input
-              id="email"
-              type="email"
+              id="username"
+              type="text"
               disabled
-              defaultValue={staff.email ?? ""}
+              defaultValue={staff.username ?? ""}
               className={inputClass}
             />
           </Field>
         ) : (
-          <Field label="Email" htmlFor="email">
+          <Field
+            label="Username"
+            htmlFor="username"
+            hint="Lowercase letters, numbers, dots, dashes or underscores."
+          >
             <input
-              id="email"
-              name="email"
-              type="email"
+              id="username"
+              name="username"
+              type="text"
               required
-              maxLength={160}
+              minLength={3}
+              maxLength={32}
+              pattern="[a-z0-9._-]{3,32}"
               autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
               className={inputClass}
-              placeholder="name@themakeupstore.in"
+              placeholder="priya.sharma"
             />
           </Field>
         )}
 
         {staff ? (
-          <div className="flex items-center gap-2 pt-6">
-            <input
-              id="isActive"
-              name="isActive"
-              type="checkbox"
-              value="true"
-              defaultChecked={staff.isActive}
-              className="border-border size-4 rounded"
-            />
-            <label htmlFor="isActive" className="text-[12.5px] font-medium">
-              Account active
-            </label>
-          </div>
+          <>
+            <div className="flex items-center gap-2 pt-6">
+              <input
+                id="isActive"
+                name="isActive"
+                type="checkbox"
+                value="true"
+                defaultChecked={staff.isActive}
+                className="border-border size-4 rounded"
+              />
+              <label htmlFor="isActive" className="text-[12.5px] font-medium">
+                Account active
+              </label>
+            </div>
+            <Field
+              label="Reset password (optional)"
+              htmlFor="password"
+              hint="Leave blank to keep the current password. At least 12 characters."
+            >
+              <div className="flex gap-2">
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  minLength={12}
+                  maxLength={72}
+                  autoComplete="new-password"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className={secondaryButtonSmClass}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </Field>
+          </>
         ) : (
           <Field
             label="Temporary password"

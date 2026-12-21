@@ -1,28 +1,29 @@
 import Link from "next/link";
-import { ArrowLeft, LogOut, MapPin, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  BadgeCheck,
+  LogOut,
+  MapPin,
+  ScanLine,
+  Users,
+} from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
 import { signOut } from "@/lib/auth/actions";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { BrandLockup } from "@/components/shared/brand";
+import { displayUsername } from "@/lib/auth/username";
 
 export default async function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const user = await requireAdmin();
+  const username = displayUsername(user.email, user.user_metadata?.username);
 
   return (
     <div className="min-h-screen lg:flex">
       <aside className="border-border bg-surface sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r lg:flex">
-        <div className="border-border flex h-14 items-center gap-2.5 border-b px-4">
-          <span className="bg-foreground text-background grid size-7 shrink-0 place-items-center rounded-md text-[10px] font-semibold tracking-wide">
-            ADM
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold tracking-tight">
-              TMS Admin
-            </p>
-            <p className="text-muted-foreground truncate text-[11px]">
-              THE MAKEUP STORE
-            </p>
-          </div>
+        <div className="border-border flex h-14 items-center border-b px-4">
+          <BrandLockup descriptor="Admin console" />
         </div>
 
         <nav
@@ -37,6 +38,20 @@ export default async function AdminLayout({
             Staff
           </Link>
           <Link
+            href="/admin/stations"
+            className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
+          >
+            <ScanLine className="size-4" aria-hidden />
+            POS stations
+          </Link>
+          <Link
+            href="/admin/associates"
+            className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
+          >
+            <BadgeCheck className="size-4" aria-hidden />
+            Sales associates
+          </Link>
+          <Link
             href="/locations"
             className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
           >
@@ -47,7 +62,7 @@ export default async function AdminLayout({
 
         <div className="border-border space-y-2 border-t p-3">
           <Link
-            href="/"
+            href="/dashboard"
             className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
           >
             <ArrowLeft className="size-4" aria-hidden />
@@ -63,7 +78,7 @@ export default async function AdminLayout({
             </button>
           </form>
           <p className="text-muted-foreground truncate px-2.5 pt-1 text-[11px]">
-            {user.email}
+            @{username}
           </p>
         </div>
       </aside>
@@ -71,8 +86,20 @@ export default async function AdminLayout({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="border-border bg-surface sticky top-0 z-20 border-b lg:hidden">
           <div className="flex h-14 items-center gap-3 px-4">
-            <Link href="/admin/users" className="text-[13px] font-semibold">
-              TMS Admin
+            <Link href="/admin/users" className="min-w-0">
+              <BrandLockup descriptor="Admin console" />
+            </Link>
+            <Link
+              href="/admin/stations"
+              className="text-muted-foreground text-[12.5px]"
+            >
+              Stations
+            </Link>
+            <Link
+              href="/admin/associates"
+              className="text-muted-foreground text-[12.5px]"
+            >
+              Associates
             </Link>
             <Link
               href="/locations"
@@ -80,9 +107,13 @@ export default async function AdminLayout({
             >
               Locations
             </Link>
-            <Link href="/" className="text-muted-foreground text-[12.5px]">
-              Inventory
+            <Link
+              href="/dashboard"
+              className="text-muted-foreground text-[12.5px]"
+            >
+              Operations
             </Link>
+            <ThemeToggle />
             <form action={signOut}>
               <button
                 type="submit"

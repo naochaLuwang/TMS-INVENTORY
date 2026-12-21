@@ -7,6 +7,7 @@ import {
   listVariantBalances,
 } from "@/modules/inventory/server";
 import { listNetworkAvailability } from "@/modules/transfers/server";
+import { listLocations } from "@/modules/locations/server";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import { istDayKey } from "@/lib/date-range";
 import { summariseVariantStock } from "@/lib/stock-view";
@@ -27,8 +28,10 @@ import {
 
 export default async function ProductPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const viewer = await requireCapability("catalog.read");
   const { id } = await params;
@@ -38,8 +41,28 @@ export default async function ProductPage({
   const { product, variant } = item;
   const canRequest = can(viewer, "transfer.request");
   const canReadStock = can(viewer, "inventory.read");
+  const isAdmin = can(viewer, "admin.roles");
+  const query = await searchParams;
+  const requestedLocation = query.loc;
+  const requestedLocationId = Array.isArray(requestedLocation)
+    ? requestedLocation[0]
+    : requestedLocation;
+  const allParam = query.all;
+  const showAll =
+    isAdmin && (Array.isArray(allParam) ? allParam[0] : allParam) === "1";
+  const locations = isAdmin
+    ? (await listLocations()).filter(
+        (location) => !location.is_system && location.type !== "in_transit",
+      )
+    : [];
+  const selectedLocation =
+    locations.find((location) => location.id === requestedLocationId) ?? null;
   const [movements, balances, networkAvailability] = await Promise.all([
-    listMovementsForVariants([variant.id]),
+    listMovementsForVariants(
+      [variant.id],
+      selectedLocation?.id,
+      showAll ? null : 200,
+    ),
     canReadStock ? listVariantBalances(variant.id) : Promise.resolve([]),
     canRequest
       ? listNetworkAvailability({
@@ -48,13 +71,40 @@ export default async function ProductPage({
         })
       : Promise.resolve([]),
   ]);
+  const today = istDayKey();
+  const visibleBalances = selectedLocation
+    ? balances.filter((balance) => balance.locationId === selectedLocation.id)
+    : balances;
+  const balancesByLocation = new Map<string, typeof balances>();
+  for (const balance of balances) {
+    const rows = balancesByLocation.get(balance.locationId) ?? [];
+    rows.push(balance);
+    balancesByLocation.set(balance.locationId, rows);
+  }
   const availability = networkAvailability.filter(
     (row) => row.variantId === variant.id,
   );
-  const stock = summariseVariantStock(balances, istDayKey());
+  const overallStock = summariseVariantStock(balances, today);
+  const stock = selectedLocation
+    ? summariseVariantStock(visibleBalances, today)
+    : overallStock;
+  const stockByLocation = new Map(
+    locations.map((location) => [
+      location.id,
+      summariseVariantStock(balancesByLocation.get(location.id) ?? [], today),
+    ]),
+  );
   const movementGroups = groupMovements(movements);
+  function branchHref(locationId?: string, all = showAll) {
+    const query = new URLSearchParams();
+    if (locationId) query.set("loc", locationId);
+    if (all) query.set("all", "1");
+    const suffix = query.toString();
+    return `/catalogue/${variant.id}${suffix ? `?${suffix}` : ""}`;
+  }
   const mrp = variant.mrp ?? product.mrp;
   const cost = variant.defaultCost ?? product.defaultCost;
+  const sellingPrice = variant.sellingPrice ?? product.sellingPrice;
 
   const facts = [
     { label: "SKU", value: variant.sku, mono: true },
@@ -67,7 +117,11 @@ export default async function ProductPage({
     { label: "HSN", value: product.hsnCode ?? "—", mono: true },
     { label: "GST", value: `${product.gstRate}%` },
     { label: "MRP", value: mrp == null ? "—" : formatMoney(mrp) },
-    { label: "Default cost", value: cost == null ? "—" : formatMoney(cost) },
+    { label: "Purchase price", value: cost == null ? "—" : formatMoney(cost) },
+    {
+      label: "Selling price",
+      value: sellingPrice == null ? "—" : formatMoney(sellingPrice),
+    },
     {
       label: "Tracking",
       value:
@@ -96,10 +150,8 @@ export default async function ProductPage({
         <div className="mt-2">
           <PageHeader
             eyebrow={product.brandName || "Product"}
-            title={variant.name}
-            subtitle={`${variant.sku}${
-              variant.name !== product.name ? ` · ${product.name}` : ""
-            }`}
+            title={product.name}
+            subtitle={variant.sku}
             meta={
               <>
                 <StatusBadge status={variant.status} />
@@ -123,6 +175,50 @@ export default async function ProductPage({
         </div>
       </div>
 
+      {isAdmin && locations.length > 0 ? (
+        <div className="border-border bg-surface flex flex-wrap items-center gap-2 rounded-lg border p-3">
+          <span className="text-muted-foreground px-1 text-[10px] font-medium tracking-[0.08em] uppercase">
+            Branch view
+          </span>
+          <Link
+            href={branchHref()}
+            aria-current={!selectedLocation ? "page" : undefined}
+            className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+              !selectedLocation
+                ? "border-accent bg-accent-soft text-accent-foreground"
+                : "border-border bg-surface hover:bg-surface-muted"
+            }`}
+          >
+            All locations
+            <span className="text-muted-foreground ml-1.5 tabular-nums">
+              {overallStock.available} avail
+            </span>
+          </Link>
+          {locations.map((location) => {
+            const summary = stockByLocation.get(location.id);
+            const active = selectedLocation?.id === location.id;
+            return (
+              <Link
+                key={location.id}
+                href={branchHref(location.id)}
+                aria-current={active ? "page" : undefined}
+                className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                  active
+                    ? "border-accent bg-accent-soft text-accent-foreground"
+                    : "border-border bg-surface hover:bg-surface-muted"
+                }`}
+              >
+                <span className="font-mono">{location.code}</span>{" "}
+                {location.name}
+                <span className="text-muted-foreground ml-1.5 tabular-nums">
+                  {summary?.available ?? 0} avail
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
+
       {canReadStock ? (
         <StatGrid>
           <Stat
@@ -140,7 +236,11 @@ export default async function ProductPage({
           <Stat
             label="Sellable on hand"
             value={`${stock.onHand} pcs`}
-            hint="Unexpired units at your accessible locations"
+            hint={
+              selectedLocation
+                ? `Unexpired units at ${selectedLocation.code}`
+                : "Unexpired units at your accessible locations"
+            }
           />
           <Stat
             label="Reserved"
@@ -249,11 +349,18 @@ export default async function ProductPage({
                   key={batch.id}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
                 >
-                  <span className="font-mono">{batch.batchNo ?? "batch"}</span>
-                  <span className="text-muted-foreground">
-                    {batch.expiryDate
-                      ? `Expires ${formatDate(batch.expiryDate)}`
-                      : "No expiry"}
+                  <div className="min-w-0">
+                    <p className="font-mono">{batch.batchNo ?? "batch"}</p>
+                    <p className="text-muted-foreground">
+                      {batch.expiryDate
+                        ? `Expires ${formatDate(batch.expiryDate)}`
+                        : "No expiry"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-right font-medium tabular-nums">
+                    {batch.sellingPrice == null
+                      ? "Default price"
+                      : formatMoney(batch.sellingPrice)}
                   </span>
                 </li>
               ))}
@@ -269,33 +376,94 @@ export default async function ProductPage({
       <Panel>
         <PanelHeader
           title="Movement history"
-          description="Newest first. + adds stock, − removes it. Each transfer is shown once."
+          description={
+            selectedLocation
+              ? `Newest first for ${selectedLocation.code} · ${selectedLocation.name}. ${showAll ? "All movements" : "Latest 200 movements"}.`
+              : `Newest first across all accessible locations. ${showAll ? "All movements" : "Latest 200 movements"}.`
+          }
         />
         {movementGroups.length > 0 ? (
-          <ul className="grid gap-2.5 p-3 sm:gap-3 sm:p-4">
-            {movementGroups.map((group) => {
-              if (group.isTransfer) {
-                const transfer = summariseTransfer(group.rows);
-                const statusTone =
-                  transfer.status === "Received"
-                    ? "bg-success-soft text-success"
-                    : transfer.status === "Partially received"
-                      ? "bg-warning-soft text-warning"
-                      : transfer.status === "Returned"
-                        ? "bg-danger-soft text-danger"
-                        : "bg-info-soft text-info";
+          <>
+            <ul className="grid gap-2.5 p-3 sm:gap-3 sm:p-4">
+              {movementGroups.map((group) => {
+                if (group.isTransfer) {
+                  const transfer = summariseTransfer(group.rows);
+                  const details = [
+                    formatDateTime(transfer.latestAt),
+                    transfer.batches.length === 1
+                      ? `Batch ${transfer.batches[0]}`
+                      : transfer.batches.length > 1
+                        ? `${transfer.batches.length} batches`
+                        : null,
+                    transfer.referenceNo,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+
+                  return (
+                    <li
+                      key={group.key}
+                      className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
+                    >
+                      <div className="flex items-start gap-3">
+                        <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
+                          <ArrowLeftRight className="size-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                            <div className="min-w-0">
+                              <p className="text-[13.5px] font-semibold">
+                                Transfer
+                              </p>
+                              <p className="text-muted-foreground text-[12px]">
+                                {transfer.source || "—"} →{" "}
+                                {transfer.destination || "—"}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {transfer.sent > 0 ? (
+                                <span className="bg-danger-soft text-danger inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
+                                  −{transfer.sent}
+                                  <span className="text-[10px] font-medium tracking-[0.08em] uppercase">
+                                    out
+                                  </span>
+                                </span>
+                              ) : null}
+                              {transfer.received > 0 ? (
+                                <span className="bg-success-soft text-success inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
+                                  +{transfer.received}
+                                  <span className="text-[10px] font-medium tracking-[0.08em] uppercase">
+                                    in
+                                  </span>
+                                </span>
+                              ) : null}
+                              {transfer.status === "Returned" ? (
+                                <span className="bg-warning-soft text-warning rounded-full px-2.5 py-1 text-[11px] font-semibold">
+                                  Returned
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <p className="text-muted-foreground mt-2 text-[11.5px]">
+                            {details}
+                          </p>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                }
+
+                const movement = group.rows[0];
+                const inbound =
+                  movementDirection(
+                    movement.movementType,
+                    movement.signedQty,
+                  ) === "in";
+                const Icon = inbound ? ArrowDownToLine : ArrowUpFromLine;
                 const details = [
-                  formatDateTime(transfer.latestAt),
-                  `${transfer.sent} sent`,
-                  transfer.received > 0
-                    ? `${transfer.received} received`
-                    : null,
-                  transfer.batches.length === 1
-                    ? `Batch ${transfer.batches[0]}`
-                    : transfer.batches.length > 1
-                      ? `${transfer.batches.length} batches`
-                      : null,
-                  transfer.referenceNo,
+                  formatDateTime(movement.createdAt),
+                  movement.batchNo ? `Batch ${movement.batchNo}` : null,
+                  movement.referenceNo ?? movement.reason,
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -306,24 +474,37 @@ export default async function ProductPage({
                     className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
                   >
                     <div className="flex items-start gap-3">
-                      <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
-                        <ArrowLeftRight className="size-4" aria-hidden />
+                      <span
+                        className={`grid size-9 shrink-0 place-items-center rounded-full ${
+                          inbound
+                            ? "bg-success-soft text-success"
+                            : "bg-danger-soft text-danger"
+                        }`}
+                      >
+                        <Icon className="size-4" aria-hidden />
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
                           <div className="min-w-0">
                             <p className="text-[13.5px] font-semibold">
-                              Transfer
+                              {movementTypeLabel(movement.movementType)}
                             </p>
                             <p className="text-muted-foreground text-[12px]">
-                              {transfer.source || "—"} →{" "}
-                              {transfer.destination || "—"}
+                              {movementRouteLabel(movement)}
                             </p>
                           </div>
                           <span
-                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusTone}`}
+                            className={`inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${
+                              inbound
+                                ? "bg-success-soft text-success"
+                                : "bg-danger-soft text-danger"
+                            }`}
                           >
-                            {transfer.status}
+                            {inbound ? "+" : "−"}
+                            {Math.abs(movement.signedQty)}
+                            <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
+                              {inbound ? "in" : "out"}
+                            </span>
                           </span>
                         </div>
                         <p className="text-muted-foreground mt-2 text-[11.5px]">
@@ -333,69 +514,19 @@ export default async function ProductPage({
                     </div>
                   </li>
                 );
-              }
-
-              const movement = group.rows[0];
-              const inbound =
-                movementDirection(movement.movementType, movement.signedQty) ===
-                "in";
-              const Icon = inbound ? ArrowDownToLine : ArrowUpFromLine;
-              const details = [
-                formatDateTime(movement.createdAt),
-                movement.batchNo ? `Batch ${movement.batchNo}` : null,
-                movement.referenceNo ?? movement.reason,
-              ]
-                .filter(Boolean)
-                .join(" · ");
-
-              return (
-                <li
-                  key={group.key}
-                  className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
+              })}
+            </ul>
+            {isAdmin ? (
+              <div className="border-border border-t px-3 py-2.5 text-right sm:px-4">
+                <Link
+                  href={branchHref(selectedLocation?.id, !showAll)}
+                  className="text-accent text-[11.5px] font-medium hover:underline"
                 >
-                  <div className="flex items-start gap-3">
-                    <span
-                      className={`grid size-9 shrink-0 place-items-center rounded-full ${
-                        inbound
-                          ? "bg-success-soft text-success"
-                          : "bg-danger-soft text-danger"
-                      }`}
-                    >
-                      <Icon className="size-4" aria-hidden />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-                        <div className="min-w-0">
-                          <p className="text-[13.5px] font-semibold">
-                            {movementTypeLabel(movement.movementType)}
-                          </p>
-                          <p className="text-muted-foreground text-[12px]">
-                            {movementRouteLabel(movement)}
-                          </p>
-                        </div>
-                        <span
-                          className={`inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${
-                            inbound
-                              ? "bg-success-soft text-success"
-                              : "bg-danger-soft text-danger"
-                          }`}
-                        >
-                          {inbound ? "+" : "−"}
-                          {Math.abs(movement.signedQty)}
-                          <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
-                            {inbound ? "in" : "out"}
-                          </span>
-                        </span>
-                      </div>
-                      <p className="text-muted-foreground mt-2 text-[11.5px]">
-                        {details}
-                      </p>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  {showAll ? "Show latest 200 movements" : "Show all movements"}
+                </Link>
+              </div>
+            ) : null}
+          </>
         ) : (
           <EmptyState
             compact

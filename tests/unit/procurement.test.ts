@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   goodsReceiptLineSchema,
   goodsReceiptSchema,
+  purchaseInvoiceLineSchema,
+  purchaseInvoiceSchema,
   purchaseOrderSchema,
   purchaseReturnSchema,
   requisitionSchema,
@@ -106,6 +108,63 @@ describe("goodsReceiptSchema", () => {
     if (result.success) {
       expect(result.data.landedCostMethod).toBe("by_value");
     }
+  });
+});
+
+describe("purchaseInvoiceSchema", () => {
+  it("accepts a direct invoice with required supplier invoice fields", () => {
+    const result = purchaseInvoiceSchema.safeParse({
+      supplierId: ids.supplierId,
+      locationId: ids.locationId,
+      supplierInvoiceNo: "INV-001",
+      supplierInvoiceDate: "2026-12-20",
+      lines: [
+        {
+          variantId: ids.variantId,
+          qty: 5,
+          damagedQty: 1,
+          unitCost: 50,
+          batchNo: "B1",
+          expiryDate: "2027-12-20",
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.landedCostMethod).toBe("by_value");
+      expect(result.data.supplierInvoiceNo).toBe("INV-001");
+    }
+  });
+
+  it("rejects a missing supplier invoice number", () => {
+    const result = purchaseInvoiceSchema.safeParse({
+      supplierId: ids.supplierId,
+      locationId: ids.locationId,
+      supplierInvoiceNo: " ",
+      supplierInvoiceDate: "2026-12-20",
+      lines: [{ variantId: ids.variantId, qty: 1, unitCost: 10 }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a missing supplier invoice date", () => {
+    const result = purchaseInvoiceSchema.safeParse({
+      supplierId: ids.supplierId,
+      locationId: ids.locationId,
+      supplierInvoiceNo: "INV-002",
+      lines: [{ variantId: ids.variantId, qty: 1, unitCost: 10 }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects damaged quantity above received quantity", () => {
+    const result = purchaseInvoiceLineSchema.safeParse({
+      variantId: ids.variantId,
+      qty: 2,
+      damagedQty: 3,
+      unitCost: 10,
+    });
+    expect(result.success).toBe(false);
   });
 });
 

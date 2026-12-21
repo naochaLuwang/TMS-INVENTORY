@@ -3,9 +3,11 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { landingPathForRoles } from "./landing";
+import { staffEmailFor } from "./username";
 
 const signInSchema = z.object({
-  email: z.string().email(),
+  identifier: z.string().trim().min(1).max(160),
   password: z.string().min(1),
 });
 
@@ -16,22 +18,36 @@ export async function signIn(
   formData: FormData,
 ): Promise<SignInState> {
   const parsed = signInSchema.safeParse({
-    email: formData.get("email"),
+    identifier: formData.get("identifier"),
     password: formData.get("password"),
   });
 
   if (!parsed.success) {
-    return { error: "Enter a valid email and password." };
+    return { error: "Enter your username and password." };
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: staffEmailFor(parsed.data.identifier),
+    password: parsed.data.password,
+  });
 
-  if (error) {
-    return { error: "Invalid email or password." };
+  if (error || !data.user) {
+    return { error: "Invalid username or password." };
   }
 
-  redirect("/");
+  const { data: roleRows } = await supabase
+    .from("user_roles")
+    .select("roles(code)")
+    .eq("user_id", data.user.id);
+  const roleCodes = (roleRows ?? []).flatMap((row) => {
+    const role = row.roles as { code: string } | { code: string }[] | null;
+    return (Array.isArray(role) ? role : role ? [role] : []).map(
+      (entry) => entry.code,
+    );
+  });
+
+  redirect(landingPathForRoles(roleCodes));
 }
 
 export async function signOut() {

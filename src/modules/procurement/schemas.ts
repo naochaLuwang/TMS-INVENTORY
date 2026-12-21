@@ -15,6 +15,8 @@ const optionalDate = z.preprocess(
     .optional(),
 );
 
+const requiredDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
+
 const money = z.coerce.number().min(0, "Must be zero or more.").max(1e12);
 
 const optionalMoneyDefaultZero = z.preprocess(
@@ -81,6 +83,7 @@ export const goodsReceiptLineSchema = z
     damagedQty: z.coerce.number().int("Whole units only.").min(0),
     rejectedQty: z.coerce.number().int("Whole units only.").min(0),
     unitCost: money,
+    sellingPrice: optionalMoney,
     batchNo: optionalText(80),
     expiryDate: optionalDate,
     manufacturedOn: optionalDate,
@@ -105,6 +108,44 @@ export const goodsReceiptSchema = z.object({
   landedCostMethod: z.enum(["by_value", "by_qty"]).default("by_value"),
   notes: optionalText(300),
   lines: z.array(goodsReceiptLineSchema).min(1, "Add at least one line."),
+});
+
+export const purchaseInvoiceLineSchema = z
+  .object({
+    variantId: uuid,
+    qty: quantity,
+    damagedQty: z.coerce
+      .number()
+      .int("Whole units only.")
+      .min(0, "Must be zero or more.")
+      .default(0),
+    unitCost: money,
+    sellingPrice: optionalMoney,
+    batchNo: optionalText(80),
+    expiryDate: optionalDate,
+    manufacturedOn: optionalDate,
+  })
+  .refine((line) => line.damagedQty <= line.qty, {
+    path: ["damagedQty"],
+    message: "Damaged quantity cannot exceed received quantity.",
+  });
+
+export const purchaseInvoiceSchema = z.object({
+  supplierId: uuid,
+  locationId: uuid,
+  receiptDate: optionalDate,
+  supplierInvoiceNo: z
+    .string()
+    .trim()
+    .min(1, "Supplier invoice number is required.")
+    .max(80),
+  supplierInvoiceDate: requiredDate,
+  freightCost: optionalMoneyDefaultZero,
+  dutyCost: optionalMoneyDefaultZero,
+  otherCharges: optionalMoneyDefaultZero,
+  landedCostMethod: z.enum(["by_value", "by_qty"]).default("by_value"),
+  notes: optionalText(300),
+  lines: z.array(purchaseInvoiceLineSchema).min(1, "Add at least one line."),
 });
 
 export const purchaseReturnLineSchema = z.object({
@@ -147,5 +188,6 @@ export const transitionSchema = z.object({
 export type SupplierInput = z.infer<typeof supplierSchema>;
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderSchema>;
 export type GoodsReceiptInput = z.infer<typeof goodsReceiptSchema>;
+export type PurchaseInvoiceInput = z.infer<typeof purchaseInvoiceSchema>;
 export type PurchaseReturnInput = z.infer<typeof purchaseReturnSchema>;
 export type RequisitionInput = z.infer<typeof requisitionSchema>;

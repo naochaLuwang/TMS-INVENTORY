@@ -92,18 +92,21 @@ export function groupMovements<T extends GroupableMovement>(
       continue;
     }
 
-    const existing = transfers.get(row.movementGroupId);
+    // Dispatch and receipt legs have different group ids in the ledger, so
+    // group the whole transfer document by its reference number when present.
+    const key = row.referenceNo ?? row.movementGroupId;
+    const existing = transfers.get(key);
     if (existing) {
       existing.rows.push(row);
       continue;
     }
 
     const group: MovementGroup<T> = {
-      key: row.movementGroupId,
+      key,
       rows: [row],
       isTransfer: true,
     };
-    transfers.set(row.movementGroupId, group);
+    transfers.set(key, group);
     groups.push(group);
   }
 
@@ -122,18 +125,28 @@ export type TransferSummary = {
 };
 
 export function summariseTransfer(rows: GroupableMovement[]): TransferSummary {
-  const sent = rows
-    .filter((row) => row.movementType === "transfer_dispatch")
-    .reduce(
-      (total, row) => (row.signedQty > 0 ? total + row.signedQty : total),
-      0,
-    );
-  const received = rows
-    .filter((row) => row.movementType === "transfer_receipt")
-    .reduce(
-      (total, row) => (row.signedQty > 0 ? total + row.signedQty : total),
-      0,
-    );
+  const dispatchRows = rows.filter(
+    (row) => row.movementType === "transfer_dispatch",
+  );
+  const receiptRows = rows.filter(
+    (row) => row.movementType === "transfer_receipt",
+  );
+  // Each leg has a source/destination row and an in-transit row. Prefer the
+  // external side, but fall back if the internal side is the only one present.
+  const sentRows = dispatchRows.some((row) => row.signedQty < 0)
+    ? dispatchRows.filter((row) => row.signedQty < 0)
+    : dispatchRows.filter((row) => row.signedQty > 0);
+  const receivedRows = receiptRows.some((row) => row.signedQty > 0)
+    ? receiptRows.filter((row) => row.signedQty > 0)
+    : receiptRows.filter((row) => row.signedQty < 0);
+  const sent = sentRows.reduce(
+    (total, row) => total + Math.abs(row.signedQty),
+    0,
+  );
+  const received = receivedRows.reduce(
+    (total, row) => total + Math.abs(row.signedQty),
+    0,
+  );
   const returned = rows.some((row) => row.movementType === "transfer_reject");
   const latest = rows[0];
 

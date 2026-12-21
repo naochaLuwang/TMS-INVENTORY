@@ -33,7 +33,7 @@ const columns: Column<ReturnRow>[] = [
   },
   {
     key: "grn",
-    header: "GRN",
+    header: "Receipt",
     cell: (row) => <span className="font-mono text-[12px]">{row.grnNo}</span>,
   },
   {
@@ -87,7 +87,7 @@ export default async function PurchaseReturnsPage() {
           <PageHeader
             eyebrow="Procurement"
             title="Purchase returns"
-            subtitle="A return references a posted receipt and moves stock out of the location when posted."
+            subtitle="A return references a posted goods receipt or purchase invoice and moves stock out of the location when posted."
             actions={
               can(viewer, "procurement.return") ? (
                 <Link
@@ -113,7 +113,7 @@ export default async function PurchaseReturnsPage() {
           getKey={(row) => row.id}
           caption="Purchase returns"
           emptyTitle="No purchase returns yet"
-          emptyDescription="Return damaged or wrong stock against a posted goods receipt."
+          emptyDescription="Return damaged or wrong stock against a posted goods receipt or purchase invoice."
           emptyAction={
             can(viewer, "procurement.return") ? (
               <Link href="/procurement/returns/new" className={buttonLinkClass}>

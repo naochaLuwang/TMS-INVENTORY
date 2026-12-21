@@ -22,7 +22,7 @@ const columns: Column<StaffRow>[] = [
       <span className="block min-w-0">
         <span className="font-medium">{row.fullName || "Unnamed"}</span>
         <span className="text-muted-foreground block truncate text-[12px]">
-          {row.email}
+          @{row.username ?? row.email ?? "unknown"}
         </span>
       </span>
     ),

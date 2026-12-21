@@ -60,7 +60,7 @@ const columns: Column<Row>[] = [
 export default async function ConversionsPage() {
   const viewer = await getViewer();
   if (!canAny(viewer, ["inventory.convert", "inventory.convert.approve"])) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   const conversions = await listConversions();

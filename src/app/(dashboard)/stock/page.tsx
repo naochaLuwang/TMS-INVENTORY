@@ -20,6 +20,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { MovementQuantity } from "@/components/ui/movement-quantity";
 import { SegmentedLinks } from "@/components/ui/segmented-links";
 import { Pager } from "@/components/ui/pager";
+import { BatchPriceEditor } from "@/components/shared/batch-price-editor";
 import {
   buttonLinkClass,
   inputClass,
@@ -55,10 +56,12 @@ function stockHref(params: {
   q: string;
   loc: string;
   page: number;
+  multi?: boolean;
 }) {
   const search = new URLSearchParams({ view: params.view });
   if (params.q) search.set("q", params.q);
   if (params.loc) search.set("loc", params.loc);
+  if (params.view === "batches" && params.multi) search.set("multi", "1");
   if (params.page > 1) search.set("page", String(params.page));
   return `/stock?${search.toString()}`;
 }
@@ -146,78 +149,123 @@ const productColumns: Column<StockProductRow>[] = [
   },
 ];
 
-const batchColumns: Column<BalanceRow>[] = [
-  {
-    key: "product",
-    header: "Product",
-    primary: true,
-    cell: (row) => (
-      <div className="min-w-0">
-        <p className="font-mono text-[12px] font-medium">{row.sku}</p>
-        <p className="truncate">{row.productName}</p>
-        {row.variantName && row.variantName !== row.productName ? (
-          <p className="text-muted-foreground truncate text-[11.5px]">
-            {row.variantName}
+function getBatchColumns(canEditBatchPrice: boolean): Column<BalanceRow>[] {
+  return [
+    {
+      key: "product",
+      header: "Product",
+      primary: true,
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="font-mono text-[12px] font-medium">{row.sku}</p>
+          <p className="truncate">
+            {row.productId ? (
+              <Link
+                href={`/catalogue/${row.productId}`}
+                className="hover:underline"
+              >
+                {row.productName}
+              </Link>
+            ) : (
+              row.productName
+            )}
           </p>
-        ) : null}
-      </div>
-    ),
-  },
-  {
-    key: "location",
-    header: "Location",
-    cell: (row) => row.locationCode,
-  },
-  {
-    key: "batch",
-    header: "Batch · expiry",
-    cell: (row) => (
-      <>
-        <span className="tabular-nums">{row.batchNo ?? "—"}</span>
-        {row.expiryDate ? (
-          <span className="text-muted-foreground">
-            {" "}
-            · {formatDate(row.expiryDate)}
-          </span>
-        ) : null}
-      </>
-    ),
-  },
-  {
-    key: "onHand",
-    header: "On hand",
-    align: "right",
-    cell: (row) => row.onHand,
-  },
-  {
-    key: "reserved",
-    header: "Reserved",
-    align: "right",
-    cell: (row) => (
-      <span
-        className={row.reserved > 0 ? "text-warning" : "text-muted-foreground"}
-      >
-        {row.reserved}
-      </span>
-    ),
-  },
-  {
-    key: "available",
-    header: "Available",
-    align: "right",
-    cell: (row) => row.onHand - row.reserved,
-  },
-  {
-    key: "class",
-    header: "Class",
-    hideOnMobile: true,
-    cell: (row) => (
-      <span className="text-muted-foreground capitalize">
-        {row.classification}
-      </span>
-    ),
-  },
-];
+          {row.variantName && row.variantName !== row.productName ? (
+            <p className="text-muted-foreground truncate text-[11.5px]">
+              {row.variantName}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "location",
+      header: "Location",
+      cell: (row) => row.locationCode,
+    },
+    {
+      key: "batch",
+      header: "Batch · expiry",
+      cell: (row) => (
+        <>
+          <span className="tabular-nums">{row.batchNo ?? "—"}</span>
+          {row.expiryDate ? (
+            <span className="text-muted-foreground">
+              {" "}
+              · {formatDate(row.expiryDate)}
+            </span>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      key: "salesPrice",
+      header: "Sales price",
+      align: "right",
+      cell: (row) =>
+        canEditBatchPrice && row.batchId ? (
+          <BatchPriceEditor
+            batchId={row.batchId}
+            variantId={row.variantId}
+            batchNo={row.batchNo}
+            currentPrice={row.hasBatchPriceOverride ? row.sellingPrice : null}
+            fallbackPrice={row.hasBatchPriceOverride ? null : row.sellingPrice}
+          />
+        ) : (
+          <div className="text-right tabular-nums">
+            <p className="font-medium">
+              {row.sellingPrice !== null ? formatMoney(row.sellingPrice) : "—"}
+            </p>
+            <p
+              className={`text-[10.5px] ${
+                row.hasBatchPriceOverride
+                  ? "text-accent font-medium"
+                  : "text-muted-foreground"
+              }`}
+            >
+              {row.hasBatchPriceOverride ? "Batch price" : "Default"}
+            </p>
+          </div>
+        ),
+    },
+    {
+      key: "onHand",
+      header: "On hand",
+      align: "right",
+      cell: (row) => row.onHand,
+    },
+    {
+      key: "reserved",
+      header: "Reserved",
+      align: "right",
+      cell: (row) => (
+        <span
+          className={
+            row.reserved > 0 ? "text-warning" : "text-muted-foreground"
+          }
+        >
+          {row.reserved}
+        </span>
+      ),
+    },
+    {
+      key: "available",
+      header: "Available",
+      align: "right",
+      cell: (row) => row.onHand - row.reserved,
+    },
+    {
+      key: "class",
+      header: "Class",
+      hideOnMobile: true,
+      cell: (row) => (
+        <span className="text-muted-foreground capitalize">
+          {row.classification}
+        </span>
+      ),
+    },
+  ];
+}
 
 const movementColumns: Column<MovementRow>[] = [
   {
@@ -278,6 +326,7 @@ export default async function StockPage({
   const view = parseView(firstParam(params.view));
   const q = (firstParam(params.q) ?? "").trim();
   const locParam = firstParam(params.loc) ?? "";
+  const multiOnly = view === "batches" && firstParam(params.multi) === "1";
   const pageParam = Number.parseInt(firstParam(params.page) ?? "1", 10);
   const requestedPage =
     Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
@@ -331,9 +380,30 @@ export default async function StockPage({
     requestedPage,
   );
 
+  const pricesByVariant = new Map<string, Set<number>>();
+  for (const row of scoped) {
+    if (row.onHand <= 0 || row.sellingPrice === null) continue;
+    let set = pricesByVariant.get(row.variantId);
+    if (!set) {
+      set = new Set<number>();
+      pricesByVariant.set(row.variantId, set);
+    }
+    set.add(row.sellingPrice);
+  }
+  const multiPriceVariantIds = new Set(
+    [...pricesByVariant.entries()]
+      .filter(([, prices]) => prices.size > 1)
+      .map(([variantId]) => variantId),
+  );
+  const multiPriceCount = multiPriceVariantIds.size;
+
   const batches = pageOf(
     scoped
-      .filter((row) => rowMatches(row, term))
+      .filter(
+        (row) =>
+          rowMatches(row, term) &&
+          (!multiOnly || multiPriceVariantIds.has(row.variantId)),
+      )
       .sort(
         (a, b) =>
           a.productName.localeCompare(b.productName) ||
@@ -360,7 +430,7 @@ export default async function StockPage({
   );
   const movementPage = Math.min(requestedPage, movementPageCount);
 
-  const hasFilters = q !== "" || locationId !== "";
+  const hasFilters = q !== "" || locationId !== "" || multiOnly;
   const resetHref = stockHref({ view, q: "", loc: "", page: 1 });
 
   const tabs = (["products", "batches", "movements"] as StockView[]).map(
@@ -372,7 +442,13 @@ export default async function StockPage({
   );
 
   const pageHref = (next: number) =>
-    stockHref({ view, q, loc: locationId, page: next });
+    stockHref({
+      view,
+      q,
+      loc: locationId,
+      page: next,
+      multi: multiOnly,
+    });
 
   return (
     <div className="space-y-6 sm:space-y-7">
@@ -475,6 +551,7 @@ export default async function StockPage({
           className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
         >
           <input type="hidden" name="view" value={view} />
+          {multiOnly ? <input type="hidden" name="multi" value="1" /> : null}
           <div className="min-w-[12rem] flex-1 space-y-1.5">
             <label
               htmlFor="stock-search"
@@ -555,6 +632,37 @@ export default async function StockPage({
                 ? `One row per product, location, batch and classification · showing ${batches.from}–${batches.to} of ${batches.total}`
                 : `Newest first · showing ${movements.total === 0 ? 0 : (movementPage - 1) * STOCK_PAGE_SIZE + 1}–${Math.min(movementPage * STOCK_PAGE_SIZE, movements.total)} of ${movements.total}`
           }
+          actions={
+            view === "batches" ? (
+              <SegmentedLinks
+                label="Batch price filter"
+                items={[
+                  {
+                    label: "All batches",
+                    href: stockHref({
+                      view: "batches",
+                      q,
+                      loc: locationId,
+                      page: 1,
+                      multi: false,
+                    }),
+                    active: !multiOnly,
+                  },
+                  {
+                    label: `Multiple prices (${multiPriceCount})`,
+                    href: stockHref({
+                      view: "batches",
+                      q,
+                      loc: locationId,
+                      page: 1,
+                      multi: true,
+                    }),
+                    active: multiOnly,
+                  },
+                ]}
+              />
+            ) : undefined
+          }
         />
 
         {view === "products" ? (
@@ -593,7 +701,9 @@ export default async function StockPage({
         {view === "batches" ? (
           <>
             <DataTable
-              columns={batchColumns}
+              columns={getBatchColumns(
+                canAny(viewer, ["catalog.write", "inventory.adjust"]),
+              )}
               rows={batches.items}
               getKey={(row) => row.id}
               caption="Stock by batch"

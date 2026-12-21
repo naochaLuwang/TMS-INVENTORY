@@ -39,7 +39,7 @@ export default async function EditStaffPage({
         <div className="mt-2">
           <PageHeader
             eyebrow="Admin"
-            title={staff.fullName || staff.email || "Staff"}
+            title={staff.fullName || staff.username || "Staff"}
             subtitle="Saving replaces the role and location set. Deactivating also blocks sign-in."
           />
         </div>

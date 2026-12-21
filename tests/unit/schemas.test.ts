@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { locationSchema } from "@/modules/locations/schemas";
 import {
+  batchSchema,
   importRowSchema,
   productSchema,
   variantSchema,
@@ -81,6 +82,22 @@ describe("variantSchema", () => {
       sku: "lip ruby",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("batchSchema", () => {
+  it("accepts an optional batch selling price and rejects a bad expiry", () => {
+    const base = {
+      variantId: productId,
+      productId,
+      batchNo: "B1",
+    };
+    const priced = batchSchema.safeParse({ ...base, sellingPrice: "425.50" });
+    expect(priced.success).toBe(true);
+    if (priced.success) expect(priced.data.sellingPrice).toBe(425.5);
+    expect(
+      batchSchema.safeParse({ ...base, expiryDate: "31-01-2027" }).success,
+    ).toBe(false);
   });
 });
 

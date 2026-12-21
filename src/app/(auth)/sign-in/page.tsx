@@ -1,27 +1,22 @@
 import type { Metadata } from "next";
 import { Panel } from "@/components/ui/panel";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { BrandLockup } from "@/components/shared/brand";
 import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = {
-  title: "Sign in — TMS Inventory",
+  title: "Sign in — The Makeup Store Operations",
 };
 
 export default function SignInPage() {
   return (
-    <main className="bg-surface-muted flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="bg-surface-muted relative flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-sm">
-        <div className="mb-5 flex items-center gap-2.5">
-          <span className="bg-primary text-primary-foreground grid size-8 shrink-0 place-items-center rounded-md text-[10px] font-semibold tracking-wide">
-            TMS
-          </span>
-          <div>
-            <p className="text-[13px] font-semibold tracking-tight">
-              TMS Inventory
-            </p>
-            <p className="text-muted-foreground text-[11px]">
-              THE MAKEUP STORE
-            </p>
-          </div>
+        <div className="mb-5">
+          <BrandLockup />
         </div>
 
         <Panel>

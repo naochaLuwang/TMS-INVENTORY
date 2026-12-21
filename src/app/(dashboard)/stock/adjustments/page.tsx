@@ -60,7 +60,7 @@ const columns: Column<Row>[] = [
 export default async function AdjustmentsPage() {
   const viewer = await getViewer();
   if (!canAny(viewer, ["inventory.adjust", "inventory.adjust.approve"])) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   const adjustments = await listAdjustments();

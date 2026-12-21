@@ -81,7 +81,7 @@ export default async function AdjustmentDetailPage({
   const { id } = await params;
   const viewer = await getViewer();
   if (!canAny(viewer, ["inventory.adjust", "inventory.adjust.approve"])) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   const adjustment = await getAdjustment(id);

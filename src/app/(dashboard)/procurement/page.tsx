@@ -2,6 +2,7 @@ import Link from "next/link";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import {
   listGoodsReceipts,
+  listPurchaseInvoices,
   listPurchaseOrders,
   listPurchaseReturns,
   listRequisitions,
@@ -14,12 +15,13 @@ import { secondaryLinkClass } from "@/components/shared/form";
 
 export default async function ProcurementPage() {
   const viewer = await requireCapability("procurement.read");
-  const [suppliers, requisitions, orders, receipts, returns] =
+  const [suppliers, requisitions, orders, receipts, invoices, returns] =
     await Promise.all([
       listSuppliers(),
       listRequisitions(),
       listPurchaseOrders(),
       listGoodsReceipts(),
+      listPurchaseInvoices(),
       listPurchaseReturns(),
     ]);
 
@@ -33,37 +35,50 @@ export default async function ProcurementPage() {
     ),
   );
   const draftReceipts = receipts.filter((row) => row.status === "draft");
+  const draftInvoices = invoices.filter((row) => row.status === "draft");
   const draftReturns = returns.filter((row) => row.status === "draft");
+  const toPost =
+    draftReceipts.length + draftInvoices.length + draftReturns.length;
 
   return (
     <div className="space-y-6 sm:space-y-7">
       <PageHeader
         eyebrow="Procurement"
         title="Procurement"
-        subtitle="Suppliers, requisitions, purchase orders, receipts and returns. Only posted receipts and returns change stock."
+        subtitle="Suppliers, requisitions, purchase orders, goods receipts, direct purchase invoices and returns. Only posted receipts/invoices and returns change stock."
         actions={
-          can(viewer, "procurement.write") ? (
-            <>
+          <>
+            {can(viewer, "procurement.receive") ? (
               <Link
-                href="/procurement/suppliers/new"
+                href="/procurement/purchase-invoices/new"
                 className={secondaryLinkClass}
               >
-                Add supplier
+                New purchase invoice
               </Link>
-              <Link
-                href="/procurement/purchase-orders/new"
-                className={secondaryLinkClass}
-              >
-                New purchase order
-              </Link>
-              <Link
-                href="/procurement/requisitions/new"
-                className={secondaryLinkClass}
-              >
-                New requisition
-              </Link>
-            </>
-          ) : null
+            ) : null}
+            {can(viewer, "procurement.write") ? (
+              <>
+                <Link
+                  href="/procurement/suppliers/new"
+                  className={secondaryLinkClass}
+                >
+                  Add supplier
+                </Link>
+                <Link
+                  href="/procurement/purchase-orders/new"
+                  className={secondaryLinkClass}
+                >
+                  New purchase order
+                </Link>
+                <Link
+                  href="/procurement/requisitions/new"
+                  className={secondaryLinkClass}
+                >
+                  New requisition
+                </Link>
+              </>
+            ) : null}
+          </>
         }
       />
 
@@ -89,14 +104,9 @@ export default async function ProcurementPage() {
         />
         <Stat
           label="To post"
-          value={draftReceipts.length + draftReturns.length}
-          hint={`${draftReceipts.length} receipt${draftReceipts.length === 1 ? "" : "s"} · ${draftReturns.length} return${draftReturns.length === 1 ? "" : "s"}`}
-          href="/procurement/goods-receipts"
-          tone={
-            draftReceipts.length + draftReturns.length > 0
-              ? "warning"
-              : "default"
-          }
+          value={toPost}
+          hint={`${draftReceipts.length} receipt${draftReceipts.length === 1 ? "" : "s"} · ${draftInvoices.length} invoice${draftInvoices.length === 1 ? "" : "s"} · ${draftReturns.length} return${draftReturns.length === 1 ? "" : "s"}`}
+          tone={toPost > 0 ? "warning" : "default"}
         />
       </StatGrid>
 
@@ -104,7 +114,7 @@ export default async function ProcurementPage() {
         <Panel>
           <PanelHeader
             title="Inbound documents"
-            description="Requisition → purchase order → goods receipt."
+            description="Requisition → purchase order → goods receipt, plus direct purchase invoices."
           />
           <ul className="divide-border divide-y text-[13px]">
             {[
@@ -122,6 +132,11 @@ export default async function ProcurementPage() {
                 href: "/procurement/goods-receipts",
                 label: "Goods receipts",
                 value: receipts.length,
+              },
+              {
+                href: "/procurement/purchase-invoices",
+                label: "Purchase invoices",
+                value: invoices.length,
               },
             ].map((item) => (
               <li key={item.href}>

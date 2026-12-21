@@ -19,7 +19,7 @@ export default async function TransferChallanPage({
       "transfer.approve",
     ])
   ) {
-    redirect("/");
+    redirect("/dashboard");
   }
   if (!transfer) notFound();
 

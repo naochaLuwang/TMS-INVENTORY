@@ -70,7 +70,7 @@ export function AddBatchForm({
     <form action={action} className="space-y-4">
       <input type="hidden" name="variantId" value={variantId} />
       <input type="hidden" name="productId" value={productId} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Batch number" htmlFor="batchNo">
           <input
             id="batchNo"
@@ -90,6 +90,21 @@ export function AddBatchForm({
             name="expiryDate"
             type="date"
             required={trackExpiry}
+            className={inputClass}
+          />
+        </Field>
+        <Field
+          label="Selling price (optional)"
+          htmlFor="sellingPrice"
+          hint="Defaults to product price."
+        >
+          <input
+            id="sellingPrice"
+            name="sellingPrice"
+            type="number"
+            min={0}
+            step="0.01"
+            inputMode="decimal"
             className={inputClass}
           />
         </Field>

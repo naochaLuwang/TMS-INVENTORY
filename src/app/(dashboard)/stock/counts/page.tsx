@@ -57,7 +57,7 @@ const columns: Column<Row>[] = [
 export default async function CountsPage() {
   const viewer = await getViewer();
   if (!canAny(viewer, ["inventory.count", "inventory.count.approve"])) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   const [counts, options] = await Promise.all([

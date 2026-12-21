@@ -1,8 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
-import { updateProductAction, type FormState } from "@/modules/catalog/actions";
-import type { ProductDetail } from "@/modules/catalog/server";
+import {
+  updateCatalogItemAction,
+  type FormState,
+} from "@/modules/catalog/actions";
+import type { ProductDetail, VariantRow } from "@/modules/catalog/server";
 import {
   buttonClass,
   Field,
@@ -15,22 +18,21 @@ const initialState: FormState = {};
 
 export function ProductForm({
   product,
-  variantId,
+  variant,
 }: {
   product: ProductDetail;
-  variantId?: string;
+  variant: VariantRow;
 }) {
   const [state, action, pending] = useActionState(
-    updateProductAction,
+    updateCatalogItemAction,
     initialState,
   );
 
   return (
     <form action={action} className="space-y-5">
       <input type="hidden" name="productId" value={product.id} />
-      {variantId ? (
-        <input type="hidden" name="variantId" value={variantId} />
-      ) : null}
+      <input type="hidden" name="variantId" value={variant.id} />
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Product name" htmlFor="product-name">
           <input
@@ -38,7 +40,35 @@ export function ProductForm({
             name="name"
             required
             maxLength={160}
-            defaultValue={product?.name}
+            defaultValue={product.name}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="SKU" htmlFor="product-sku">
+          <input
+            id="product-sku"
+            name="sku"
+            required
+            maxLength={64}
+            defaultValue={variant.sku}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Shade (optional)" htmlFor="product-shade">
+          <input
+            id="product-shade"
+            name="shade"
+            maxLength={80}
+            defaultValue={variant.shade ?? ""}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Size (optional)" htmlFor="product-size">
+          <input
+            id="product-size"
+            name="size"
+            maxLength={80}
+            defaultValue={variant.size ?? ""}
             className={inputClass}
           />
         </Field>
@@ -47,7 +77,7 @@ export function ProductForm({
             id="product-brandName"
             name="brandName"
             maxLength={120}
-            defaultValue={product?.brandName}
+            defaultValue={product.brandName}
             className={inputClass}
           />
         </Field>
@@ -56,16 +86,40 @@ export function ProductForm({
             id="product-categoryName"
             name="categoryName"
             maxLength={120}
-            defaultValue={product?.categoryName}
+            defaultValue={product.categoryName}
             className={inputClass}
           />
         </Field>
-        <Field label="HSN code (optional)" htmlFor="product-hsnCode">
+        <Field label="MRP (optional)" htmlFor="product-mrp">
           <input
-            id="product-hsnCode"
-            name="hsnCode"
-            maxLength={20}
-            defaultValue={product?.hsnCode ?? ""}
+            id="product-mrp"
+            name="mrp"
+            type="number"
+            min={0}
+            step="0.01"
+            defaultValue={variant.mrp ?? product.mrp ?? ""}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Purchase price (optional)" htmlFor="product-defaultCost">
+          <input
+            id="product-defaultCost"
+            name="defaultCost"
+            type="number"
+            min={0}
+            step="0.0001"
+            defaultValue={variant.defaultCost ?? product.defaultCost ?? ""}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Selling price (optional)" htmlFor="product-sellingPrice">
+          <input
+            id="product-sellingPrice"
+            name="sellingPrice"
+            type="number"
+            min={0}
+            step="0.01"
+            defaultValue={variant.sellingPrice ?? product.sellingPrice ?? ""}
             className={inputClass}
           />
         </Field>
@@ -77,29 +131,16 @@ export function ProductForm({
             min={0}
             max={100}
             step="0.01"
-            defaultValue={product?.gstRate ?? 0}
+            defaultValue={product.gstRate}
             className={inputClass}
           />
         </Field>
-        <Field label="MRP (optional)" htmlFor="product-mrp">
+        <Field label="HSN code (optional)" htmlFor="product-hsnCode">
           <input
-            id="product-mrp"
-            name="mrp"
-            type="number"
-            min={0}
-            step="0.01"
-            defaultValue={product?.mrp ?? ""}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Default cost (optional)" htmlFor="product-defaultCost">
-          <input
-            id="product-defaultCost"
-            name="defaultCost"
-            type="number"
-            min={0}
-            step="0.0001"
-            defaultValue={product?.defaultCost ?? ""}
+            id="product-hsnCode"
+            name="hsnCode"
+            maxLength={20}
+            defaultValue={product.hsnCode ?? ""}
             className={inputClass}
           />
         </Field>
@@ -113,7 +154,7 @@ export function ProductForm({
             type="number"
             min={0}
             step={1}
-            defaultValue={product?.minShelfLifeDays ?? ""}
+            defaultValue={product.minShelfLifeDays ?? ""}
             className={inputClass}
           />
         </Field>
@@ -125,7 +166,7 @@ export function ProductForm({
           name="description"
           maxLength={500}
           rows={3}
-          defaultValue={product?.description ?? ""}
+          defaultValue={product.description ?? ""}
           className={textareaClass}
         />
       </Field>
@@ -135,7 +176,7 @@ export function ProductForm({
           <input
             type="checkbox"
             name="trackBatches"
-            defaultChecked={product?.trackBatches}
+            defaultChecked={product.trackBatches}
             className="size-4"
           />
           Track batches
@@ -144,7 +185,7 @@ export function ProductForm({
           <input
             type="checkbox"
             name="trackExpiry"
-            defaultChecked={product?.trackExpiry}
+            defaultChecked={product.trackExpiry}
             className="size-4"
           />
           Track expiry

@@ -6,12 +6,15 @@ import { firstIssue } from "@/lib/validation/common";
 import { toActionError } from "@/lib/errors/app-error";
 import {
   archiveSupplier,
+  cancelPurchaseInvoice,
   createGoodsReceipt,
+  createPurchaseInvoice,
   createPurchaseOrder,
   createPurchaseReturn,
   createRequisition,
   createSupplier,
   postGoodsReceipt,
+  postPurchaseInvoice,
   postPurchaseReturn,
   transitionPurchaseOrder,
   transitionRequisition,
@@ -19,6 +22,7 @@ import {
 } from "./server";
 import {
   goodsReceiptSchema,
+  purchaseInvoiceSchema,
   purchaseOrderSchema,
   purchaseReturnSchema,
   requisitionSchema,
@@ -177,6 +181,79 @@ export async function postGoodsReceiptAction(
   revalidatePath("/stock");
   revalidatePath("/procurement/purchase-orders");
   revalidatePath(`/procurement/purchase-orders`);
+}
+
+export async function createPurchaseInvoiceAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const raw = parse(formData);
+  const parsed = purchaseInvoiceSchema.safeParse(raw);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  const intent = raw.intent === "post" ? "post" : "draft";
+  const rawDraftKey =
+    typeof raw.idempotencyKey === "string" ? raw.idempotencyKey.trim() : "";
+  const draftKey =
+    rawDraftKey.length > 0 && rawDraftKey.length <= 128
+      ? rawDraftKey
+      : crypto.randomUUID();
+  const rawPostKey =
+    typeof raw.postIdempotencyKey === "string"
+      ? raw.postIdempotencyKey.trim()
+      : "";
+  const postKey =
+    rawPostKey.length > 0 && rawPostKey.length <= 128
+      ? rawPostKey
+      : crypto.randomUUID();
+
+  let invoiceId: string;
+  try {
+    const result = await createPurchaseInvoice(parsed.data, draftKey);
+    invoiceId = result.invoiceId;
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/procurement/purchase-invoices");
+  revalidatePath("/procurement");
+
+  if (intent === "post") {
+    try {
+      await postPurchaseInvoice(invoiceId, postKey);
+      revalidatePath(`/procurement/purchase-invoices/${invoiceId}`);
+      revalidatePath("/stock");
+    } catch (error) {
+      const failure = toActionError(error);
+      const message = failure.error ?? "Draft saved, but posting failed.";
+      redirect(
+        `/procurement/purchase-invoices/${invoiceId}?postError=${encodeURIComponent(message)}`,
+      );
+    }
+  }
+
+  redirect(`/procurement/purchase-invoices/${invoiceId}`);
+}
+
+export async function postPurchaseInvoiceAction(
+  formData: FormData,
+): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  await postPurchaseInvoice(id, crypto.randomUUID());
+  revalidatePath("/procurement/purchase-invoices");
+  revalidatePath(`/procurement/purchase-invoices/${id}`);
+  revalidatePath("/procurement");
+  revalidatePath("/stock");
+}
+
+export async function cancelPurchaseInvoiceAction(
+  formData: FormData,
+): Promise<void> {
+  const id = String(formData.get("id") ?? "");
+  await cancelPurchaseInvoice(id, crypto.randomUUID());
+  revalidatePath("/procurement/purchase-invoices");
+  revalidatePath(`/procurement/purchase-invoices/${id}`);
+  revalidatePath("/procurement");
 }
 
 export async function createPurchaseReturnAction(

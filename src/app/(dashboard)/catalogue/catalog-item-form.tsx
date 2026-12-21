@@ -22,19 +22,19 @@ const tabs = [
     hint: "What the product is and how it is classified.",
   },
   {
-    id: "pricing",
-    label: "Pricing",
-    hint: "Tax, MRP and the cost used for valuation.",
-  },
-  {
-    id: "variant",
-    label: "Variant",
-    hint: "Shade, size and shelf-life rules for this first variant.",
-  },
-  {
     id: "barcode",
     label: "Barcode & batch",
     hint: "Identifiers, the first batch and tracking choices.",
+  },
+  {
+    id: "pricing",
+    label: "Pricing",
+    hint: "MRP, purchase price, selling price, GST and HSN.",
+  },
+  {
+    id: "variant",
+    label: "Shade & size",
+    hint: "Optional shade, size and minimum shelf life for this product.",
   },
 ] as const;
 
@@ -134,17 +134,6 @@ export function CatalogItemForm() {
                       className={inputClass}
                     />
                   </Field>
-                  <Field label="SKU" htmlFor="sku">
-                    <input
-                      id="sku"
-                      name="sku"
-                      required
-                      maxLength={64}
-                      autoCapitalize="characters"
-                      autoComplete="off"
-                      className={inputClass}
-                    />
-                  </Field>
                   <Field label="Brand (optional)" htmlFor="brandName">
                     <input
                       id="brandName"
@@ -163,6 +152,10 @@ export function CatalogItemForm() {
                       className={inputClass}
                     />
                   </Field>
+                  <p className="text-muted-foreground text-[12px] sm:col-span-2">
+                    SKU is generated automatically as MUS- followed by a 6-digit
+                    number.
+                  </p>
                 </div>
               ) : null}
 
@@ -179,13 +172,30 @@ export function CatalogItemForm() {
                       className={inputClass}
                     />
                   </Field>
-                  <Field label="Default cost (optional)" htmlFor="defaultCost">
+                  <Field
+                    label="Purchase price (optional)"
+                    htmlFor="defaultCost"
+                  >
                     <input
                       id="defaultCost"
                       name="defaultCost"
                       type="number"
                       min={0}
                       step="0.0001"
+                      inputMode="decimal"
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field
+                    label="Selling price (optional)"
+                    htmlFor="sellingPrice"
+                  >
+                    <input
+                      id="sellingPrice"
+                      name="sellingPrice"
+                      type="number"
+                      min={0}
+                      step="0.01"
                       inputMode="decimal"
                       className={inputClass}
                     />

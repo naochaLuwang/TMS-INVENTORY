@@ -15,12 +15,14 @@ usability → maintainability → performance → visual polish.
 ## Current status
 
 **Phases 1–3 complete; Phases 3.5–3.9 and Phase 4.0 built.** Next.js 16 app,
-Supabase schema/RLS/RPCs, auth, flattened product catalogue, stock postings,
-procurement (suppliers → requisitions → POs → GRNs → returns), two-phase
+Supabase schema/RLS/RPCs, auth, flattened product catalogue (one product = one SKU, auto `MUS-` SKU, no add-variant UI), stock postings,
+procurement (suppliers → requisitions → POs → GRNs, direct purchase invoices
+without a PO → returns), two-phase
 transfers with approval/picking/packing (request → approve → reserve → pack →
 dispatch → in-transit → receive/discrepancy), role-based inter-branch transfer
-requests, an admin console (`/admin`) for staff provisioning with single-location
-accounts and a role capability matrix, role-aware navigation and action gating,
+requests, an admin console (`/admin`) for staff provisioning with username-based sign-in,
+single-location accounts and a role capability matrix, role-aware navigation and
+action gating,
 strict per-location stock/procurement isolation, destination receiving for branch
 managers, stock adjustment approval (submit → approve/post or reject), cycle stock
 counts (snapshot → count → submit → approve variance as one adjustment, or cancel), movement
@@ -32,7 +34,16 @@ conversions with approval) and Phase 4.4 (notification centre and approval
 inbox) are built. Phase 4.5 (replenishment: reorder rules, suggestion list and
 transfer requests raised from them) is built; full-count freeze and blind entry
 are deferred. Phase 5 started with the reporting slice (stock valuation and
-movement history with CSV/XLSX export); integrations are not started. The first owner is bootstrapped in the Supabase Dashboard; later
+movement history with CSV/XLSX export); integrations are not started. Native POS
+is built: shifts with opening float, cash movements and drawer reconciliation;
+FEFO checkout with GST-inclusive line maths, split tenders, line discounts and
+price overrides gated by permission; printed receipts; void and prorated
+returns with restocking (expired batches return as expired); a billbook-style
+New sale form, sales metrics, and a simplified shift/drawer page; location-scoped
+CRM customers with search/create in POS billing and atomic sale attachment;
+passcode-gated POS stations sharing a location drawer; partial/unpaid sales with
+a tracked due balance; POS permissions and receipt settings per location, plus
+optional per-batch selling prices with batch selection during POS scanning. The first owner is bootstrapped in the Supabase Dashboard; later
 staff are created from `/admin`. pgTAP is blocked by missing Docker.
 See `IMPLEMENTATION_PLAN.md`. Do not describe unbuilt features as complete.
 

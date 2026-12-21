@@ -3,6 +3,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requirePermission } from "@/lib/auth/session";
+import { staffEmailFor } from "@/lib/auth/username";
 import { AppError, fromDbError } from "@/lib/errors/app-error";
 import { runOperation } from "@/lib/errors/run-operation";
 import { log } from "@/lib/logging/logger";
@@ -16,6 +17,7 @@ export type StaffLocation = { id: string; code: string; name: string };
 export type StaffRow = {
   id: string;
   fullName: string | null;
+  username: string | null;
   email: string | null;
   isActive: boolean;
   roles: StaffRole[];
@@ -56,7 +58,7 @@ export async function listStaff(): Promise<StaffRow[]> {
   const [profiles, roleRows, locationRows] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, full_name, email, is_active, created_at")
+      .select("id, full_name, username, email, is_active, created_at")
       .order("created_at", { ascending: false }),
     supabase.from("user_roles").select("user_id, roles(code, name)"),
     supabase
@@ -89,6 +91,7 @@ export async function listStaff(): Promise<StaffRow[]> {
   return (profiles.data ?? []).map((profile) => ({
     id: profile.id,
     fullName: profile.full_name,
+    username: profile.username,
     email: profile.email,
     isActive: profile.is_active,
     roles: (rolesByUser.get(profile.id) ?? []).sort((a, b) =>
@@ -222,7 +225,7 @@ function mapCreateError(error: {
   ) {
     return new AppError(
       "CONFLICT",
-      "A staff account with that email already exists.",
+      "A staff account with that username already exists.",
       409,
     );
   }
@@ -234,11 +237,28 @@ export async function createStaff(input: CreateStaffInput) {
     await requirePermission("admin.roles");
     const admin = createAdminClient();
 
+    const { data: existing, error: lookupError } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("username", input.username)
+      .maybeSingle();
+    if (lookupError) throw fromDbError(lookupError);
+    if (existing) {
+      throw new AppError(
+        "CONFLICT",
+        "A staff account with that username already exists.",
+        409,
+      );
+    }
+
     const { data, error } = await admin.auth.admin.createUser({
-      email: input.email,
+      email: staffEmailFor(input.username),
       password: input.password,
       email_confirm: true,
-      user_metadata: { full_name: input.fullName },
+      user_metadata: {
+        full_name: input.fullName,
+        username: input.username,
+      },
     });
 
     if (error || !data.user) {
@@ -290,6 +310,7 @@ export async function updateStaff(input: UpdateStaffInput) {
     const { error } = await admin.auth.admin.updateUserById(input.userId, {
       user_metadata: { full_name: input.fullName },
       ban_duration: input.isActive ? "none" : "876000h",
+      ...(input.password ? { password: input.password } : {}),
     });
     if (error) {
       log("error", "staff.auth_update_failed", {

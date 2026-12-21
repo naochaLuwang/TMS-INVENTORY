@@ -9,6 +9,7 @@ export type ErrorCode =
   | "BATCH_EXPIRED"
   | "INVALID_TRANSITION"
   | "IDEMPOTENCY_MISMATCH"
+  | "STATION_LOCKED"
   | "RATE_LIMITED"
   | "INTERNAL";
 
@@ -88,6 +89,14 @@ const knownErrors: Record<string, { code: ErrorCode; message: string }> = {
   INVALID_BATCH: {
     code: "VALIDATION_FAILED",
     message: "Invalid batch.",
+  },
+  NO_OPEN_SHIFT: {
+    code: "CONFLICT",
+    message: "Open a POS shift for this location first.",
+  },
+  STATION_LOCKED: {
+    code: "STATION_LOCKED",
+    message: "Unlock this POS station with its passcode.",
   },
 };
 

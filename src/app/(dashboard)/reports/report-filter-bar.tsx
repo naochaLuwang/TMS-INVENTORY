@@ -1,0 +1,152 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { RANGE_OPTIONS, type RangeKey } from "@/lib/date-range";
+import {
+  inputClass,
+  primaryButtonClass,
+  selectClass,
+} from "@/components/shared/form";
+
+export function ReportFilterBar({
+  action,
+  idPrefix,
+  rangeKey,
+  startDay,
+  endDay,
+  reversed = false,
+  locations,
+  locationId,
+  extra,
+}: {
+  action: string;
+  idPrefix: string;
+  rangeKey: RangeKey | "custom";
+  startDay: string;
+  endDay: string;
+  reversed?: boolean;
+  locations: { id: string; code: string; name: string }[];
+  locationId?: string;
+  extra?: ReactNode;
+}) {
+  const [selectedRange, setSelectedRange] = useState<RangeKey | "custom">(
+    rangeKey,
+  );
+  const [from, setFrom] = useState(startDay);
+  const [to, setTo] = useState(endDay);
+
+  return (
+    <div className="border-border border-b">
+      <form
+        action={action}
+        method="get"
+        className="flex flex-wrap items-end gap-2.5 px-4 py-3 sm:px-5"
+      >
+        <div className="w-32 space-y-1">
+          <label
+            htmlFor={`${idPrefix}-range`}
+            className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+          >
+            Range
+          </label>
+          <select
+            id={`${idPrefix}-range`}
+            name="range"
+            value={selectedRange}
+            onChange={(event) => {
+              const next = event.target.value as RangeKey | "custom";
+              setSelectedRange(next);
+            }}
+            className={selectClass}
+          >
+            {RANGE_OPTIONS.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+
+        <div className="w-[calc(50%-0.3125rem)] space-y-1 sm:w-36">
+          <label
+            htmlFor={`${idPrefix}-from`}
+            className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+          >
+            From
+          </label>
+          <input
+            id={`${idPrefix}-from`}
+            name={selectedRange === "custom" ? "from" : undefined}
+            type="date"
+            value={from}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              setSelectedRange("custom");
+            }}
+            className={inputClass}
+          />
+        </div>
+
+        <div className="w-[calc(50%-0.3125rem)] space-y-1 sm:w-36">
+          <label
+            htmlFor={`${idPrefix}-to`}
+            className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+          >
+            To
+          </label>
+          <input
+            id={`${idPrefix}-to`}
+            name={selectedRange === "custom" ? "to" : undefined}
+            type="date"
+            value={to}
+            onChange={(event) => {
+              setTo(event.target.value);
+              setSelectedRange("custom");
+            }}
+            className={inputClass}
+          />
+        </div>
+
+        {locations.length > 1 ? (
+          <div className="min-w-44 space-y-1">
+            <label
+              htmlFor={`${idPrefix}-loc`}
+              className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+            >
+              Location
+            </label>
+            <select
+              id={`${idPrefix}-loc`}
+              name="loc"
+              defaultValue={locationId ?? ""}
+              className={selectClass}
+            >
+              <option value="">All locations</option>
+              {locations.map((location) => (
+                <option key={location.id} value={location.id}>
+                  {location.code} · {location.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
+        {extra}
+
+        <button type="submit" className={primaryButtonClass}>
+          Apply
+        </button>
+      </form>
+
+      {reversed ? (
+        <p
+          role="alert"
+          className="text-warning border-border border-t px-4 py-1.5 text-[11.5px] sm:px-5"
+        >
+          From date was after To date; the range was applied in reverse.
+        </p>
+      ) : null}
+    </div>
+  );
+}

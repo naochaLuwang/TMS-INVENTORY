@@ -17,7 +17,7 @@ export default async function NewProductPage() {
           <PageHeader
             eyebrow="Catalogue"
             title="New product"
-            subtitle="Add a product with its SKU, barcode and first batch. Tracking choices decide which fields stock posting asks for."
+            subtitle="Add a product; its MUS- SKU is generated automatically. Tracking choices decide which fields stock posting asks for."
           />
         </div>
       </div>

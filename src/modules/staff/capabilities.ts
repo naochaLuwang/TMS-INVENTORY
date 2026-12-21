@@ -95,7 +95,27 @@ export const capabilityRows: CapabilityRow[] = [
     label: "Manage locations",
     permission: "locations.write",
   },
-  { group: "Audit", label: "View audit log", permission: "audit.read" },
+  {
+    group: "POS",
+    label: "View POS sales & shifts",
+    permission: "pos.read",
+  },
+  { group: "POS", label: "Sell at POS", permission: "pos.sell" },
+  { group: "POS", label: "Open / close shift & cash", permission: "pos.shift" },
+  { group: "POS", label: "Apply line discounts", permission: "pos.discount" },
+  {
+    group: "POS",
+    label: "Override line price",
+    permission: "pos.price_override",
+  },
+  { group: "POS", label: "Void a sale", permission: "pos.void" },
+  { group: "POS", label: "Refund / return a sale", permission: "pos.refund" },
+  { group: "POS", label: "Edit POS settings", permission: "pos.settings" },
+  {
+    group: "Audit",
+    label: "View audit log",
+    permission: "audit.read",
+  },
   {
     group: "Admin",
     label: "Manage staff & roles",

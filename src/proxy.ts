@@ -35,12 +35,13 @@ export default async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   const isAuthRoute = pathname === "/sign-in" || pathname.startsWith("/auth");
+  const isPublicRoute = pathname === "/" || isAuthRoute;
 
   if (!user && pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   }
 
-  if (!user && !isAuthRoute) {
+  if (!user && !isPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/sign-in";
     url.search = "";
@@ -52,7 +53,7 @@ export default async function proxy(request: NextRequest) {
 
   if (user && pathname === "/sign-in") {
     const url = request.nextUrl.clone();
-    url.pathname = "/";
+    url.pathname = "/dashboard";
     url.search = "";
     const redirect = NextResponse.redirect(url);
     copyCookies(response, redirect);

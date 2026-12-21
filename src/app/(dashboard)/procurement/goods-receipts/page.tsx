@@ -69,7 +69,7 @@ export default async function GoodsReceiptsPage() {
           <PageHeader
             eyebrow="Procurement"
             title="Goods receipts"
-            subtitle="Draft receipts do not move stock. Posting a receipt increases stock and updates the purchase order."
+            subtitle="Draft receipts do not move stock. Posting a receipt increases stock and updates the purchase order. Direct supplier purchases use purchase invoices."
           />
         </div>
       </div>

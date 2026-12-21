@@ -126,7 +126,7 @@ export default async function TransfersPage() {
       "transfer.approve",
     ])
   ) {
-    redirect("/");
+    redirect("/dashboard");
   }
   const canRequest = can(viewer, "transfer.request");
   const canCreate =

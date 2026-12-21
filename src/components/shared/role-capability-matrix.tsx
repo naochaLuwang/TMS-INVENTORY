@@ -1,79 +1,66 @@
-import { Check, X } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { capabilityRows, type RoleMatrix } from "@/modules/staff/capabilities";
-
-function Tick({ granted, label }: { granted: boolean; label: string }) {
-  return granted ? (
-    <span className="text-success inline-flex items-center justify-center">
-      <Check className="size-3.5" aria-hidden />
-      <span className="sr-only">{label}: yes</span>
-    </span>
-  ) : (
-    <span className="text-muted-foreground/40 inline-flex items-center justify-center">
-      <X className="size-3.5" aria-hidden />
-      <span className="sr-only">{label}: no</span>
-    </span>
-  );
-}
 
 export function RoleCapabilityMatrix({ matrix }: { matrix: RoleMatrix }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-[12.5px]">
-        <caption className="sr-only">
-          What each role can do. A tick means the role holds the permission.
-        </caption>
-        <thead>
-          <tr className="border-border border-b">
-            <th
-              scope="col"
-              className="text-muted-foreground bg-surface-muted/60 px-3 py-2 text-left text-[11px] font-medium tracking-[0.08em] uppercase"
+    <div className="space-y-3">
+      <p className="text-muted-foreground px-1 text-[11.5px]">
+        Open a role to see what it can do. Roles are fixed; this is a reference.
+      </p>
+      <div className="space-y-2">
+        {matrix.roles.map((role) => {
+          const granted = new Set(matrix.byRole[role.code] ?? []);
+          const rows = capabilityRows.filter((row) =>
+            granted.has(row.permission),
+          );
+          const groups = rows.reduce<Record<string, string[]>>((acc, row) => {
+            (acc[row.group] ??= []).push(row.label);
+            return acc;
+          }, {});
+
+          return (
+            <details
+              key={role.code}
+              className="group border-border bg-surface rounded-lg border"
             >
-              Capability
-            </th>
-            {matrix.roles.map((role) => (
-              <th
-                key={role.code}
-                scope="col"
-                className="text-muted-foreground bg-surface-muted/60 px-2 py-2 text-center text-[11px] font-medium whitespace-nowrap"
-                title={role.name}
-              >
-                {role.name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {capabilityRows.map((row, index) => {
-            const newGroup =
-              index === 0 || capabilityRows[index - 1]?.group !== row.group;
-            return (
-              <tr
-                key={row.permission}
-                className="border-border border-b last:border-0"
-              >
-                <th scope="row" className="px-3 py-1.5 text-left font-normal">
-                  {newGroup ? (
-                    <span className="text-muted-foreground block text-[10px] font-semibold tracking-[0.08em] uppercase">
-                      {row.group}
-                    </span>
-                  ) : null}
-                  {row.label}
-                </th>
-                {matrix.roles.map((role) => (
-                  <td key={role.code} className="px-2 py-1.5 text-center">
-                    <Tick
-                      granted={(matrix.byRole[role.code] ?? []).includes(
-                        row.permission,
-                      )}
-                      label={`${role.name} — ${row.label}`}
-                    />
-                  </td>
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 [&::-webkit-details-marker]:hidden">
+                <span className="text-[13px] font-medium">{role.name}</span>
+                <span className="text-muted-foreground text-[11.5px]">
+                  {rows.length} capabilit{rows.length === 1 ? "y" : "ies"}
+                </span>
+                <ChevronDown
+                  className="text-muted-foreground ml-auto size-4 transition-transform group-open:rotate-180"
+                  aria-hidden
+                />
+              </summary>
+              <div className="border-border space-y-3 border-t px-3.5 py-3">
+                {Object.entries(groups).map(([group, labels]) => (
+                  <div key={group}>
+                    <p className="text-muted-foreground text-[10px] font-semibold tracking-[0.08em] uppercase">
+                      {group}
+                    </p>
+                    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                      {labels.map((label) => (
+                        <li
+                          key={label}
+                          className="bg-surface-muted rounded-full px-2 py-0.5 text-[11.5px]"
+                        >
+                          {label}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                {rows.length === 0 ? (
+                  <p className="text-muted-foreground text-[12px]">
+                    No capabilities.
+                  </p>
+                ) : null}
+              </div>
+            </details>
+          );
+        })}
+      </div>
     </div>
   );
 }

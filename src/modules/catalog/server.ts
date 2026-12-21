@@ -5,14 +5,13 @@ import { AppError, fromDbError } from "@/lib/errors/app-error";
 import { firstIssue } from "@/lib/validation/common";
 import { runOperation } from "@/lib/errors/run-operation";
 import { importRowSchema } from "./schemas";
+import type { CatalogRow as CatalogViewRow } from "@/lib/catalog-view";
 import type {
   BarcodeInput,
   BatchInput,
   CatalogItemInput,
-  ProductInput,
-  UpdateProductInput,
-  UpdateVariantInput,
-  VariantInput,
+  UpdateBatchPriceInput,
+  UpdateCatalogItemInput,
 } from "./schemas";
 
 type Nested<T> = T | T[] | null;
@@ -30,9 +29,15 @@ export type VariantRow = {
   size: string | null;
   mrp: number | null;
   defaultCost: number | null;
+  sellingPrice: number | null;
   status: string;
   barcodes: string[];
-  batches: { id: string; batchNo: string | null; expiryDate: string | null }[];
+  batches: {
+    id: string;
+    batchNo: string | null;
+    expiryDate: string | null;
+    sellingPrice: number | null;
+  }[];
 };
 
 export type ProductDetail = {
@@ -45,6 +50,7 @@ export type ProductDetail = {
   gstRate: number;
   mrp: number | null;
   defaultCost: number | null;
+  sellingPrice: number | null;
   trackBatches: boolean;
   trackExpiry: boolean;
   minShelfLifeDays: number | null;
@@ -78,7 +84,7 @@ export async function getCatalogItem(
   const { data, error } = await supabase
     .from("product_variants")
     .select(
-      "id, sku, name, shade, size, mrp, default_cost, status, product_barcodes(barcode), product_batches(id, batch_no, expiry_date), products(id, name, description, hsn_code, gst_rate, mrp, default_cost, track_batches, track_expiry, min_shelf_life_days, status, brands(name), categories(name))",
+      "id, sku, name, shade, size, mrp, default_cost, selling_price, status, product_barcodes(barcode), product_batches(id, batch_no, expiry_date, selling_price), products(id, name, description, hsn_code, gst_rate, mrp, default_cost, selling_price, track_batches, track_expiry, min_shelf_life_days, status, brands(name), categories(name))",
     )
     .eq("id", id)
     .maybeSingle();
@@ -95,6 +101,7 @@ export async function getCatalogItem(
       gst_rate: number;
       mrp: number | null;
       default_cost: number | null;
+      selling_price: number | null;
       track_batches: boolean;
       track_expiry: boolean;
       min_shelf_life_days: number | null;
@@ -112,6 +119,7 @@ export async function getCatalogItem(
     id: string;
     batch_no: string | null;
     expiry_date: string | null;
+    selling_price: number | null;
   }[];
 
   return {
@@ -126,6 +134,8 @@ export async function getCatalogItem(
       mrp: product.mrp == null ? null : Number(product.mrp),
       defaultCost:
         product.default_cost == null ? null : Number(product.default_cost),
+      sellingPrice:
+        product.selling_price == null ? null : Number(product.selling_price),
       trackBatches: product.track_batches,
       trackExpiry: product.track_expiry,
       minShelfLifeDays: product.min_shelf_life_days,
@@ -140,12 +150,16 @@ export async function getCatalogItem(
       size: data.size as string | null,
       mrp: data.mrp == null ? null : Number(data.mrp),
       defaultCost: data.default_cost == null ? null : Number(data.default_cost),
+      sellingPrice:
+        data.selling_price == null ? null : Number(data.selling_price),
       status: data.status as string,
       barcodes: barcodes.map((item) => item.barcode),
       batches: batches.map((batch) => ({
         id: batch.id,
         batchNo: batch.batch_no,
         expiryDate: batch.expiry_date,
+        sellingPrice:
+          batch.selling_price == null ? null : Number(batch.selling_price),
       })),
     },
   };
@@ -167,17 +181,19 @@ export async function createCatalogItem(
           gst_rate: input.gstRate,
           mrp: input.mrp ?? null,
           default_cost: input.defaultCost ?? null,
+          selling_price: input.sellingPrice ?? null,
           track_batches: input.trackBatches,
           track_expiry: input.trackExpiry,
           min_shelf_life_days: input.minShelfLifeDays ?? null,
         },
         variant: {
-          sku: input.sku,
+          sku: input.sku ?? null,
           name: input.variantName || input.productName,
           shade: input.shade ?? null,
           size: input.size ?? null,
-          mrp: input.variantMrp ?? null,
-          default_cost: input.variantCost ?? null,
+          mrp: input.variantMrp ?? input.mrp ?? null,
+          default_cost: input.variantCost ?? input.defaultCost ?? null,
+          selling_price: input.sellingPrice ?? null,
         },
         barcode: input.barcode
           ? { barcode: input.barcode, kind: input.barcodeKind }
@@ -240,31 +256,81 @@ export async function listCatalog(): Promise<CatalogRow[]> {
   });
 }
 
-export async function createProduct(
-  input: ProductInput,
+export async function listCatalogView(): Promise<CatalogViewRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("product_variants")
+    .select(
+      "id, product_id, sku, name, shade, size, mrp, status, products(name, status, track_batches, track_expiry, brands(name), categories(name)), product_barcodes(barcode), product_batches(expiry_date)",
+    )
+    .order("sku");
+
+  if (error) throw fromDbError(error);
+
+  return (data ?? []).map((row) => {
+    const product = one(
+      row.products as Nested<{
+        name: string;
+        status: string;
+        track_batches: boolean;
+        track_expiry: boolean;
+        brands: Nested<{ name: string }>;
+        categories: Nested<{ name: string }>;
+      }>,
+    );
+    const barcodes = (row.product_barcodes ?? []) as { barcode: string }[];
+    const batches = (row.product_batches ?? []) as {
+      expiry_date: string | null;
+    }[];
+    const earliestExpiry =
+      batches
+        .map((batch) => batch.expiry_date)
+        .filter((date): date is string => date !== null)
+        .sort()[0] ?? null;
+
+    return {
+      id: row.id as string,
+      productId: row.product_id as string,
+      sku: row.sku as string,
+      name: row.name as string,
+      shade: row.shade as string | null,
+      size: row.size as string | null,
+      mrp: row.mrp == null ? null : Number(row.mrp),
+      status: row.status as string,
+      productName: product?.name ?? "",
+      productStatus: product?.status ?? "active",
+      brandName: one(product?.brands)?.name ?? "",
+      categoryName: one(product?.categories)?.name ?? "",
+      trackBatches: product?.track_batches ?? false,
+      trackExpiry: product?.track_expiry ?? false,
+      barcodes: barcodes.map((item) => item.barcode),
+      batchCount: batches.length,
+      earliestExpiry,
+    };
+  });
+}
+
+export type CatalogStatusInput = {
+  entity: "product" | "variant";
+  id: string;
+  status: "active" | "archived";
+};
+
+export async function setCatalogStatus(
+  input: CatalogStatusInput,
   idempotencyKey: string,
-): Promise<{ product_id: string }> {
-  return runOperation("catalog.product.create", async () => {
+): Promise<{ entity: string; id: string; status: string }> {
+  return runOperation(`catalog.status.${input.entity}`, async () => {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("create_product", {
-      p_payload: {
-        name: input.name,
-        brand_name: input.brandName ?? null,
-        category_name: input.categoryName ?? null,
-        description: input.description ?? null,
-        hsn_code: input.hsnCode ?? null,
-        gst_rate: input.gstRate,
-        mrp: input.mrp ?? null,
-        default_cost: input.defaultCost ?? null,
-        track_batches: input.trackBatches,
-        track_expiry: input.trackExpiry,
-        min_shelf_life_days: input.minShelfLifeDays ?? null,
-      },
+    const { data, error } = await supabase.rpc("set_catalog_status", {
+      p_entity: input.entity,
+      p_id: input.id,
+      p_status: input.status,
       p_idempotency_key: idempotencyKey,
     });
 
     if (error) throw fromDbError(error);
-    return data as { product_id: string };
+    return data as { entity: string; id: string; status: string };
   });
 }
 
@@ -300,6 +366,19 @@ export async function importCatalogItems(
 
       const row = parsed.data;
       try {
+        const { data: existingProduct } = await supabase
+          .from("products")
+          .select("id")
+          .eq("name", row.productName)
+          .limit(1)
+          .maybeSingle();
+        if (existingProduct) {
+          throw new AppError(
+            "CONFLICT",
+            "A product with this name already exists. Give each row a unique product name.",
+          );
+        }
+
         const { data: existingVariant } = await supabase
           .from("product_variants")
           .select("id")
@@ -320,38 +399,25 @@ export async function importCatalogItems(
           }
         }
 
-        let productId: string;
-        const { data: existingProduct } = await supabase
-          .from("products")
-          .select("id")
-          .eq("name", row.productName)
-          .limit(1)
-          .maybeSingle();
-
-        if (existingProduct) {
-          productId = existingProduct.id as string;
-        } else {
-          const created = await createProduct(
-            {
-              name: row.productName,
-              brandName: row.brandName,
-              trackBatches: row.trackBatches,
-              trackExpiry: row.trackExpiry,
-              gstRate: 0,
-            },
-            crypto.randomUUID(),
-          );
-          productId = created.product_id;
-        }
-
-        await createVariant(
+        await createCatalogItem(
           {
-            productId,
+            productName: row.productName,
+            brandName: row.brandName,
+            description: undefined,
+            hsnCode: undefined,
+            gstRate: 0,
+            mrp: row.mrp,
+            defaultCost: undefined,
+            sellingPrice: row.sellingPrice,
+            trackBatches: row.trackBatches,
+            trackExpiry: row.trackExpiry,
+            minShelfLifeDays: undefined,
             sku: row.sku,
-            name: row.variantName,
+            variantName: row.productName,
             shade: row.shade,
             size: row.size,
-            mrp: row.mrp,
+            variantMrp: row.mrp,
+            variantCost: undefined,
             barcode: row.barcode,
             barcodeKind: "manufacturer",
             batchNo: row.batchNo,
@@ -378,14 +444,15 @@ export async function importCatalogItems(
   });
 }
 
-export async function updateProduct(
-  input: UpdateProductInput,
+export async function updateCatalogItem(
+  input: UpdateCatalogItemInput,
   idempotencyKey: string,
-): Promise<{ product_id: string }> {
-  return runOperation("catalog.product.update", async () => {
+): Promise<{ product_id: string; variant_id: string }> {
+  return runOperation("catalog.item.update", async () => {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("update_product", {
+    const { data, error } = await supabase.rpc("update_catalog_item", {
       p_product_id: input.productId,
+      p_variant_id: input.variantId,
       p_payload: {
         name: input.name,
         brand_name: input.brandName ?? null,
@@ -395,39 +462,19 @@ export async function updateProduct(
         gst_rate: input.gstRate,
         mrp: input.mrp ?? null,
         default_cost: input.defaultCost ?? null,
+        selling_price: input.sellingPrice ?? null,
         track_batches: input.trackBatches,
         track_expiry: input.trackExpiry,
         min_shelf_life_days: input.minShelfLifeDays ?? null,
-      },
-      p_idempotency_key: idempotencyKey,
-    });
-
-    if (error) throw fromDbError(error);
-    return data as { product_id: string };
-  });
-}
-
-export async function updateVariant(
-  input: UpdateVariantInput,
-  idempotencyKey: string,
-): Promise<{ variant_id: string }> {
-  return runOperation("catalog.variant.update", async () => {
-    const supabase = await createClient();
-    const { data, error } = await supabase.rpc("update_product_variant", {
-      p_variant_id: input.variantId,
-      p_payload: {
         sku: input.sku,
-        name: input.name,
         shade: input.shade ?? null,
         size: input.size ?? null,
-        mrp: input.mrp ?? null,
-        default_cost: input.defaultCost ?? null,
       },
       p_idempotency_key: idempotencyKey,
     });
 
     if (error) throw fromDbError(error);
-    return data as { variant_id: string };
+    return data as { product_id: string; variant_id: string };
   });
 }
 
@@ -460,6 +507,7 @@ export async function addBatch(
       p_payload: {
         batch_no: input.batchNo,
         expiry_date: input.expiryDate ?? null,
+        selling_price: input.sellingPrice ?? null,
       },
       p_idempotency_key: idempotencyKey,
     });
@@ -469,34 +517,19 @@ export async function addBatch(
   });
 }
 
-export async function createVariant(
-  input: VariantInput,
+export async function updateBatchPrice(
+  input: UpdateBatchPriceInput,
   idempotencyKey: string,
-): Promise<{ variant_id: string }> {
-  return runOperation("catalog.variant.create", async () => {
+): Promise<{ batch_id: string; selling_price: number | null }> {
+  return runOperation("catalog.batch.update_price", async () => {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("create_product_variant", {
-      p_payload: {
-        product_id: input.productId,
-        variant: {
-          sku: input.sku,
-          name: input.name,
-          shade: input.shade ?? null,
-          size: input.size ?? null,
-          mrp: input.mrp ?? null,
-          default_cost: input.defaultCost ?? null,
-        },
-        barcode: input.barcode
-          ? { barcode: input.barcode, kind: input.barcodeKind }
-          : null,
-        batch: input.batchNo
-          ? { batch_no: input.batchNo, expiry_date: input.expiryDate ?? null }
-          : null,
-      },
+    const { data, error } = await supabase.rpc("update_batch_selling_price", {
+      p_batch_id: input.batchId,
+      p_selling_price: input.sellingPrice ?? null,
       p_idempotency_key: idempotencyKey,
     });
 
     if (error) throw fromDbError(error);
-    return data as { variant_id: string };
+    return data as { batch_id: string; selling_price: number | null };
   });
 }

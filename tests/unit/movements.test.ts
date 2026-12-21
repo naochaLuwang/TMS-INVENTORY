@@ -61,6 +61,32 @@ describe("groupMovements", () => {
     expect(groups[1].isTransfer).toBe(false);
     expect(groups[1].rows[0].id).toBe("opening");
   });
+
+  it("merges dispatch and receipt legs that share a transfer reference", () => {
+    const groups = groupMovements([
+      movement({
+        id: "receipt-in",
+        movementType: "transfer_receipt",
+        signedQty: 3,
+        movementGroupId: "receipt-group",
+        referenceNo: "TRF-1",
+      }),
+      movement({
+        id: "dispatch-out",
+        movementType: "transfer_dispatch",
+        signedQty: -3,
+        movementGroupId: "dispatch-group",
+        referenceNo: "TRF-1",
+      }),
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].key).toBe("TRF-1");
+    expect(groups[0].rows.map((row) => row.id)).toEqual([
+      "receipt-in",
+      "dispatch-out",
+    ]);
+  });
 });
 
 describe("summariseTransfer", () => {
@@ -98,8 +124,24 @@ describe("summariseTransfer", () => {
       status: "Received",
       source: "Main Warehouse",
       destination: "Wangkhei",
-      batches: ["B1"],
     });
+  });
+
+  it("counts the external leg rows when in-transit rows are hidden", () => {
+    const summary = summariseTransfer([
+      movement({
+        id: "receipt-in",
+        movementType: "transfer_receipt",
+        signedQty: 3,
+      }),
+      movement({
+        id: "dispatch-out",
+        movementType: "transfer_dispatch",
+        signedQty: -3,
+      }),
+    ]);
+
+    expect(summary).toMatchObject({ sent: 3, received: 3, status: "Received" });
   });
 
   it("reports a partial receipt", () => {

@@ -29,6 +29,9 @@ function permissionFor(operation: string): string | null {
   if (operation.startsWith("procurement.goods_receipt.")) {
     return "procurement.receive";
   }
+  if (operation.startsWith("procurement.purchase_invoice.")) {
+    return "procurement.receive";
+  }
   if (operation.startsWith("procurement.purchase_return.")) {
     return "procurement.return";
   }
@@ -42,6 +45,12 @@ function permissionFor(operation: string): string | null {
   if (operation.startsWith("transfers.")) return "inventory.transfer";
   if (operation.startsWith("replenishment.")) return "inventory.replenish";
   if (operation.startsWith("staff.")) return "admin.roles";
+  if (operation.startsWith("admin.pos_station.")) return "admin.roles";
+  if (operation.startsWith("pos.shift.")) return "pos.shift";
+  if (operation === "pos.sale.complete") return "pos.sell";
+  if (operation === "pos.sale.void") return "pos.void";
+  if (operation === "pos.sale.return") return "pos.refund";
+  if (operation === "pos.settings.update") return "pos.settings";
   return null;
 }
 

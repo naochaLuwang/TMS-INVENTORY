@@ -29,7 +29,7 @@ export default async function NewStaffPage() {
           <PageHeader
             eyebrow="Admin"
             title="Add staff"
-            subtitle="Create the sign-in, then assign one role and the locations the person may work in."
+            subtitle="Create the username sign-in, then assign one role and the locations the person may work in."
           />
         </div>
       </div>

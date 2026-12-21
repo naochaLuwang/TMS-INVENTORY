@@ -6,12 +6,7 @@ import {
   MOVEMENT_REPORT_LIMIT,
 } from "@/modules/reporting/server";
 import type { MovementRow } from "@/modules/inventory/server";
-import {
-  DEFAULT_RANGE_KEY,
-  isRangeKey,
-  RANGE_OPTIONS,
-  resolveRange,
-} from "@/lib/date-range";
+import { appendWindowParams, resolveReportWindow } from "@/lib/date-range";
 import { formatDateTime } from "@/lib/format";
 import {
   movementRouteLabel,
@@ -20,7 +15,6 @@ import {
 } from "@/lib/movements";
 import {
   backLinkClass,
-  primaryButtonClass,
   secondaryLinkClass,
   selectClass,
 } from "@/components/shared/form";
@@ -30,6 +24,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { MovementQuantity } from "@/components/ui/movement-quantity";
 import { Pager } from "@/components/ui/pager";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ReportFilterBar } from "../report-filter-bar";
 
 const PAGE_SIZE = 50;
 
@@ -93,10 +88,11 @@ export default async function MovementReportPage({
 }) {
   await requireCapability("inventory.read");
   const params = await searchParams;
-  const rangeParam = firstParam(params.range);
-  const range = resolveRange(
-    isRangeKey(rangeParam) ? rangeParam : DEFAULT_RANGE_KEY,
-  );
+  const range = resolveReportWindow({
+    range: firstParam(params.range),
+    from: firstParam(params.from),
+    to: firstParam(params.to),
+  });
   const loc = firstParam(params.loc) ?? "";
   const type = firstParam(params.type) ?? "";
   const pageParam = Number.parseInt(firstParam(params.page) ?? "1", 10);
@@ -114,7 +110,7 @@ export default async function MovementReportPage({
     pageSize: PAGE_SIZE,
   });
 
-  const filterParams = new URLSearchParams({ range: range.key });
+  const filterParams = appendWindowParams(new URLSearchParams(), range);
   if (loc) filterParams.set("loc", loc);
   if (type) filterParams.set("type", type);
   const exportQuery = filterParams.toString();
@@ -158,76 +154,42 @@ export default async function MovementReportPage({
         </div>
       </div>
 
-      <form
-        method="get"
-        className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
-      >
-        <div className="w-full space-y-1.5 sm:w-40">
-          <label
-            htmlFor="movement-range"
-            className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
-          >
-            Range
-          </label>
-          <select
-            id="movement-range"
-            name="range"
-            defaultValue={range.key}
-            className={selectClass}
-          >
-            {RANGE_OPTIONS.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="w-full space-y-1.5 sm:w-56">
-          <label
-            htmlFor="movement-location"
-            className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
-          >
-            Location
-          </label>
-          <select
-            id="movement-location"
-            name="loc"
-            defaultValue={loc}
-            className={selectClass}
-          >
-            <option value="">All locations</option>
-            {locations.map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.code} · {location.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="w-full space-y-1.5 sm:w-52">
-          <label
-            htmlFor="movement-type"
-            className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
-          >
-            Type
-          </label>
-          <select
-            id="movement-type"
-            name="type"
-            defaultValue={type}
-            className={selectClass}
-          >
-            <option value="">All types</option>
-            {movementTypeOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" className={primaryButtonClass}>
-          Apply
-        </button>
-      </form>
+      <div className="border-border bg-surface shadow-card overflow-hidden rounded-lg border">
+        <ReportFilterBar
+          key={`${range.rangeKey}-${range.startDay}-${range.endDay}-${loc}-${type}`}
+          action="/reports/movements"
+          idPrefix="movement"
+          rangeKey={range.rangeKey}
+          startDay={range.startDay}
+          endDay={range.endDay}
+          reversed={range.reversed}
+          locations={locations}
+          locationId={loc || undefined}
+          extra={
+            <div className="w-full space-y-1 sm:w-52">
+              <label
+                htmlFor="movement-type"
+                className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+              >
+                Type
+              </label>
+              <select
+                id="movement-type"
+                name="type"
+                defaultValue={type}
+                className={selectClass}
+              >
+                <option value="">All types</option>
+                {movementTypeOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          }
+        />
+      </div>
 
       {report.truncated ? (
         <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12.5px]">

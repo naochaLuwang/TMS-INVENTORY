@@ -7,6 +7,11 @@ export type Json =
   | Json[];
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1";
+  };
   graphql_public: {
     Tables: {
       [_ in never]: never;
@@ -135,6 +140,55 @@ export type Database = {
           },
         ];
       };
+      customers: {
+        Row: {
+          created_at: string;
+          created_by: string;
+          gstin: string | null;
+          id: string;
+          location_id: string;
+          name: string;
+          phone: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by: string;
+          gstin?: string | null;
+          id?: string;
+          location_id: string;
+          name: string;
+          phone?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string;
+          gstin?: string | null;
+          id?: string;
+          location_id?: string;
+          name?: string;
+          phone?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "customers_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "customers_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       goods_receipt_items: {
         Row: {
           accepted_qty: number;
@@ -148,7 +202,7 @@ export type Database = {
           inspected_by: string | null;
           landed_cost_share: number | null;
           ordered_qty: number;
-          po_item_id: string;
+          po_item_id: string | null;
           quality_notes: string | null;
           quality_status: string;
           rejected_qty: number;
@@ -173,7 +227,7 @@ export type Database = {
           inspected_by?: string | null;
           landed_cost_share?: number | null;
           ordered_qty: number;
-          po_item_id: string;
+          po_item_id?: string | null;
           quality_notes?: string | null;
           quality_status?: string;
           rejected_qty?: number;
@@ -197,7 +251,7 @@ export type Database = {
           inspected_by?: string | null;
           landed_cost_share?: number | null;
           ordered_qty?: number;
-          po_item_id?: string;
+          po_item_id?: string | null;
           quality_notes?: string | null;
           quality_status?: string;
           rejected_qty?: number;
@@ -261,10 +315,11 @@ export type Database = {
           location_id: string;
           notes: string | null;
           other_charges: number | null;
-          po_id: string;
+          po_id: string | null;
           posted_at: string | null;
           posted_by: string | null;
           receipt_date: string;
+          source: string;
           status: Database["public"]["Enums"]["grn_status"];
           supplier_id: string;
           supplier_invoice_date: string | null;
@@ -285,10 +340,11 @@ export type Database = {
           location_id: string;
           notes?: string | null;
           other_charges?: number | null;
-          po_id: string;
+          po_id?: string | null;
           posted_at?: string | null;
           posted_by?: string | null;
           receipt_date?: string;
+          source?: string;
           status?: Database["public"]["Enums"]["grn_status"];
           supplier_id: string;
           supplier_invoice_date?: string | null;
@@ -308,10 +364,11 @@ export type Database = {
           location_id?: string;
           notes?: string | null;
           other_charges?: number | null;
-          po_id?: string;
+          po_id?: string | null;
           posted_at?: string | null;
           posted_by?: string | null;
           receipt_date?: string;
+          source?: string;
           status?: Database["public"]["Enums"]["grn_status"];
           supplier_id?: string;
           supplier_invoice_date?: string | null;
@@ -668,6 +725,261 @@ export type Database = {
         };
         Relationships: [];
       };
+      pos_cash_movements: {
+        Row: {
+          amount: number;
+          created_at: string;
+          created_by: string;
+          id: string;
+          kind: string;
+          location_id: string;
+          reason: string;
+          shift_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          created_at?: string;
+          created_by: string;
+          id?: string;
+          kind: string;
+          location_id: string;
+          reason: string;
+          shift_id: string;
+        };
+        Update: {
+          amount?: number;
+          created_at?: string;
+          created_by?: string;
+          id?: string;
+          kind?: string;
+          location_id?: string;
+          reason?: string;
+          shift_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_cash_movements_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pos_cash_movements_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pos_cash_movements_shift_id_fkey";
+            columns: ["shift_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_shifts";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pos_settings: {
+        Row: {
+          footer_note: string | null;
+          gstin: string | null;
+          location_id: string;
+          phone: string | null;
+          receipt_header: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          footer_note?: string | null;
+          gstin?: string | null;
+          location_id: string;
+          phone?: string | null;
+          receipt_header?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          footer_note?: string | null;
+          gstin?: string | null;
+          location_id?: string;
+          phone?: string | null;
+          receipt_header?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_settings_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: true;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pos_settings_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pos_shifts: {
+        Row: {
+          cash_difference: number | null;
+          closed_at: string | null;
+          closed_by: string | null;
+          counted_cash: number | null;
+          expected_cash: number | null;
+          id: string;
+          location_id: string;
+          notes: string | null;
+          opened_at: string;
+          opened_by: string;
+          opening_float: number;
+          shift_no: string;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cash_difference?: number | null;
+          closed_at?: string | null;
+          closed_by?: string | null;
+          counted_cash?: number | null;
+          expected_cash?: number | null;
+          id?: string;
+          location_id: string;
+          notes?: string | null;
+          opened_at?: string;
+          opened_by: string;
+          opening_float?: number;
+          shift_no: string;
+          status?: string;
+        };
+        Update: {
+          cash_difference?: number | null;
+          closed_at?: string | null;
+          closed_by?: string | null;
+          counted_cash?: number | null;
+          expected_cash?: number | null;
+          id?: string;
+          location_id?: string;
+          notes?: string | null;
+          opened_at?: string;
+          opened_by?: string;
+          opening_float?: number;
+          shift_no?: string;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_shifts_closed_by_fkey";
+            columns: ["closed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pos_shifts_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pos_shifts_opened_by_fkey";
+            columns: ["opened_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pos_sales_associates: {
+        Row: {
+          created_at: string;
+          id: string;
+          is_active: boolean;
+          location_id: string;
+          name: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id: string;
+          name: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string;
+          name?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_sales_associates_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pos_stations: {
+        Row: {
+          created_at: string;
+          created_by: string;
+          id: string;
+          is_active: boolean;
+          location_id: string;
+          name: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by: string;
+          id?: string;
+          is_active?: boolean;
+          location_id: string;
+          name: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string;
+          name?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_stations_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pos_stations_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       price_history: {
         Row: {
           created_at: string;
@@ -767,6 +1079,7 @@ export type Database = {
           manufactured_on: string | null;
           original_qty: number | null;
           received_at: string | null;
+          selling_price: number | null;
           supplier_reference: string | null;
           variant_id: string;
         };
@@ -780,6 +1093,7 @@ export type Database = {
           manufactured_on?: string | null;
           original_qty?: number | null;
           received_at?: string | null;
+          selling_price?: number | null;
           supplier_reference?: string | null;
           variant_id: string;
         };
@@ -792,6 +1106,7 @@ export type Database = {
           manufactured_on?: string | null;
           original_qty?: number | null;
           received_at?: string | null;
+          selling_price?: number | null;
           supplier_reference?: string | null;
           variant_id?: string;
         };
@@ -814,6 +1129,7 @@ export type Database = {
           name: string;
           photo_path: string | null;
           product_id: string;
+          selling_price: number | null;
           shade: string | null;
           size: string | null;
           sku: string;
@@ -829,6 +1145,7 @@ export type Database = {
           name: string;
           photo_path?: string | null;
           product_id: string;
+          selling_price?: number | null;
           shade?: string | null;
           size?: string | null;
           sku: string;
@@ -843,6 +1160,7 @@ export type Database = {
           name?: string;
           photo_path?: string | null;
           product_id?: string;
+          selling_price?: number | null;
           shade?: string | null;
           size?: string | null;
           sku?: string;
@@ -872,6 +1190,7 @@ export type Database = {
           min_shelf_life_days: number | null;
           mrp: number | null;
           name: string;
+          selling_price: number | null;
           status: string;
           track_batches: boolean;
           track_expiry: boolean;
@@ -890,6 +1209,7 @@ export type Database = {
           min_shelf_life_days?: number | null;
           mrp?: number | null;
           name: string;
+          selling_price?: number | null;
           status?: string;
           track_batches?: boolean;
           track_expiry?: boolean;
@@ -907,6 +1227,7 @@ export type Database = {
           min_shelf_life_days?: number | null;
           mrp?: number | null;
           name?: string;
+          selling_price?: number | null;
           status?: string;
           track_batches?: boolean;
           track_expiry?: boolean;
@@ -937,6 +1258,7 @@ export type Database = {
           id: string;
           is_active: boolean;
           updated_at: string;
+          username: string;
         };
         ComputedFields: never;
         Insert: {
@@ -946,6 +1268,7 @@ export type Database = {
           id: string;
           is_active?: boolean;
           updated_at?: string;
+          username: string;
         };
         Update: {
           created_at?: string;
@@ -954,6 +1277,7 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           updated_at?: string;
+          username?: string;
         };
         Relationships: [];
       };
@@ -1369,7 +1693,7 @@ export type Database = {
       };
       purchase_return_items: {
         Row: {
-          batch_id: string;
+          batch_id: string | null;
           created_at: string;
           grn_item_id: string;
           id: string;
@@ -1381,7 +1705,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          batch_id: string;
+          batch_id?: string | null;
           created_at?: string;
           grn_item_id: string;
           id?: string;
@@ -1392,7 +1716,7 @@ export type Database = {
           variant_id: string;
         };
         Update: {
-          batch_id?: string;
+          batch_id?: string | null;
           created_at?: string;
           grn_item_id?: string;
           id?: string;
@@ -1443,7 +1767,7 @@ export type Database = {
           id: string;
           location_id: string;
           notes: string | null;
-          po_id: string;
+          po_id: string | null;
           posted_at: string | null;
           posted_by: string | null;
           reason: string;
@@ -1464,7 +1788,7 @@ export type Database = {
           id?: string;
           location_id: string;
           notes?: string | null;
-          po_id: string;
+          po_id?: string | null;
           posted_at?: string | null;
           posted_by?: string | null;
           reason: string;
@@ -1484,7 +1808,7 @@ export type Database = {
           id?: string;
           location_id?: string;
           notes?: string | null;
-          po_id?: string;
+          po_id?: string | null;
           posted_at?: string | null;
           posted_by?: string | null;
           reason?: string;
@@ -1661,6 +1985,492 @@ export type Database = {
           name?: string;
         };
         Relationships: [];
+      };
+      sale_line_allocations: {
+        Row: {
+          batch_id: string | null;
+          bin_id: string | null;
+          created_at: string;
+          id: string;
+          qty: number;
+          returned_qty: number;
+          sale_id: string;
+          sale_line_id: string;
+          unit_cost: number;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          batch_id?: string | null;
+          bin_id?: string | null;
+          created_at?: string;
+          id?: string;
+          qty: number;
+          returned_qty?: number;
+          sale_id: string;
+          sale_line_id: string;
+          unit_cost?: number;
+          variant_id: string;
+        };
+        Update: {
+          batch_id?: string | null;
+          bin_id?: string | null;
+          created_at?: string;
+          id?: string;
+          qty?: number;
+          returned_qty?: number;
+          sale_id?: string;
+          sale_line_id?: string;
+          unit_cost?: number;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_line_allocations_batch_id_fkey";
+            columns: ["batch_id"];
+            isOneToOne: false;
+            referencedRelation: "product_batches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_line_allocations_bin_id_fkey";
+            columns: ["bin_id"];
+            isOneToOne: false;
+            referencedRelation: "storage_bins";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_line_allocations_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_line_allocations_sale_line_id_fkey";
+            columns: ["sale_line_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_lines";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_line_allocations_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sale_lines: {
+        Row: {
+          cost_amount: number;
+          created_at: string;
+          discount_amount: number;
+          gst_amount: number;
+          gst_rate: number;
+          hsn_code: string | null;
+          id: string;
+          line_total: number;
+          mrp: number | null;
+          price_override: boolean;
+          product_name: string;
+          qty: number;
+          sale_id: string;
+          sku: string;
+          taxable_value: number;
+          unit_price: number;
+          variant_id: string;
+          variant_name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cost_amount?: number;
+          created_at?: string;
+          discount_amount?: number;
+          gst_amount?: number;
+          gst_rate?: number;
+          hsn_code?: string | null;
+          id?: string;
+          line_total?: number;
+          mrp?: number | null;
+          price_override?: boolean;
+          product_name: string;
+          qty: number;
+          sale_id: string;
+          sku: string;
+          taxable_value?: number;
+          unit_price: number;
+          variant_id: string;
+          variant_name: string;
+        };
+        Update: {
+          cost_amount?: number;
+          created_at?: string;
+          discount_amount?: number;
+          gst_amount?: number;
+          gst_rate?: number;
+          hsn_code?: string | null;
+          id?: string;
+          line_total?: number;
+          mrp?: number | null;
+          price_override?: boolean;
+          product_name?: string;
+          qty?: number;
+          sale_id?: string;
+          sku?: string;
+          taxable_value?: number;
+          unit_price?: number;
+          variant_id?: string;
+          variant_name?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_lines_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_lines_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sale_return_lines: {
+        Row: {
+          created_at: string;
+          id: string;
+          qty: number;
+          refund_amount: number;
+          return_id: string;
+          sale_line_id: string;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          qty: number;
+          refund_amount?: number;
+          return_id: string;
+          sale_line_id: string;
+          variant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          qty?: number;
+          refund_amount?: number;
+          return_id?: string;
+          sale_line_id?: string;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_return_lines_return_id_fkey";
+            columns: ["return_id"];
+            isOneToOne: false;
+            referencedRelation: "sales_returns";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_return_lines_sale_line_id_fkey";
+            columns: ["sale_line_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_lines";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_return_lines_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sale_return_tenders: {
+        Row: {
+          amount: number;
+          created_at: string;
+          id: string;
+          method: string;
+          reference: string | null;
+          return_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          created_at?: string;
+          id?: string;
+          method: string;
+          reference?: string | null;
+          return_id: string;
+        };
+        Update: {
+          amount?: number;
+          created_at?: string;
+          id?: string;
+          method?: string;
+          reference?: string | null;
+          return_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_return_tenders_return_id_fkey";
+            columns: ["return_id"];
+            isOneToOne: false;
+            referencedRelation: "sales_returns";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sale_tenders: {
+        Row: {
+          amount: number;
+          created_at: string;
+          id: string;
+          method: string;
+          reference: string | null;
+          sale_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          created_at?: string;
+          id?: string;
+          method: string;
+          reference?: string | null;
+          sale_id: string;
+        };
+        Update: {
+          amount?: number;
+          created_at?: string;
+          id?: string;
+          method?: string;
+          reference?: string | null;
+          sale_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_tenders_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sales: {
+        Row: {
+          bill_discount_amount: number;
+          bill_discount_type: string;
+          bill_discount_value: number;
+          created_at: string;
+          customer_gstin: string | null;
+          customer_id: string | null;
+          customer_name: string | null;
+          customer_phone: string | null;
+          discount_total: number;
+          due_total: number;
+          extra_charge_amount: number;
+          extra_charge_label: string | null;
+          grand_total: number;
+          gst_total: number;
+          id: string;
+          location_id: string;
+          notes: string | null;
+          paid_total: number;
+          sale_no: string;
+          sales_associate_id: string | null;
+          sales_associate_name: string | null;
+          shift_id: string;
+          sold_by: string;
+          station_id: string | null;
+          status: string;
+          taxable_total: number;
+          void_reason: string | null;
+          voided_at: string | null;
+          voided_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          bill_discount_amount?: number;
+          bill_discount_type?: string;
+          bill_discount_value?: number;
+          created_at?: string;
+          customer_gstin?: string | null;
+          customer_id?: string | null;
+          customer_name?: string | null;
+          customer_phone?: string | null;
+          discount_total?: number;
+          due_total?: number;
+          extra_charge_amount?: number;
+          extra_charge_label?: string | null;
+          grand_total?: number;
+          gst_total?: number;
+          id?: string;
+          location_id: string;
+          notes?: string | null;
+          paid_total?: number;
+          sale_no: string;
+          sales_associate_id?: string | null;
+          sales_associate_name?: string | null;
+          shift_id: string;
+          sold_by: string;
+          station_id?: string | null;
+          status?: string;
+          taxable_total?: number;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
+        };
+        Update: {
+          bill_discount_amount?: number;
+          bill_discount_type?: string;
+          bill_discount_value?: number;
+          created_at?: string;
+          customer_gstin?: string | null;
+          customer_id?: string | null;
+          customer_name?: string | null;
+          customer_phone?: string | null;
+          discount_total?: number;
+          due_total?: number;
+          extra_charge_amount?: number;
+          extra_charge_label?: string | null;
+          grand_total?: number;
+          gst_total?: number;
+          id?: string;
+          location_id?: string;
+          notes?: string | null;
+          paid_total?: number;
+          sale_no?: string;
+          sales_associate_id?: string | null;
+          sales_associate_name?: string | null;
+          shift_id?: string;
+          sold_by?: string;
+          station_id?: string | null;
+          status?: string;
+          taxable_total?: number;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sales_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_shift_id_fkey";
+            columns: ["shift_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_shifts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_sold_by_fkey";
+            columns: ["sold_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_station_id_fkey";
+            columns: ["station_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_stations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_voided_by_fkey";
+            columns: ["voided_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sales_returns: {
+        Row: {
+          created_at: string;
+          id: string;
+          location_id: string;
+          processed_by: string;
+          reason: string;
+          refund_total: number;
+          return_no: string;
+          sale_id: string;
+          shift_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          location_id: string;
+          processed_by: string;
+          reason: string;
+          refund_total?: number;
+          return_no: string;
+          sale_id: string;
+          shift_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          location_id?: string;
+          processed_by?: string;
+          reason?: string;
+          refund_total?: number;
+          return_no?: string;
+          sale_id?: string;
+          shift_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sales_returns_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_returns_processed_by_fkey";
+            columns: ["processed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_returns_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_returns_shift_id_fkey";
+            columns: ["shift_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_shifts";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       stock_adjustment_items: {
         Row: {
@@ -2779,6 +3589,33 @@ export type Database = {
         };
         Returns: Json;
       };
+      admin_create_pos_station: {
+        Args: { p_location_id: string; p_name: string; p_passcode: string };
+        Returns: Json;
+      };
+      admin_create_sales_associate: {
+        Args: { p_location_id: string; p_name: string };
+        Returns: Json;
+      };
+      admin_update_pos_station: {
+        Args: {
+          p_is_active: boolean;
+          p_location_id: string;
+          p_name: string;
+          p_passcode: string;
+          p_station_id: string;
+        };
+        Returns: Json;
+      };
+      admin_update_sales_associate: {
+        Args: {
+          p_associate_id: string;
+          p_is_active: boolean;
+          p_location_id: string;
+          p_name: string;
+        };
+        Returns: Json;
+      };
       admin_upsert_staff: {
         Args: {
           p_full_name: string;
@@ -2798,6 +3635,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      cancel_purchase_invoice: {
+        Args: { p_grn_id: string; p_idempotency_key: string };
+        Returns: Json;
+      };
       cancel_stock_count: {
         Args: {
           p_idempotency_key: string;
@@ -2810,8 +3651,44 @@ export type Database = {
         Args: { p_idempotency_key: string; p_transfer_id: string };
         Returns: Json;
       };
+      close_pos_shift: {
+        Args: {
+          p_counted_cash: number;
+          p_idempotency_key: string;
+          p_notes: string;
+          p_shift_id: string;
+        };
+        Returns: Json;
+      };
       close_transfer: {
         Args: { p_idempotency_key: string; p_payload: Json };
+        Returns: Json;
+      };
+      complete_sale: {
+        Args: {
+          p_customer_gstin: string;
+          p_customer_name: string;
+          p_customer_phone: string;
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_notes: string;
+          p_tenders: Json;
+        };
+        Returns: Json;
+      };
+      complete_sale_with_customer: {
+        Args: {
+          p_customer_gstin: string;
+          p_customer_id: string;
+          p_customer_name: string;
+          p_customer_phone: string;
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_notes: string;
+          p_tenders: Json;
+        };
         Returns: Json;
       };
       create_catalog_item: {
@@ -2826,10 +3703,6 @@ export type Database = {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
       };
-      create_product_variant: {
-        Args: { p_idempotency_key: string; p_payload: Json };
-        Returns: Json;
-      };
       create_purchase_order: {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
@@ -2840,6 +3713,16 @@ export type Database = {
       };
       create_purchase_return: {
         Args: { p_idempotency_key: string; p_payload: Json };
+        Returns: Json;
+      };
+      create_sale_return: {
+        Args: {
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_reason: string;
+          p_sale_id: string;
+          p_tenders: Json;
+        };
         Returns: Json;
       };
       create_stock_adjustment: {
@@ -2869,6 +3752,17 @@ export type Database = {
         Args: { p_idempotency_key: string; p_transfer_id: string };
         Returns: Json;
       };
+      get_pos_dashboard: {
+        Args: { p_from_day: string; p_location_id: string; p_to_day: string };
+        Returns: Json;
+      };
+      get_pos_sales_metrics: { Args: { p_location_id: string }; Returns: Json };
+      get_pos_shift_history: {
+        Args: { p_limit?: number; p_location_id: string };
+        Returns: Json;
+      };
+      get_pos_shift_summary: { Args: { p_shift_id: string }; Returns: Json };
+      get_pos_station_session: { Args: { p_token: string }; Returns: Json };
       has_location_access: {
         Args: { p_location_id: string };
         Returns: boolean;
@@ -2910,6 +3804,83 @@ export type Database = {
           variant_id: string;
           variant_name: string;
         }[];
+      };
+      lock_pos_station: { Args: { p_token: string }; Returns: Json };
+      open_pos_shift: {
+        Args: {
+          p_idempotency_key: string;
+          p_location_id: string;
+          p_opening_float: number;
+        };
+        Returns: Json;
+      };
+      pos_close_shift: {
+        Args: {
+          p_counted_cash: number;
+          p_idempotency_key: string;
+          p_notes: string;
+          p_shift_id: string;
+          p_station_session_token: string;
+        };
+        Returns: Json;
+      };
+      pos_complete_sale_with_customer: {
+        Args: {
+          p_bill_discount_type?: string;
+          p_bill_discount_value?: number;
+          p_customer_gstin: string;
+          p_customer_id: string;
+          p_customer_name: string;
+          p_customer_phone: string;
+          p_extra_charge_amount?: number;
+          p_extra_charge_label?: string | null;
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_notes: string;
+          p_sales_associate_id?: string | null;
+          p_station_session_token: string;
+          p_tenders: Json;
+        };
+        Returns: Json;
+      };
+      pos_create_sale_return: {
+        Args: {
+          p_idempotency_key: string;
+          p_lines: Json;
+          p_reason: string;
+          p_sale_id: string;
+          p_station_session_token: string;
+          p_tenders: Json;
+        };
+        Returns: Json;
+      };
+      pos_open_shift: {
+        Args: {
+          p_idempotency_key: string;
+          p_opening_float: number;
+          p_station_session_token: string;
+        };
+        Returns: Json;
+      };
+      pos_record_cash_movement: {
+        Args: {
+          p_amount: number;
+          p_idempotency_key: string;
+          p_kind: string;
+          p_reason: string;
+          p_shift_id: string;
+          p_station_session_token: string;
+        };
+        Returns: Json;
+      };
+      pos_void_sale: {
+        Args: {
+          p_idempotency_key: string;
+          p_reason: string;
+          p_sale_id: string;
+          p_station_session_token: string;
+        };
+        Returns: Json;
       };
       post_adjustment: {
         Args: {
@@ -2976,6 +3947,16 @@ export type Database = {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
       };
+      record_pos_cash_movement: {
+        Args: {
+          p_amount: number;
+          p_idempotency_key: string;
+          p_kind: string;
+          p_reason: string;
+          p_shift_id: string;
+        };
+        Returns: Json;
+      };
       release_reservation: {
         Args: { p_idempotency_key: string; p_reservation_id: string };
         Returns: Json;
@@ -3021,6 +4002,15 @@ export type Database = {
       };
       save_stock_count_lines: {
         Args: { p_items: Json; p_session_id: string };
+        Returns: Json;
+      };
+      set_catalog_status: {
+        Args: {
+          p_entity: string;
+          p_id: string;
+          p_idempotency_key: string;
+          p_status: string;
+        };
         Returns: Json;
       };
       set_reorder_rule: {
@@ -3091,6 +4081,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      unlock_pos_station: {
+        Args: { p_passcode: string; p_station_id: string };
+        Returns: Json;
+      };
+      update_catalog_item: {
+        Args: {
+          p_idempotency_key: string;
+          p_payload: Json;
+          p_product_id: string;
+          p_variant_id: string;
+        };
+        Returns: Json;
+      };
       update_product: {
         Args: {
           p_idempotency_key: string;
@@ -3104,6 +4107,14 @@ export type Database = {
           p_idempotency_key: string;
           p_payload: Json;
           p_variant_id: string;
+        };
+        Returns: Json;
+      };
+      void_sale: {
+        Args: {
+          p_idempotency_key: string;
+          p_reason: string;
+          p_sale_id: string;
         };
         Returns: Json;
       };

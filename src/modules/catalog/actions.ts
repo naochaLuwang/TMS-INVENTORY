@@ -9,19 +9,25 @@ import {
   addBatch,
   createCatalogItem,
   importCatalogItems,
-  updateProduct,
-  updateVariant,
+  setCatalogStatus,
+  updateBatchPrice,
+  updateCatalogItem,
   type ImportResult,
 } from "./server";
 import {
   barcodeSchema,
   batchSchema,
   catalogItemSchema,
-  updateProductSchema,
-  updateVariantSchema,
+  catalogStatusSchema,
+  updateBatchPriceSchema,
+  updateCatalogItemSchema,
 } from "./schemas";
 
-export type FormState = { error?: string; correlationId?: string };
+export type FormState = {
+  ok?: boolean;
+  error?: string;
+  correlationId?: string;
+};
 
 export async function importCatalogAction(
   rows: unknown[],
@@ -63,42 +69,24 @@ export async function createCatalogItemAction(
   redirect(`/catalogue/${variantId}`);
 }
 
-export async function updateProductAction(
+export async function updateCatalogItemAction(
   _previous: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const parsed = updateProductSchema.safeParse(Object.fromEntries(formData));
+  const parsed = updateCatalogItemSchema.safeParse(
+    Object.fromEntries(formData),
+  );
   if (!parsed.success) {
     return { error: firstIssue(parsed.error) };
   }
 
   try {
-    await updateProduct(parsed.data, crypto.randomUUID());
+    await updateCatalogItem(parsed.data, crypto.randomUUID());
   } catch (error) {
     return toActionError(error);
   }
 
   revalidatePath("/catalogue");
-  const target = parsed.data.variantId ?? parsed.data.productId;
-  revalidatePath(`/catalogue/${target}`);
-  redirect(`/catalogue/${target}`);
-}
-
-export async function updateVariantAction(
-  _previous: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const parsed = updateVariantSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
-    return { error: firstIssue(parsed.error) };
-  }
-
-  try {
-    await updateVariant(parsed.data, crypto.randomUUID());
-  } catch (error) {
-    return toActionError(error);
-  }
-
   revalidatePath(`/catalogue/${parsed.data.variantId}`);
   redirect(`/catalogue/${parsed.data.variantId}`);
 }
@@ -138,5 +126,58 @@ export async function addBatchAction(
   }
 
   revalidatePath(`/catalogue/${parsed.data.variantId}`);
+  redirect(`/catalogue/${parsed.data.variantId}/edit`);
+}
+
+export async function updateBatchPriceAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = updateBatchPriceSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+
+  try {
+    await updateBatchPrice(parsed.data, crypto.randomUUID());
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/stock");
+  revalidatePath("/pos");
+  revalidatePath("/catalogue");
+  if (parsed.data.variantId) {
+    revalidatePath(`/catalogue/${parsed.data.variantId}`);
+    revalidatePath(`/catalogue/${parsed.data.variantId}/edit`);
+  }
+  return { ok: true };
+}
+
+export async function setCatalogStatusAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = catalogStatusSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+
+  try {
+    await setCatalogStatus(
+      {
+        entity: parsed.data.entity,
+        id: parsed.data.id,
+        status: parsed.data.status,
+      },
+      crypto.randomUUID(),
+    );
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/catalogue");
+  revalidatePath(`/catalogue/${parsed.data.variantId}`);
+  revalidatePath(`/catalogue/${parsed.data.variantId}/edit`);
   redirect(`/catalogue/${parsed.data.variantId}/edit`);
 }

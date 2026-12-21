@@ -69,7 +69,7 @@ export default async function ConversionDetailPage({
   const { id } = await params;
   const viewer = await getViewer();
   if (!canAny(viewer, ["inventory.convert", "inventory.convert.approve"])) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   const conversion = await getConversion(id);

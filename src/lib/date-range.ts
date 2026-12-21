@@ -129,3 +129,103 @@ export function bucketIndexByDay(
 export function bucketSpanLabel(range: DateRange) {
   return range.days <= 31 ? "Daily" : "7-day buckets";
 }
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isDayKey(value: string | undefined): value is string {
+  if (!value || !DAY_RE.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
+export type ReportWindow = {
+  mode: "preset" | "custom";
+  rangeKey: RangeKey | "custom";
+  label: string;
+  days: number;
+  startDay: string;
+  endDay: string;
+  fromIso: string;
+  toIso: string;
+  reversed: boolean;
+};
+
+/**
+ * Resolves either a preset range (`today`/`7d`/`30d`/`90d`) or a custom IST
+ * date window (`from`/`to` as `YYYY-MM-DD`). Reversed custom ranges are
+ * swapped and flagged with `reversed: true`.
+ */
+export function resolveReportWindow(input: {
+  range?: string;
+  from?: string;
+  to?: string;
+  now?: Date;
+}): ReportWindow {
+  const now = input.now ?? new Date();
+  const explicitCustom = input.range === "custom";
+  const rawFrom = isDayKey(input.from) ? input.from : undefined;
+  const rawTo = isDayKey(input.to) ? input.to : undefined;
+
+  if ((rawFrom || rawTo) && (explicitCustom || !isRangeKey(input.range))) {
+    const today = istDayKey(now);
+    let startDay = rawFrom ?? shiftDayKey(rawTo!, -29);
+    let endDay = rawTo ?? (startDay > today ? startDay : today);
+    let reversed = false;
+
+    if (startDay > endDay) {
+      [startDay, endDay] = [endDay, startDay];
+      reversed = true;
+    }
+
+    const startMs = Date.parse(`${startDay}T00:00:00Z`);
+    const endMs = Date.parse(`${endDay}T00:00:00Z`);
+    const days = Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1);
+
+    return {
+      mode: "custom",
+      rangeKey: "custom",
+      label:
+        startDay === endDay
+          ? dayLabel(startDay)
+          : `${dayLabel(startDay)} – ${dayLabel(endDay)}`,
+      days,
+      startDay,
+      endDay,
+      fromIso: `${startDay}T00:00:00+05:30`,
+      toIso: `${shiftDayKey(endDay, 1)}T00:00:00+05:30`,
+      reversed,
+    };
+  }
+
+  const preset = resolveRange(
+    isRangeKey(input.range) ? input.range : DEFAULT_RANGE_KEY,
+    now,
+  );
+  return {
+    mode: "preset",
+    rangeKey: preset.key,
+    label: preset.label,
+    days: preset.days,
+    startDay: preset.startDay,
+    endDay: preset.endDay,
+    fromIso: preset.fromIso,
+    toIso: preset.toIso,
+    reversed: false,
+  };
+}
+
+export function appendWindowParams(
+  params: URLSearchParams,
+  window: ReportWindow,
+): URLSearchParams {
+  if (window.mode === "custom") {
+    params.set("from", window.startDay);
+    params.set("to", window.endDay);
+  } else {
+    params.set("range", window.rangeKey);
+  }
+  return params;
+}

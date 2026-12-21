@@ -8,19 +8,43 @@ const locationIds = z
   .max(1, "One location per account.")
   .default([]);
 
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3, "Use at least 3 characters.")
+  .max(32, "Use at most 32 characters.")
+  .regex(
+    /^[a-z0-9._-]+$/,
+    "Use lowercase letters, numbers, dots, dashes or underscores.",
+  );
+
+const newPassword = z
+  .string()
+  .min(12, "Use at least 12 characters.")
+  .max(72, "Use at most 72 characters.");
+
+const resetPassword = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  newPassword.optional(),
+);
+
 const staffBase = z.object({
   fullName: z.string().trim().min(2, "Enter the full name.").max(120),
-  email: z.string().trim().toLowerCase().email("Enter a valid email.").max(160),
   accountType,
   role: z.string().trim().max(40).optional(),
   locationIds,
-  password: z
-    .string()
-    .min(12, "Use at least 12 characters.")
-    .max(72, "Use at most 72 characters."),
 });
 
-export const createStaffSchema = staffBase.superRefine((value, context) => {
+function checkRoleAndLocation(
+  value: {
+    accountType: "admin" | "user";
+    role?: string;
+    locationIds: string[];
+  },
+  context: z.RefinementCtx,
+) {
   if (value.accountType === "user" && !value.role) {
     context.addIssue({
       code: "custom",
@@ -35,30 +59,22 @@ export const createStaffSchema = staffBase.superRefine((value, context) => {
       message: "Assign exactly one location.",
     });
   }
-});
+}
+
+export const createStaffSchema = staffBase
+  .extend({
+    username,
+    password: newPassword,
+  })
+  .superRefine(checkRoleAndLocation);
 
 export const updateStaffSchema = staffBase
-  .omit({ email: true, password: true })
   .extend({
     userId: uuid,
     isActive: checkbox,
+    password: resetPassword,
   })
-  .superRefine((value, context) => {
-    if (value.accountType === "user" && !value.role) {
-      context.addIssue({
-        code: "custom",
-        path: ["role"],
-        message: "Choose a role for this user.",
-      });
-    }
-    if (value.accountType === "user" && value.locationIds.length !== 1) {
-      context.addIssue({
-        code: "custom",
-        path: ["locationIds"],
-        message: "Assign exactly one location.",
-      });
-    }
-  });
+  .superRefine(checkRoleAndLocation);
 
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;

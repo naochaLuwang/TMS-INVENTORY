@@ -16,6 +16,7 @@ export const productSchema = z.object({
   gstRate: z.coerce.number().min(0).max(100).default(0),
   mrp: optionalMoney,
   defaultCost: optionalMoney,
+  sellingPrice: optionalMoney,
   trackBatches: checkbox,
   trackExpiry: checkbox,
   minShelfLifeDays: optionalInt,
@@ -51,21 +52,13 @@ export const variantSchema = z.object({
   ),
 });
 
-export const updateProductSchema = productSchema.extend({
+export const updateCatalogItemSchema = productSchema.extend({
   productId: uuid,
-  variantId: uuid.optional(),
+  variantId: uuid,
+  sku: variantSchema.shape.sku,
+  shade: optionalText(80),
+  size: optionalText(80),
 });
-
-export const updateVariantSchema = variantSchema
-  .pick({
-    name: true,
-    sku: true,
-    shade: true,
-    size: true,
-    mrp: true,
-    defaultCost: true,
-  })
-  .extend({ variantId: uuid, productId: uuid });
 
 export const barcodeSchema = z.object({
   variantId: uuid,
@@ -87,6 +80,7 @@ export const batchSchema = z.object({
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.")
       .optional(),
   ),
+  sellingPrice: optionalMoney,
 });
 
 const importBoolean = z.preprocess((value) => {
@@ -112,10 +106,11 @@ export const importRowSchema = z
         /^[A-Za-z0-9._-]+$/,
         "Use letters, numbers, dot, dash or underscore.",
       ),
-    variantName: z.string().trim().min(1, "Variant name is required.").max(160),
+    variantName: optionalText(160),
     shade: optionalText(80),
     size: optionalText(80),
     mrp: optionalMoney,
+    sellingPrice: optionalMoney,
     barcode: optionalText(64),
     batchNo: optionalText(80),
     expiryDate: z.preprocess(
@@ -153,10 +148,14 @@ export const catalogItemSchema = z
     gstRate: z.coerce.number().min(0).max(100).default(0),
     mrp: optionalMoney,
     defaultCost: optionalMoney,
+    sellingPrice: optionalMoney,
     trackBatches: checkbox,
     trackExpiry: checkbox,
     minShelfLifeDays: optionalInt,
-    sku: variantSchema.shape.sku,
+    sku: z.preprocess(
+      (value) => (value === "" || value == null ? undefined : value),
+      variantSchema.shape.sku.optional(),
+    ),
     variantName: optionalText(160),
     shade: optionalText(80),
     size: optionalText(80),
@@ -196,9 +195,23 @@ export type CatalogItemInput = z.infer<typeof catalogItemSchema>;
 
 export type ImportRowInput = z.infer<typeof importRowSchema>;
 
-export type ProductInput = z.infer<typeof productSchema>;
-export type VariantInput = z.infer<typeof variantSchema>;
-export type UpdateProductInput = z.infer<typeof updateProductSchema>;
-export type UpdateVariantInput = z.infer<typeof updateVariantSchema>;
+export type UpdateCatalogItemInput = z.infer<typeof updateCatalogItemSchema>;
 export type BarcodeInput = z.infer<typeof barcodeSchema>;
 export type BatchInput = z.infer<typeof batchSchema>;
+
+export const catalogStatusSchema = z.object({
+  entity: z.enum(["product", "variant"]),
+  id: uuid,
+  status: z.enum(["active", "archived"]),
+  variantId: uuid,
+});
+
+export type CatalogStatusFormInput = z.infer<typeof catalogStatusSchema>;
+
+export const updateBatchPriceSchema = z.object({
+  batchId: uuid,
+  variantId: uuid.optional(),
+  sellingPrice: optionalMoney,
+});
+
+export type UpdateBatchPriceInput = z.infer<typeof updateBatchPriceSchema>;

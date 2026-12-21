@@ -11,17 +11,24 @@ export function SignInForm() {
   return (
     <form action={action} className="space-y-4">
       <div className="space-y-1.5">
-        <label htmlFor="email" className="text-[13px] font-medium">
-          Email
+        <label htmlFor="identifier" className="text-[13px] font-medium">
+          Username
         </label>
         <input
-          id="email"
-          name="email"
-          type="email"
+          id="identifier"
+          name="identifier"
+          type="text"
           autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           required
+          maxLength={160}
           className="border-border bg-surface focus:border-border-strong focus:ring-border-strong/30 h-10 w-full rounded-md border px-3 text-sm outline-none focus:ring-2"
         />
+        <p className="text-muted-foreground text-[11px]">
+          Existing accounts can still sign in with their email.
+        </p>
       </div>
 
       <div className="space-y-1.5">

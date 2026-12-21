@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CornerDownLeft, Search, X } from "lucide-react";
+import type { Capability } from "@/lib/auth/viewer";
+import { canAccessModule } from "@/lib/auth/modules";
 
 type Destination = {
   href: string;
@@ -13,7 +15,7 @@ type Destination = {
 
 const destinations: Destination[] = [
   {
-    href: "/",
+    href: "/dashboard",
     label: "Overview",
     group: "Go to",
     keywords: "dashboard home",
@@ -31,6 +33,24 @@ const destinations: Destination[] = [
     keywords: "balances movements ledger",
   },
   {
+    href: "/pos",
+    label: "POS terminal",
+    group: "Go to",
+    keywords: "sell checkout counter",
+  },
+  {
+    href: "/pos/sales",
+    label: "POS sales",
+    group: "Go to",
+    keywords: "receipts refunds",
+  },
+  {
+    href: "/pos/shift",
+    label: "POS shift",
+    group: "Go to",
+    keywords: "drawer cash close",
+  },
+  {
     href: "/transfers",
     label: "Transfers",
     group: "Go to",
@@ -41,6 +61,18 @@ const destinations: Destination[] = [
     label: "Procurement",
     group: "Go to",
     keywords: "purchasing suppliers",
+  },
+  {
+    href: "/procurement/purchase-invoices",
+    label: "Purchase invoices",
+    group: "Go to",
+    keywords: "direct supplier purchase goods receipt",
+  },
+  {
+    href: "/online-orders",
+    label: "Online orders",
+    group: "Go to",
+    keywords: "website ecommerce integration",
   },
   {
     href: "/locations",
@@ -86,6 +118,12 @@ const destinations: Destination[] = [
     group: "Create",
   },
   {
+    href: "/procurement/purchase-invoices/new",
+    label: "New purchase invoice",
+    group: "Create",
+    keywords: "direct supplier purchase stock",
+  },
+  {
     href: "/procurement/suppliers/new",
     label: "Add supplier",
     group: "Create",
@@ -96,28 +134,42 @@ const destinations: Destination[] = [
 export function CommandPalette({
   open,
   onClose,
+  permissions,
 }: {
   open: boolean;
   onClose: () => void;
+  permissions: Capability[];
 }) {
   if (!open) return null;
-  return <PaletteDialog onClose={onClose} />;
+  return <PaletteDialog onClose={onClose} permissions={permissions} />;
 }
 
-function PaletteDialog({ onClose }: { onClose: () => void }) {
+function PaletteDialog({
+  onClose,
+  permissions,
+}: {
+  onClose: () => void;
+  permissions: Capability[];
+}) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const available = useMemo(
+    () =>
+      destinations.filter((entry) => canAccessModule(permissions, entry.href)),
+    [permissions],
+  );
+
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return destinations;
-    return destinations.filter((entry) =>
+    if (!needle) return available;
+    return available.filter((entry) =>
       `${entry.label} ${entry.group} ${entry.keywords ?? ""}`
         .toLowerCase()
         .includes(needle),
     );
-  }, [query]);
+  }, [available, query]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

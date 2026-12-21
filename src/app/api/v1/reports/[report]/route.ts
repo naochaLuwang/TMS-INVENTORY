@@ -1,24 +1,39 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
+import { canAny, getViewer } from "@/lib/auth/viewer";
+import { istDayKey, resolveReportWindow } from "@/lib/date-range";
 import {
-  DEFAULT_RANGE_KEY,
-  isRangeKey,
-  istDayKey,
-  resolveRange,
-} from "@/lib/date-range";
-import {
+  getGstReport,
+  getItemSaleReport,
   getMovementReport,
+  getPurchaseRegisterReport,
+  getReturnsVoidsReport,
+  getSalesReport,
+  getShiftReconciliationReport,
   getStockValuationReport,
+  getTenderMixReport,
   MOVEMENT_REPORT_LIMIT,
+  SALES_REPORT_LIMIT,
 } from "@/modules/reporting/server";
 import {
+  GST_REPORT_COLUMNS,
+  ITEM_SALES_COLUMNS,
   movementExportRows,
   MOVEMENT_REPORT_COLUMNS,
+  PURCHASE_REGISTER_COLUMNS,
+  purchaseRegisterExportRows,
+  RETURNS_VOIDS_COLUMNS,
+  returnVoidExportRows,
+  SALES_REPORT_COLUMNS,
+  SHIFT_REPORT_COLUMNS,
+  shiftExportRows,
   STOCK_VALUATION_COLUMNS,
+  TENDER_REPORT_COLUMNS,
 } from "@/modules/reporting/report-rows";
 import {
   movementReportQuerySchema,
   reportFormatSchema,
+  salesReportQuerySchema,
   stockReportQuerySchema,
 } from "@/modules/reporting/schemas";
 import {
@@ -118,9 +133,11 @@ export async function GET(
         return validationError(parsed.error.issues[0]?.message);
       }
 
-      const range = resolveRange(
-        isRangeKey(search.range) ? search.range : DEFAULT_RANGE_KEY,
-      );
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
       const data = await getMovementReport({
         fromIso: range.fromIso,
         toIso: range.toIso,
@@ -139,6 +156,173 @@ export async function GET(
         "Movements",
         MOVEMENT_REPORT_COLUMNS,
         movementExportRows(data.rows),
+      );
+    }
+
+    if (
+      report === "sales" ||
+      report === "item-sales" ||
+      report === "gst" ||
+      report === "tenders" ||
+      report === "shifts" ||
+      report === "returns"
+    ) {
+      const viewer = await getViewer();
+      if (!canAny(viewer, ["pos.read", "pos.sell"])) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const opts = {
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+      };
+
+      if (report === "sales") {
+        const data = await getSalesReport(opts);
+        if (data.truncated) {
+          return truncatedError(
+            `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} sales match. Narrow the date range or location.`,
+          );
+        }
+        return download(
+          format,
+          `sales-summary-${fileSlug}`,
+          "Sales summary",
+          SALES_REPORT_COLUMNS,
+          data.rows,
+        );
+      }
+
+      if (report === "item-sales") {
+        const data = await getItemSaleReport(opts);
+        if (data.truncated) {
+          return truncatedError(
+            `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} sale lines match. Narrow the date range or location.`,
+          );
+        }
+        return download(
+          format,
+          `item-sales-${fileSlug}`,
+          "Item sales",
+          ITEM_SALES_COLUMNS,
+          data.rows,
+        );
+      }
+
+      if (report === "gst") {
+        const data = await getGstReport(opts);
+        if (data.truncated) {
+          return truncatedError(
+            `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} sale lines match. Narrow the date range or location.`,
+          );
+        }
+        return download(
+          format,
+          `gst-summary-${fileSlug}`,
+          "GST summary",
+          GST_REPORT_COLUMNS,
+          data.rows,
+        );
+      }
+
+      if (report === "tenders") {
+        const data = await getTenderMixReport(opts);
+        if (data.truncated) {
+          return truncatedError(
+            `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} tender entries match. Narrow the date range or location.`,
+          );
+        }
+        return download(
+          format,
+          `tender-mix-${fileSlug}`,
+          "Tender mix",
+          TENDER_REPORT_COLUMNS,
+          data.rows,
+        );
+      }
+
+      if (report === "shifts") {
+        const data = await getShiftReconciliationReport(opts);
+        if (data.truncated) {
+          return truncatedError(
+            `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} shifts match. Narrow the date range or location.`,
+          );
+        }
+        return download(
+          format,
+          `shift-reconciliation-${fileSlug}`,
+          "Shifts",
+          SHIFT_REPORT_COLUMNS,
+          shiftExportRows(data.rows),
+        );
+      }
+
+      const data = await getReturnsVoidsReport(opts);
+      if (data.truncated) {
+        return truncatedError(
+          `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} return/void entries match. Narrow the date range or location.`,
+        );
+      }
+      return download(
+        format,
+        `returns-voids-${fileSlug}`,
+        "Returns and voids",
+        RETURNS_VOIDS_COLUMNS,
+        returnVoidExportRows(data.rows),
+      );
+    }
+
+    if (report === "purchases") {
+      const viewer = await getViewer();
+      if (!viewer.permissions.includes("procurement.read")) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const data = await getPurchaseRegisterReport({
+        startDay: range.startDay,
+        endDay: range.endDay,
+        locationId: parsed.data.loc,
+      });
+      if (data.truncated) {
+        return truncatedError(
+          `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} purchase documents match. Narrow the date range or location.`,
+        );
+      }
+      return download(
+        format,
+        `purchase-register-${fileSlug}`,
+        "Purchase register",
+        PURCHASE_REGISTER_COLUMNS,
+        purchaseRegisterExportRows(data.rows),
       );
     }
 

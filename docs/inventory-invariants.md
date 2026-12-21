@@ -93,14 +93,99 @@ product.min_shelf_life_days` (configurable per product).
 - Expiry bands: 180/90/60/30 days and expired. Alerts are advisory; posting rules are
   authoritative.
 
+## Procurement receipts and direct purchase invoices
+
+- Purchase orders never change stock. A goods receipt (`source = 'po_receipt'`)
+  or a direct purchase invoice (`source = 'direct_invoice'`) is a document in
+  `goods_receipts`; only the idempotent `post_goods_receipt` RPC moves stock.
+- Draft direct invoices move no stock; posting writes accepted lines to
+  `sellable`, damaged lines to `damaged`, rejected lines to no stock, and applies
+  landed cost by value/qty to accepted and damaged units in the same transaction.
+  It updates moving-average cost, `price_history`, ledger, status and audit.
+- Direct invoices require a supplier invoice number and date. The same supplier
+  and normalised invoice number cannot be recorded twice unless the earlier
+  direct invoice was cancelled. Draft direct invoices may be cancelled without
+  stock movement; posted receipts/invoices are immutable and corrected by a
+  purchase return.
+- Every purchase return references a posted receipt or invoice and moves stock
+  out of its location when posted. Batch-tracked lines must reference an existing
+  batch and expire-aware checkout; non-batch lines carry a null batch.
+- Direct invoice creation/posting/cancellation require `procurement.receive`;
+  creating/posting returns requires `procurement.return`. Location access and
+  `procurement.read` are checked in the RPCs and RLS. Browser roles never write
+  stock tables directly.
+
 ## FEFO / FIFO
 
 - Expiry-tracked products: FEFO with the deterministic order in I11.
 - Non-expiring products: FIFO by `received_at`, then `batch_id`.
 - Picking strategy does not determine valuation. Valuation is moving weighted average
   (decision D6); cost layers/FIFO valuation are deferred.
-- Manual batch override is allowed only with a permission and a reason; it still
-  rejects expired stock.
+- Warehouse batch overrides require permission and a reason; they still reject
+  expired stock. POS batch selection does not require override permission: it
+  restricts allocation but still rejects expired and reserved stock.
+
+## POS sales and shifts
+
+- One open shift per location (partial unique index on `pos_shifts`), enforced
+  by `open_pos_shift`; sales, cash movements and returns reference an open
+  shift. `complete_sale`, `void_sale` and `create_sale_return` require it.
+- Each location can have several `pos_stations`. A station belongs to exactly
+  one active branch/warehouse. Staff unlock a station with its 4-digit passcode;
+  the session is bound to that user and station and expires after 12 hours.
+  Passcodes are bcrypt hashes in `private.pos_station_secrets`; session tokens
+  are stored only as SHA-256 hashes. Five wrong passcodes lock the station for
+  five minutes. Station sessions gate every POS mutation (`pos_open_shift`,
+  `pos_record_cash_movement`, `pos_close_shift`,
+  `pos_complete_sale_with_customer`, `pos_void_sale`,
+  `pos_create_sale_return`); the underlying POS RPCs are not executable by
+  browser roles. Stations at one location share that location's shift/drawer,
+  while each sale records `station_id`.
+- `complete_sale` writes the sale, lines, FEFO allocations, tender rows, ledger
+  rows and audit row in one transaction. The app calls
+  `complete_sale_with_customer`, which checks POS sell permission and location
+  access before any customer lookup, resolves an existing customer only within
+  the sale location, rejects a duplicate phone, and creates/attaches a location-
+  scoped `customers` row (`sales.customer_id`) in the same transaction. Customer
+  phone is unique per location when present; browsers can only read customers
+  at locations they can access, never write them directly. Allocation order:
+  `expiry_date ASC NULLS LAST, received_at ASC NULLS LAST, batch_id ASC NULLS
+LAST, bin_id ASC NULLS LAST, id ASC`; expired batches (`expiry_date <` IST
+  business date) are excluded and sellable stock cannot go below `reserved`.
+- A POS line may omit `batch_id` for FEFO allocation or name a batch owned by
+  the variant. A named batch restricts allocation to that batch (no spilling into
+  other batches) and raises `INSUFFICIENT_STOCK` when it cannot cover the line.
+  Catalog price is `batch.selling_price -> variant.selling_price ->
+product.selling_price -> variant.mrp -> product.mrp`; without a named batch
+  the batch price step is skipped. Only a unit price different from the catalog
+  price needs `pos.price_override`.
+- Line maths: `gross = round(qty × unit_price, 2)`, `net = gross − discount`,
+  `taxable = round(net / (1 + gst_rate/100), 2)` when taxed, `gst = net −
+taxable`; sale totals are the sum of line values. Tenders may be less than the
+  sale total but never more: `paid_total = sum(tenders)`,
+  `due_total = grand_total − paid_total`, and
+  `paid_total + due_total = grand_total` is a table check. A sale with
+  `due_total > 0` requires a customer and cannot be returned until the balance
+  is cleared. A blank single tender collects the full total; zero tenders keep
+  the sale fully unpaid.
+- `void_sale` restores every allocated unit to its original balance key
+  (class `expired` if the batch is expired now), writes one-segment reversal
+  movements, and is refused once any return exists or once the shift is closed.
+- `create_sale_return` refunds `round(line_total × qty / line.qty, 2)` per
+  partial return and the exact remainder when the last units are returned;
+  refund tenders must equal the refund total; restocked units go back to the
+  original batch/bin, to `sellable` or `expired` based on the IST date. Returns
+  are blocked while the sale has an outstanding due.
+- Expected drawer cash is computed in one helper: opening float + cash sale
+  tenders (completed, non-voided) − cash refund tenders + pay-ins − pay-outs,
+  rounded to paise. Unpaid balances do not change expected drawer cash. Shift
+  summaries report total sales, collected tenders (cash, UPI, card), unpaid
+  due, and refunds by tender, so total sales reconcile as collected + unpaid.
+  Shifts and cash movements stay writable while a location is frozen so the
+  drawer can still be closed. Shift summaries and history also report the
+  completed-sale transaction count and quantity sold; closed shifts have a
+  read-only printable receipt with sales, tender, unpaid and drawer reconciliation
+  totals.
 
 ## Valuation and rounding
 

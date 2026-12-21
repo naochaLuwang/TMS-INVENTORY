@@ -108,7 +108,7 @@ const columns: Column<Row>[] = [
 
 export default async function QuarantinePage() {
   const viewer = await getViewer();
-  if (!can(viewer, "inventory.quarantine")) redirect("/");
+  if (!can(viewer, "inventory.quarantine")) redirect("/dashboard");
 
   const [balances, options] = await Promise.all([
     listQuarantinedBalances(),

@@ -8,6 +8,8 @@ const optionalUuid = z.preprocess(
 
 export const stockReportQuerySchema = z.object({ loc: optionalUuid });
 
+export const salesReportQuerySchema = z.object({ loc: optionalUuid });
+
 export const movementReportQuerySchema = z.object({
   loc: optionalUuid,
   type: z.preprocess(

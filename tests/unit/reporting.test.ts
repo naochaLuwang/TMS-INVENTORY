@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import {
+  aggregateGstSummary,
+  aggregateItemSales,
+  aggregateSalesByDay,
   aggregateStockValuation,
+  aggregateTenderMix,
   movementExportRows,
   summariseStockValuation,
   type ValuationSourceRow,
 } from "@/modules/reporting/report-rows";
 import { toCsv, toXlsx } from "@/modules/reporting/export";
+import { appendWindowParams, resolveReportWindow } from "@/lib/date-range";
 
 function balance(
   overrides: Partial<ValuationSourceRow> = {},
@@ -194,6 +199,250 @@ describe("movementExportRows", () => {
     expect(row.movementType).toBe("Purchase receipt");
     expect(row.sku).toBe("SKU-1");
     expect(row.signedQty).toBe(5);
-    expect(String(row.createdAt).length).toBeGreaterThan(0);
+    expect(row.referenceNo).toBe("GRN-1");
+  });
+});
+
+describe("aggregateSalesByDay", () => {
+  it("groups completed sales and returns by IST day and excludes voids from totals", () => {
+    const result = aggregateSalesByDay(
+      [
+        {
+          // 2026-12-20 00:30 IST
+          createdAt: "2026-12-19T19:00:00Z",
+          status: "completed",
+          discountTotal: 50,
+          taxableTotal: 847.46,
+          gstTotal: 152.54,
+          grandTotal: 1000,
+          dueTotal: 200,
+        },
+        {
+          createdAt: "2026-12-20T05:00:00Z",
+          status: "voided",
+          discountTotal: 0,
+          taxableTotal: 500,
+          gstTotal: 90,
+          grandTotal: 590,
+          dueTotal: 0,
+        },
+        {
+          createdAt: "2026-12-20T10:00:00Z",
+          status: "completed",
+          discountTotal: 0,
+          taxableTotal: 423.73,
+          gstTotal: 76.27,
+          grandTotal: 500,
+          dueTotal: 0,
+        },
+      ],
+      [
+        {
+          createdAt: "2026-12-20T12:00:00Z",
+          refundTotal: 300,
+        },
+      ],
+    );
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      day: "2026-12-20",
+      bills: 2,
+      voidedBills: 1,
+      discountTotal: 50,
+      taxableTotal: 1271.19,
+      gstTotal: 228.81,
+      grossSales: 1500,
+      refundTotal: 300,
+      netSales: 1200,
+      dueTotal: 200,
+    });
+    expect(result.totals.avgBill).toBe(750);
+  });
+});
+
+describe("aggregateItemSales", () => {
+  it("sums lines by variant, computes ex-GST margin, and sorts by revenue desc", () => {
+    const result = aggregateItemSales([
+      {
+        variantId: "v1",
+        sku: "MUS-001",
+        productName: "Lip Tint",
+        variantName: "Lip Tint",
+        qty: 2,
+        discountAmount: 20,
+        taxableValue: 500,
+        gstAmount: 90,
+        lineTotal: 590,
+        costAmount: 300,
+      },
+      {
+        variantId: "v1",
+        sku: "MUS-001",
+        productName: "Lip Tint",
+        variantName: "Lip Tint",
+        qty: 1,
+        discountAmount: 0,
+        taxableValue: 250,
+        gstAmount: 45,
+        lineTotal: 295,
+        costAmount: 150,
+      },
+      {
+        variantId: "v2",
+        sku: "MUS-002",
+        productName: "Serum",
+        variantName: "Serum",
+        qty: 1,
+        discountAmount: 0,
+        taxableValue: 1000,
+        gstAmount: 180,
+        lineTotal: 1180,
+        costAmount: 600,
+      },
+    ]);
+
+    expect(result.rows.map((r) => r.sku)).toEqual(["MUS-002", "MUS-001"]);
+    expect(result.rows[0]).toMatchObject({
+      qty: 1,
+      revenue: 1180,
+      costAmount: 600,
+      margin: 400,
+      marginPct: 40,
+    });
+    expect(result.rows[1]).toMatchObject({
+      qty: 3,
+      discountAmount: 20,
+      revenue: 885,
+      costAmount: 450,
+      margin: 300,
+      marginPct: 40,
+    });
+    expect(result.totals).toEqual({
+      skus: 2,
+      qty: 4,
+      discountAmount: 20,
+      taxableValue: 1750,
+      gstAmount: 315,
+      revenue: 2065,
+      costAmount: 1050,
+      margin: 700,
+    });
+  });
+});
+
+describe("aggregateGstSummary", () => {
+  it("groups by GST rate and HSN and splits CGST/SGST evenly with rounding safety", () => {
+    const result = aggregateGstSummary([
+      {
+        gstRate: 18,
+        hsnCode: "3304",
+        qty: 2,
+        taxableValue: 100,
+        gstAmount: 18.01,
+        lineTotal: 118.01,
+      },
+      {
+        gstRate: 5,
+        hsnCode: null,
+        qty: 1,
+        taxableValue: 200,
+        gstAmount: 10,
+        lineTotal: 210,
+      },
+    ]);
+
+    expect(result.rows.map((r) => `${r.gstRate}:${r.hsnCode}`)).toEqual([
+      "5:—",
+      "18:3304",
+    ]);
+    // 18.01 splits 9.01 + 9.00 so CGST + SGST == total GST exactly.
+    expect(result.rows[1].cgst).toBe(9.01);
+    expect(result.rows[1].sgst).toBe(9);
+    expect(result.rows[1].cgst + result.rows[1].sgst).toBeCloseTo(18.01, 2);
+    expect(result.totals.gstAmount).toBe(28.01);
+    expect(result.totals.grossValue).toBe(328.01);
+  });
+});
+
+describe("aggregateTenderMix", () => {
+  it("nets refunds against collections and tracks share and due balance", () => {
+    const result = aggregateTenderMix(
+      [
+        { method: "upi", amount: 600 },
+        { method: "cash", amount: 400 },
+        { method: "upi", amount: 200 },
+      ],
+      [{ method: "cash", amount: 100 }],
+      250,
+    );
+
+    expect(result.rows.map((r) => r.label)).toEqual(["UPI", "Cash"]);
+    expect(result.rows[0]).toMatchObject({
+      paymentCount: 2,
+      collected: 800,
+      refunded: 0,
+      net: 800,
+      sharePct: 66.67,
+    });
+    expect(result.rows[1]).toMatchObject({
+      paymentCount: 1,
+      collected: 400,
+      refunded: 100,
+      net: 300,
+      sharePct: 33.33,
+    });
+    expect(result.totals).toEqual({
+      collected: 1200,
+      refunded: 100,
+      net: 1100,
+      dueTotal: 250,
+    });
+  });
+});
+
+describe("resolveReportWindow", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+
+  it("uses preset ranges when custom dates are not provided", () => {
+    const win = resolveReportWindow({ range: "7d", now });
+    expect(win.mode).toBe("preset");
+    expect(win.rangeKey).toBe("7d");
+    expect(win.startDay).toBe("2026-12-14");
+    expect(win.endDay).toBe("2026-12-20");
+    expect(win.reversed).toBe(false);
+    expect(appendWindowParams(new URLSearchParams(), win).toString()).toBe(
+      "range=7d",
+    );
+  });
+
+  it("swaps reversed custom ranges and formats IST boundaries", () => {
+    const win = resolveReportWindow({
+      range: "custom",
+      from: "2026-12-15",
+      to: "2026-12-10",
+      now,
+    });
+    expect(win.mode).toBe("custom");
+    expect(win.reversed).toBe(true);
+    expect(win.startDay).toBe("2026-12-10");
+    expect(win.endDay).toBe("2026-12-15");
+    expect(win.days).toBe(6);
+    expect(win.fromIso).toBe("2026-12-10T00:00:00+05:30");
+    expect(win.toIso).toBe("2026-12-16T00:00:00+05:30");
+    expect(appendWindowParams(new URLSearchParams(), win).toString()).toBe(
+      "from=2026-12-10&to=2026-12-15",
+    );
+  });
+
+  it("ignores invalid calendar dates and falls back to default 30d preset", () => {
+    const win = resolveReportWindow({
+      range: "custom",
+      from: "2026-02-31",
+      to: "bad-date",
+      now,
+    });
+    expect(win.mode).toBe("preset");
+    expect(win.rangeKey).toBe("30d");
   });
 });

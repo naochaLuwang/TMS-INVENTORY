@@ -27,7 +27,7 @@ export default async function NewPurchaseReturnPage({
           <PageHeader
             eyebrow="Procurement"
             title="New purchase return"
-            subtitle="Returns reference a posted goods receipt and move stock out when the return is posted."
+            subtitle="Returns reference a posted goods receipt or purchase invoice and move stock out when the return is posted."
           />
         </div>
       </div>
@@ -43,8 +43,8 @@ export default async function NewPurchaseReturnPage({
         />
         {!usable ? (
           <EmptyState
-            title="Choose a posted goods receipt"
-            description="Open goods receipts, pick a posted one and use “Start purchase return”."
+            title="Choose a posted receipt"
+            description="Open goods receipts or purchase invoices, pick a posted one and use “Start purchase return”."
             action={
               <Link
                 href="/procurement/goods-receipts"

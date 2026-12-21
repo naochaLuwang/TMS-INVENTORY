@@ -34,7 +34,7 @@ export async function hasPermission(permission: string) {
 export async function requireAdmin() {
   const user = await requireUser();
   if (!(await hasPermission("admin.roles"))) {
-    redirect("/");
+    redirect("/dashboard");
   }
   return user;
 }

@@ -8,83 +8,48 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  Clock,
   LayoutDashboard,
+  Globe,
   MapPin,
   MoreHorizontal,
   Package,
+  ScanLine,
   Shield,
   ShoppingCart,
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Capability } from "@/lib/auth/viewer";
+import { canAccessModule } from "@/lib/auth/modules";
 
 type MobileItem = {
   href: string;
   label: string;
   icon: LucideIcon;
-  permissions?: Capability[];
 };
 
 const tabCandidates: MobileItem[] = [
-  { href: "/", label: "Home", icon: LayoutDashboard },
-  {
-    href: "/stock",
-    label: "Stock",
-    icon: Boxes,
-    permissions: ["inventory.read"],
-  },
-  {
-    href: "/transfers",
-    label: "Transfers",
-    icon: ArrowLeftRight,
-    permissions: ["inventory.transfer", "transfer.request", "transfer.approve"],
-  },
-  {
-    href: "/catalogue",
-    label: "Products",
-    icon: Package,
-    permissions: ["catalog.read"],
-  },
+  { href: "/dashboard", label: "Home", icon: LayoutDashboard },
+  { href: "/pos", label: "POS", icon: ScanLine },
+  { href: "/stock", label: "Stock", icon: Boxes },
+  { href: "/transfers", label: "Transfers", icon: ArrowLeftRight },
+  { href: "/catalogue", label: "Products", icon: Package },
 ];
 
 const moreCandidates: MobileItem[] = [
-  {
-    href: "/notifications",
-    label: "Notifications",
-    icon: Bell,
-  },
-  {
-    href: "/procurement",
-    label: "Procurement",
-    icon: ShoppingCart,
-    permissions: ["procurement.read"],
-  },
-  {
-    href: "/reports",
-    label: "Reports",
-    icon: BarChart3,
-    permissions: ["inventory.read"],
-  },
-  {
-    href: "/locations",
-    label: "Locations",
-    icon: MapPin,
-    permissions: ["locations.read"],
-  },
-  {
-    href: "/admin",
-    label: "Admin console",
-    icon: Shield,
-    permissions: ["admin.roles"],
-  },
+  { href: "/pos/sales", label: "POS sales", icon: ShoppingCart },
+  { href: "/pos/shift", label: "POS shift", icon: Clock },
+  { href: "/notifications", label: "Notifications", icon: Bell },
+  { href: "/procurement", label: "Procurement", icon: ShoppingCart },
+  { href: "/online-orders", label: "Online orders", icon: Globe },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
+  { href: "/locations", label: "Locations", icon: MapPin },
+  { href: "/admin", label: "Admin console", icon: Shield },
 ];
 
 function isVisible(item: MobileItem, permissions: Capability[]) {
-  if (!item.permissions) return true;
-  return item.permissions.some((permission) =>
-    permissions.includes(permission),
-  );
+  return canAccessModule(permissions, item.href);
 }
 
 export function MobileNav({ permissions }: { permissions: Capability[] }) {
@@ -97,7 +62,7 @@ export function MobileNav({ permissions }: { permissions: Capability[] }) {
   const columns = tabs.length + (moreItems.length > 0 ? 1 : 0);
 
   const isActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href);
+    pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <>

@@ -18,15 +18,28 @@ sample conversions with approval) is built. Phase 4.4 (notification centre and
 approval inbox) is built. Phase 4.5 (replenishment: reorder rules, suggestions
 and transfer requests raised from them) is built. Phase 5 started: the reporting
 slice (stock valuation and movement history with CSV/XLSX export) is built;
-integrations are not started.
+integrations are not started. Procurement includes direct purchase invoices
+without a PO: draft create/cancel plus atomic post via the shared receipt RPC,
+supplier invoice duplicate guard (unique per supplier unless cancelled), batch
+selection/price history, and direct-invoice purchase returns including
+non-batch lines. Native POS (Phase 5.3) is built: per-location
+shifts with opening float, cash movements and close reconciliation; FEFO
+checkout with GST-inclusive line maths, split tenders, permission-gated
+discounts and price overrides; printed receipts; void and prorated returns
+with restocking; POS permissions, RLS and receipt settings; location-scoped
+customers saved for CRM and searchable/creatable from POS billing, passcode-
+gated POS stations sharing a location drawer, partial/unpaid sales with a
+tracked due balance, and optional per-batch selling prices with batch selection
+at POS scanning. Verified by
+`supabase/tests/pos_smoke.sql` (107/107).
 Database verified by
 `supabase/tests/phase35_smoke.sql` (15/15), `phase3_smoke.sql` (14/14),
 `phase37_location_scope.sql` (4/4), `phase38_transfer_receive.sql` (6/6),
 `phase4_admin_smoke.sql` (11/11), `phase4_adjustment_approval.sql` (17/17),
 `phase4_stock_count.sql` (17/17), `phase4_quarantine.sql` (22/22),
 `phase4_conversions.sql` (19/19), `phase4_notifications.sql` (11/11),
-`phase4_replenishment.sql` (16/16) and `phase1_smoke.sql` (17/17) against the dev
-project; `supabase db lint`
+`phase4_replenishment.sql` (16/16), `purchase_invoices_smoke.sql` (11/11) and
+`phase1_smoke.sql` (17/17) against the dev project; `supabase db lint`
 clean; app gates (typecheck, lint, format,
 unit tests, build) pass. Transfer and admin screens are not yet browser-tested
 (Playwright still pending).
@@ -35,7 +48,7 @@ the notification centre and replenishment are done. Full-count location freeze
 and blind count entry remain deferred. pgTAP remains blocked by missing Docker.
 Public self-signup is disabled; the first owner is bootstrapped in the Supabase
 Dashboard, then staff accounts are created from the admin console.
-Last updated: 2026-12-19.
+Last updated: 2026-12-20 (staff usernames and password reset added).
 
 ## Blockers
 
@@ -143,14 +156,29 @@ receive → see balances and movements → approved adjustment.
 - [x] App shell per `DESIGN.md`; Overview with real counts only.
 - [x] Sidebar navigation; list pages with tables and an "Add" button that opens a
       dedicated form page (locations, products, variants, stock postings, transfers).
-- [x] Product-centric catalogue: product list/detail, multiple variants per product,
-      add variant with barcode + first batch.
-- [x] Catalogue edit: item (SKU) and product details, add barcode, add batch.
-      Catalogue is flattened — every SKU is presented as a product (one variant per
-      product row in the database); the variant hierarchy is not exposed in the UI.
+- [x] Product-centric catalogue flattened to one product = one SKU (Phase 1.7):
+      one product per catalogue row, a single product/SKU details form, barcode
+      and batch panels, and no add-variant or SKU-level status UI.
+      `update_catalog_item` saves the product and its SKU in one transaction;
+      a unique index enforces one SKU per product; `create_product_variant` is
+      dropped. A backfill created the SKU for the product that lacked one.
+- [x] Catalogue management (Phase 1.6/1.7): `/catalogue` has one flat Products
+      table (no tabs or grouping), URL-driven search over SKU/product/shade/
+      size/barcode, brand, category, status and tracking filters, 25-row paging,
+      row edit links, MRP and batch/barcode summaries, per-product stock totals
+      (inventory-permission gated) and Brand/Category columns with filters.
+      Archive/restore via `set_catalog_status` RPC (blocked while stock, active
+      reservations or open transfers exist; product archive/restore cascades to
+      its SKU). Archived items are hidden by the default active status filter.
+      `listCatalogView` is the lean list query; `listCatalog` stays for stock
+      option pickers. Import creates one product per row and rejects duplicate
+      product names, SKUs and barcodes instead of merging into an existing
+      product.
 - [x] CSV/XLSX import with preview, validation, duplicate detection, error report
       (`/catalogue/import`, `xlsx` parser, `importCatalogItems` service).
 - [x] Stock overview (location-filtered, batch-aware) and movement history.
+      Product movement history shows signed transfer directions; external legs
+      are shown once per reference and internal in-transit location legs hidden.
 - [x] Opening stock, manual receipt, adjustment (reason required) as separate pages.
 - [x] Transfers: `post_transfer` RPC writes paired dispatch/receipt ledger rows with
       source/destination in one transaction; transfer list via `transfer_log` view.
@@ -185,8 +213,14 @@ No inventory increase from POs; only posted GRNs. Weighted-average cost update o
 receipt (see decision D6).
 
 - [x] Schema + RLS + permissions migrations (`20261203001300`–`01500`).
-- [x] Atomic RPCs: requisition/PO create+transition, GRN create+post, return
-      create+post, with idempotency, locking, over-receipt/over-return guards.
+- [x] Atomic RPCs: requisition/PO create+transition, GRN/direct purchase invoice
+      create+post, return create+post, with idempotency, locking,
+      over-receipt/over-return and duplicate supplier-invoice guards.
+- [x] Direct purchase invoices (no PO): draft create/cancel, atomic post through
+      the shared receipt engine, supplier invoice number/date, duplicate guard,
+      batch/expiry, landed cost and price history; direct invoice returns,
+      including non-batch products. Verified by `purchase_invoices_smoke.sql`
+      (11/11) and unit tests.
 - [x] Accepted → `sellable`, damaged → `damaged`; landed cost allocation by value
       or qty; weighted-average cost and `price_history` from accepted receipts.
 - [x] Server layer (`src/modules/procurement/*`) and procurement UI pages.
@@ -412,9 +446,13 @@ running SQL, without exposing the service key to the browser.
 - [x] Separate `(admin)` route group at `/admin` with its own shell; gated by
       `admin.roles` (owner/super admin). Non-admins are redirected to `/`; the
       Admin link appears only for them in the desktop and mobile nav.
-- [x] Staff list (name, email, type, locations, active) and create form with an
-      Admin/User account type. Admin maps to `super_admin`; User takes one
+- [x] Staff list (name, username, type, locations, active) and create form with
+      an Admin/User account type. Admin maps to `super_admin`; User takes one
       business role. Admin sets a temporary password (12–72 chars).
+- [x] Staff sign in with a username; `profiles.username` is unique case-
+      insensitively and new auth users use `username@STAFF_EMAIL_DOMAIN`
+      (`staff.tms.local` by default). Existing real-email accounts still sign in
+      with their email. Editing a staff member can reset their password.
 - [x] Edit name/role/locations/active. Deactivation updates `profiles.is_active`
       and applies a Supabase sign-in ban; activation removes the ban. Owner and
       multi-role accounts are shown as SQL-managed and are not editable here.
@@ -439,7 +477,8 @@ running SQL, without exposing the service key to the browser.
 
 - The first owner (and any recovery owner) is still bootstrapped in the Supabase
   Dashboard + SQL. Multi-role accounts stay SQL-managed.
-- No email invites, password reset, permanent delete, audit viewer or bulk import.
+- No email invites, self-service password reset, permanent delete, audit viewer
+  or bulk import. Admins can reset a staff password from the edit screen.
 - Deactivation bans new sign-ins/refreshes, but an already-issued access token
   keeps its read access until it expires; stock RPCs already reject inactive
   users via `app.is_active_user()`.
@@ -766,12 +805,104 @@ Goal: real reports over the ledger with exports, and no invented sales metrics.
 - [ ] Reporting reads are capped (5,000 balances, 5,000 movements per export);
       very large networks will need keyset pagination or SQL-side aggregation.
 
+### Phase 5.3 — Native POS (built)
+
+- [x] Migration `20261203003400_pos.sql`: `pos_settings`, `pos_shifts`,
+      `pos_cash_movements`, `sales`, `sale_lines`, `sale_line_allocations`,
+      `sale_tenders`, `sales_returns`, `sale_return_lines`,
+      `sale_return_tenders`; RLS read-only to staff except `pos_settings`;
+      permissions `pos.read/sell/shift/discount/price_override/void/refund/settings`.
+- [x] Atomic RPCs: `open_pos_shift`, `record_pos_cash_movement`, `close_pos_shift`,
+      `complete_sale`, `void_sale`, `create_sale_return`,
+      `get_pos_shift_summary`; one open shift per location; FEFO allocation;
+      expired batches ineligible; void only for the open shift with no returns;
+      returns restock original batches (expired stock lands in `expired`);
+      expected drawer cash = float + cash sales − cash refunds + pay-ins − pay-outs.
+- [x] Screens: `/pos` terminal (search/scan, cart, split tenders, customer),
+      `/pos/sales` (today/month/avg/refund metrics, collections split, New sale),
+      `/pos/sales/new` (billbook-style billing form),
+      `/pos/sales/[id]` (receipt, print, void, return),
+      `/pos/shift` (simplified drawer reconciliation, cash in/out, close shift,
+      collapsed history), `/pos/settings`; nav entries and command palette;
+      error/permission mappings.
+- [x] Migration `20261203003500_pos_sales_metrics.sql`: read-only
+      `get_pos_sales_metrics` RPC (IST today/month, tenders, refunds, averages)
+      for the sales metrics strip.
+- [x] Migration `20261203003600_crm_customers.sql`: location-scoped `customers`
+      (name, phone, GSTIN; unique phone per location when present), read-only RLS
+      for POS staff with location access, `sales.customer_id`, and transactional
+      `complete_sale_with_customer` wrapper that saves a new customer or reuses
+      an existing one (duplicate phone refused) atomically with `complete_sale`.
+      POS terminal and billbook form have customer search / walk-in selection /
+      new-customer entry. CRM history UI, customer editing and follow-ups are not
+      built yet.
+- [x] Migrations `20261203003700_pos_stations.sql`,
+      `20261203003800_fix_pos_station_session.sql` and
+      `20261203003900_admin_station_location.sql`: multiple passcode-gated POS
+      stations per location, bcrypt secrets and hashed 12-hour sessions in the
+      private schema, five-attempt/five-minute lockout, station-gated POS
+      wrappers, admin station CRUD (including moving a station to another
+      location), `/admin/stations` screens and a centred station unlock gate.
+      One shared shift/drawer per location; `sales.station_id` records the
+      terminal.
+- [x] Migration `20261203004000_pos_partial_payment.sql`: `sales.paid_total` and
+      `sales.due_total` with `paid_total + due_total = grand_total`; tenders may
+      be below (never above) the total; an unpaid balance requires a customer;
+      returns are blocked while a balance is due. POS terminal and bill form
+      show editable payments, Paid/Due totals, and an always-visible discount
+      column (editable only with `pos.discount`).
+- [x] Migration `20261203004600_shift_summary_due.sql`: shift summary adds
+      `sales_paid` and `sales_due`, keeping expected cash cash-only. `/pos/shift`
+      shows total sales, collected cash/UPI/card, unpaid due and refunds by
+      tender, with explanatory subtext removed.
+- [x] Migrations `20261203004700_pos_shift_quantity.sql` and
+      `20261203004800_shift_history_live_expected.sql`: shift summary/history
+      include `quantity_sold`; history RPC reports transaction and quantity
+      totals with live expected cash for open shifts. Closing a shift redirects
+      to its read-only printable receipt (`/pos/shift/[id]`) with total sales,
+      cash/UPI/card/unpaid, transactions, quantity sold and drawer reconciliation;
+      `/pos/shift` shows transaction/quantity counts and links closed shifts to
+      receipts.
+- [x] Migration `20261203004200_pos_dashboard.sql` (+ fix
+      `20261203004300_fix_pos_dashboard.sql`): `get_pos_dashboard` aggregates
+      daily POS revenue, payment mix, top products, branch sales, recent sales
+      and open shifts. `/dashboard` now combines those with online-order totals,
+      status/payment charts and the existing inventory health sections.
+- [x] Decision: GST is inclusive per line (taxable = round(net / (1 + rate/100), 2),
+      GST = net − taxable); invoice-level round-off is not implemented.
+- [x] Migration `20261203004400_batch_pricing.sql`: optional
+      `product_batches.selling_price`, validated/audited in `add_variant_batch`;
+      `complete_sale` accepts optional line `batch_id`, restricts allocation to
+      that batch and prices from the selected batch. POS terminal and bill form
+      show batch/expiry/price, offer a batch chooser for scans matching multiple
+      batches, and send the selected batch id.
+- [x] Decision: with a named batch, catalog price falls back from that batch's
+      `selling_price` to variant selling price, product selling price, variant
+      MRP and product MRP; without it the variant selling price comes first.
+      Any difference from the catalog price needs `pos.price_override`.
+- [x] Verified: `supabase/tests/pos_smoke.sql` 108/108; unit tests for totals; new `/reports/sales` and `/reports/item-sales` pages added.
+      payment/due parsing, batch selection parsing, price fallback, passcodes and
+      customer form parsing; typecheck, lint, format and build pass.
+- [ ] Browser/Playwright verification of POS screens and printed receipt layout.
+- [ ] Due-balance collection screen and customer credit limits are not built.
+- [ ] Offline queue, card terminal integration, e-receipt delivery, cash
+      denomination count and shift handover signatures are not built.
+- [ ] Sales-dependent reports (fast/slow movers, turnover) can now draw on
+      native sales but are not built yet.
+
 ### Phase 5.2 — Integrations (not started)
 
 E-commerce/POS/HRM adapters (CSV first), external product mappings, inbound
 `integration_events` with idempotency, an outbox with leases and retries, and
 reconciliation. Blocked on a verified external endpoint and credentials; no
 adapter is written against an invented API.
+
+### App routing (built)
+
+The signed-in overview moved from `/` to `/dashboard`; `/` is now a public
+landing page, and the proxy allows it unauthenticated while every other app route
+still redirects to `/sign-in`. All in-app links, permission redirects and the
+post-sign-in destination use `/dashboard`.
 
 ## Phase 6 — Production hardening
 

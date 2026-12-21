@@ -43,6 +43,9 @@ export type BalanceRow = {
   batchNo: string | null;
   expiryDate: string | null;
   batchId: string | null;
+  productId: string | null;
+  sellingPrice: number | null;
+  hasBatchPriceOverride: boolean;
 };
 
 export type MovementRow = {
@@ -81,7 +84,7 @@ export type TransferRow = {
 };
 
 const movementSelect =
-  "id, movement_group_id, movement_type, signed_qty, classification, created_at, reference_no, reason, locations!inventory_movements_location_id_fkey(name), source:locations!inventory_movements_source_location_id_fkey(name), destination:locations!inventory_movements_destination_location_id_fkey(name), product_variants(sku, name), product_batches(batch_no)";
+  "id, movement_group_id, movement_type, signed_qty, classification, created_at, reference_no, reason, locations!inventory_movements_location_id_fkey!inner(name, is_system), source:locations!inventory_movements_source_location_id_fkey(name), destination:locations!inventory_movements_destination_location_id_fkey(name), product_variants(sku, name), product_batches(batch_no)";
 
 function mapMovement(row: {
   id: string;
@@ -92,7 +95,7 @@ function mapMovement(row: {
   created_at: string;
   reference_no: string | null;
   reason: string | null;
-  locations: Nested<{ name: string }>;
+  locations: Nested<{ name: string; is_system: boolean }>;
   source: Nested<{ name: string }>;
   destination: Nested<{ name: string }>;
   product_variants: Nested<{ sku: string; name: string }>;
@@ -129,7 +132,7 @@ export type BalanceSnapshot = {
 };
 
 const balanceSelect =
-  "id, variant_id, location_id, batch_id, bin_id, on_hand_qty, reserved_qty, avg_unit_cost, classification, locations(code, name), product_variants(sku, name, products(name)), product_batches(batch_no, expiry_date)";
+  "id, variant_id, location_id, batch_id, bin_id, on_hand_qty, reserved_qty, avg_unit_cost, classification, locations(code, name), product_variants(sku, name, product_id, mrp, selling_price, products(name, mrp, selling_price)), product_batches(batch_no, expiry_date, selling_price)";
 
 const BALANCE_PAGE_SIZE = 1000;
 
@@ -149,20 +152,43 @@ type BalanceDbRow = {
   product_variants: Nested<{
     sku: string;
     name: string;
-    products: Nested<{ name: string }>;
+    product_id?: string | null;
+    mrp?: number | string | null;
+    selling_price?: number | string | null;
+    products: Nested<{
+      name: string;
+      mrp?: number | string | null;
+      selling_price?: number | string | null;
+    }>;
   }>;
   product_batches: Nested<{
     batch_no: string | null;
     expiry_date: string | null;
+    selling_price?: number | string | null;
   }>;
   batch_id: string | null;
 };
+
+function toNullableNumber(
+  value: number | string | null | undefined,
+): number | null {
+  if (value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
 
 function mapBalance(row: BalanceDbRow): BalanceRow {
   const location = one(row.locations);
   const variant = one(row.product_variants);
   const product = one(variant?.products ?? null);
   const batch = one(row.product_batches);
+  const batchPrice = toNullableNumber(batch?.selling_price);
+  const sellingPrice =
+    batchPrice ??
+    toNullableNumber(variant?.selling_price) ??
+    toNullableNumber(product?.selling_price) ??
+    toNullableNumber(variant?.mrp) ??
+    toNullableNumber(product?.mrp);
 
   return {
     id: row.id,
@@ -181,6 +207,9 @@ function mapBalance(row: BalanceDbRow): BalanceRow {
     batchNo: batch?.batch_no ?? null,
     expiryDate: batch?.expiry_date ?? null,
     batchId: row.batch_id ?? null,
+    productId: variant?.product_id ?? null,
+    sellingPrice,
+    hasBatchPriceOverride: batchPrice !== null,
   };
 }
 
@@ -189,18 +218,24 @@ function mapBalance(row: BalanceDbRow): BalanceRow {
  * screen's totals are not silently cut to the first 200 rows. Stops at
  * BALANCE_READ_LIMIT and says so.
  */
-export async function listBalances(): Promise<BalanceSnapshot> {
+export async function listBalances(
+  locationId?: string | null,
+): Promise<BalanceSnapshot> {
   const supabase = await createClient();
   const rows: BalanceRow[] = [];
 
   for (let from = 0; from < BALANCE_READ_LIMIT; from += BALANCE_PAGE_SIZE) {
     const to = Math.min(from + BALANCE_PAGE_SIZE, BALANCE_READ_LIMIT) - 1;
-    const { data, error } = await supabase
+    let query = supabase
       .from("inventory_balances")
       .select(balanceSelect)
       .order("updated_at", { ascending: false })
       .order("id")
       .range(from, to);
+    if (locationId) {
+      query = query.eq("location_id", locationId);
+    }
+    const { data, error } = await query;
 
     if (error) throw fromDbError(error);
 
@@ -269,6 +304,7 @@ export async function listMovements(): Promise<MovementRow[]> {
   const { data, error } = await supabase
     .from("inventory_movements")
     .select(movementSelect)
+    .eq("locations.is_system", false)
     .order("created_at", { ascending: false })
     .limit(100);
 
@@ -354,7 +390,8 @@ export async function listMovementsPage(opts: {
 
   let query = supabase
     .from("inventory_movements")
-    .select(movementSelect, { count: "exact" });
+    .select(movementSelect, { count: "exact" })
+    .eq("locations.is_system", false);
 
   if (opts.locationId) query = query.eq("location_id", opts.locationId);
   if (opts.movementType) {
@@ -396,16 +433,21 @@ export async function listMovementsPage(opts: {
 
 export async function listMovementsForVariants(
   variantIds: string[],
+  locationId?: string | null,
+  limit: number | null = 200,
 ): Promise<MovementRow[]> {
   if (variantIds.length === 0) return [];
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("inventory_movements")
     .select(movementSelect)
-    .in("variant_id", variantIds)
-    .order("created_at", { ascending: false })
-    .limit(200);
+    .eq("locations.is_system", false)
+    .in("variant_id", variantIds);
+  if (locationId) query = query.eq("location_id", locationId);
+  query = query.order("created_at", { ascending: false });
+  if (limit !== null) query = query.limit(limit);
+  const { data, error } = await query;
 
   if (error) throw fromDbError(error);
 
@@ -421,15 +463,20 @@ export async function listMovementFlow(
   fromIso: string,
   toIso: string,
   limit = 2000,
+  locationId?: string | null,
 ): Promise<{ rows: MovementFlowRow[]; truncated: boolean }> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("inventory_movements")
     .select("created_at, movement_type, signed_qty, product_variants(sku)")
     .gte("created_at", fromIso)
     .lt("created_at", toIso)
     .order("created_at", { ascending: false })
     .limit(limit + 1);
+  if (locationId) {
+    query = query.eq("location_id", locationId);
+  }
+  const { data, error } = await query;
 
   if (error) throw fromDbError(error);
 

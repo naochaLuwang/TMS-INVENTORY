@@ -7,121 +7,102 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  Clock,
+  Globe,
   LayoutDashboard,
   MapPin,
   Package,
+  ReceiptText,
+  ScanLine,
+  Settings,
   Shield,
   ShoppingCart,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Capability } from "@/lib/auth/viewer";
+import { canAccessModule } from "@/lib/auth/modules";
 
 type NavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Visible when the viewer holds any one of these permissions. */
-  permissions?: Capability[];
 };
 
 const baseGroups: { label: string; items: NavItem[] }[] = [
   {
     label: "Overview",
     items: [
-      { href: "/", label: "Overview", icon: LayoutDashboard },
+      { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
       { href: "/notifications", label: "Notifications", icon: Bell },
     ],
   },
   {
     label: "Inventory",
     items: [
-      {
-        href: "/catalogue",
-        label: "Products",
-        icon: Package,
-        permissions: ["catalog.read"],
-      },
-      {
-        href: "/stock",
-        label: "Stock",
-        icon: Boxes,
-        permissions: ["inventory.read"],
-      },
+      { href: "/catalogue", label: "Products", icon: Package },
+      { href: "/stock", label: "Stock", icon: Boxes },
+    ],
+  },
+  {
+    label: "Point of sale",
+    items: [
+      { href: "/pos", label: "Terminal", icon: ScanLine },
+      { href: "/pos/sales", label: "POS sales", icon: ReceiptText },
+      { href: "/pos/shift", label: "POS shift", icon: Clock },
+      { href: "/pos/settings", label: "Receipt settings", icon: Settings },
     ],
   },
   {
     label: "Operations",
     items: [
-      {
-        href: "/procurement",
-        label: "Procurement",
-        icon: ShoppingCart,
-        permissions: ["procurement.read"],
-      },
-      {
-        href: "/transfers",
-        label: "Transfers",
-        icon: ArrowLeftRight,
-        permissions: [
-          "inventory.transfer",
-          "transfer.request",
-          "transfer.approve",
-        ],
-      },
-      {
-        href: "/reports",
-        label: "Reports",
-        icon: BarChart3,
-        permissions: ["inventory.read"],
-      },
+      { href: "/procurement", label: "Procurement", icon: ShoppingCart },
+      { href: "/transfers", label: "Transfers", icon: ArrowLeftRight },
+      { href: "/reports", label: "Reports", icon: BarChart3 },
+      { href: "/online-orders", label: "Online orders", icon: Globe },
     ],
   },
   {
     label: "Settings",
     items: [
-      {
-        href: "/locations",
-        label: "Locations",
-        icon: MapPin,
-        permissions: ["locations.read"],
-      },
-      {
-        href: "/admin",
-        label: "Admin",
-        icon: Shield,
-        permissions: ["admin.roles"],
-      },
+      { href: "/locations", label: "Locations", icon: MapPin },
+      { href: "/admin", label: "Admin", icon: Shield },
     ],
   },
 ];
 
 function isActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function isVisible(item: NavItem, permissions: Capability[]) {
-  if (!item.permissions) return true;
-  return item.permissions.some((permission) =>
-    permissions.includes(permission),
-  );
-}
-
-export function SidebarNav({ permissions }: { permissions: Capability[] }) {
+export function SidebarNav({
+  permissions,
+  collapsed = false,
+}: {
+  permissions: Capability[];
+  collapsed?: boolean;
+}) {
   const pathname = usePathname();
   const groups = baseGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => isVisible(item, permissions)),
+      items: group.items.filter((item) =>
+        canAccessModule(permissions, item.href),
+      ),
     }))
     .filter((group) => group.items.length > 0);
 
   return (
-    <nav aria-label="Main" className="space-y-5 px-3">
+    <nav
+      aria-label="Main"
+      className={collapsed ? "space-y-4 px-2" : "space-y-5 px-3"}
+    >
       {groups.map((group) => (
         <div key={group.label}>
-          <p className="text-muted-foreground/80 px-2 pb-1.5 text-[10px] font-semibold tracking-[0.14em] uppercase">
-            {group.label}
-          </p>
+          {!collapsed ? (
+            <p className="text-muted-foreground/80 px-2 pb-1.5 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              {group.label}
+            </p>
+          ) : null}
           <ul className="space-y-0.5">
             {group.items.map((item) => {
               const active = isActive(pathname, item.href);
@@ -130,8 +111,11 @@ export function SidebarNav({ permissions }: { permissions: Capability[] }) {
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    title={collapsed ? item.label : undefined}
                     aria-current={active ? "page" : undefined}
-                    className={`relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] transition-colors ${
+                    className={`relative flex items-center rounded-md py-2 text-[13px] transition-colors ${
+                      collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"
+                    } ${
                       active
                         ? "bg-surface-muted text-foreground font-medium"
                         : "text-muted-foreground hover:bg-surface-muted/70 hover:text-foreground"
@@ -149,7 +133,9 @@ export function SidebarNav({ permissions }: { permissions: Capability[] }) {
                       }`}
                       aria-hidden
                     />
-                    {item.label}
+                    <span className={collapsed ? "sr-only" : undefined}>
+                      {item.label}
+                    </span>
                   </Link>
                 </li>
               );

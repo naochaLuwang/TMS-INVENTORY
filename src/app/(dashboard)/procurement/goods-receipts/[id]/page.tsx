@@ -75,7 +75,7 @@ export default async function GoodsReceiptDetailPage({
   const viewer = await requireCapability("procurement.read");
   const { id } = await params;
   const receipt = await getGoodsReceipt(id);
-  if (!receipt) notFound();
+  if (!receipt || receipt.source !== "po_receipt") notFound();
 
   return (
     <div className="space-y-5">

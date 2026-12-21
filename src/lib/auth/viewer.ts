@@ -27,6 +27,14 @@ export const CAPABILITIES = [
   "inventory.transfer",
   "locations.read",
   "locations.write",
+  "pos.discount",
+  "pos.price_override",
+  "pos.read",
+  "pos.refund",
+  "pos.sell",
+  "pos.settings",
+  "pos.shift",
+  "pos.void",
   "procurement.approve",
   "procurement.read",
   "procurement.receive",
@@ -104,6 +112,6 @@ export async function requireCapability(
   permission: Capability,
 ): Promise<Viewer> {
   const viewer = await getViewer();
-  if (!can(viewer, permission)) redirect("/");
+  if (!can(viewer, permission)) redirect("/dashboard");
   return viewer;
 }

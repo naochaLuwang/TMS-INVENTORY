@@ -113,7 +113,7 @@ export default async function TransferDetailPage({
       "transfer.approve",
     ])
   ) {
-    redirect("/");
+    redirect("/dashboard");
   }
   if (!transfer) notFound();
 

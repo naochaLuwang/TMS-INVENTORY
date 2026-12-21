@@ -4,13 +4,18 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { CommandPalette } from "./command-palette";
+import { BrandLockup } from "./brand";
+import { ThemeToggle } from "./theme-toggle";
+import type { Capability } from "@/lib/auth/viewer";
 
 export function TopBar({
-  email,
+  accountLabel,
   accountSlot,
+  permissions,
 }: {
-  email: string;
+  accountLabel: string;
   accountSlot: ReactNode;
+  permissions: Capability[];
 }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -30,10 +35,10 @@ export function TopBar({
       <header className="border-border bg-surface/85 sticky top-0 z-20 border-b backdrop-blur">
         <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
           <Link
-            href="/"
+            href="/dashboard"
             className="text-[13px] font-semibold tracking-tight lg:hidden"
           >
-            TMS Inventory
+            <BrandLockup />
           </Link>
 
           <button
@@ -59,8 +64,9 @@ export function TopBar({
 
           <div className="ml-auto flex min-w-0 items-center gap-2.5">
             <span className="text-muted-foreground hidden max-w-[220px] truncate text-[12px] sm:inline">
-              {email}
+              @{accountLabel}
             </span>
+            <ThemeToggle />
             {accountSlot}
           </div>
         </div>
@@ -69,6 +75,7 @@ export function TopBar({
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
+        permissions={permissions}
       />
     </>
   );

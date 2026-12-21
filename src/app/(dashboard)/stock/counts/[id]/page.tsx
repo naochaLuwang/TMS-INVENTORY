@@ -110,7 +110,7 @@ export default async function CountDetailPage({
   const { id } = await params;
   const viewer = await getViewer();
   if (!canAny(viewer, ["inventory.count", "inventory.count.approve"])) {
-    redirect("/");
+    redirect("/dashboard");
   }
 
   const count = await getCount(id);

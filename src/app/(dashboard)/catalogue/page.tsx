@@ -1,113 +1,457 @@
 import Link from "next/link";
+import { ChevronDown, Pencil } from "lucide-react";
 import { can, requireCapability } from "@/lib/auth/viewer";
-import { listCatalog } from "@/modules/catalog/server";
-import { formatDate } from "@/lib/format";
+import { listCatalogView } from "@/modules/catalog/server";
+import { listBalances } from "@/modules/inventory/server";
+import { formatMoney } from "@/lib/format";
+import {
+  CATALOG_PAGE_SIZE,
+  filterCatalogRows,
+  sortCatalogRows,
+  type CatalogRow,
+} from "@/lib/catalog-view";
+import { pageOf } from "@/lib/stock-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { buttonLinkClass, secondaryLinkClass } from "@/components/shared/form";
+import { Pager } from "@/components/ui/pager";
+import { BarcodeGraphic } from "@/components/ui/barcode";
+import {
+  buttonLinkClass,
+  primaryButtonClass,
+  secondaryLinkClass,
+  selectClass,
+} from "@/components/shared/form";
+import { CatalogueSearch } from "./catalogue-search";
 
-type CatalogRow = Awaited<ReturnType<typeof listCatalog>>[number];
+function firstParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
 
-const columns: Column<CatalogRow>[] = [
-  {
-    key: "sku",
-    header: "SKU",
-    primary: true,
-    cell: (row) => (
-      <Link
-        href={`/catalogue/${row.id}`}
-        className="font-mono text-[12.5px] font-medium hover:underline"
-      >
-        {row.sku}
-      </Link>
-    ),
-  },
-  {
-    key: "product",
-    header: "Product",
-    cell: (row) => (
-      <div className="min-w-0">
-        <p className="truncate font-medium">
-          <Link href={`/catalogue/${row.id}`} className="hover:underline">
-            {row.name}
-          </Link>
-        </p>
-        {row.name !== row.productName ? (
-          <p className="text-muted-foreground truncate text-[11.5px]">
+function CatalogueFilterFields({
+  idPrefix,
+  brandOptions,
+  categoryOptions,
+  brand,
+  category,
+  status,
+  tracking,
+}: {
+  idPrefix: string;
+  brandOptions: string[];
+  categoryOptions: string[];
+  brand: string;
+  category: string;
+  status: string;
+  tracking: string;
+}) {
+  return (
+    <>
+      <div className="w-full space-y-1.5 sm:w-40">
+        <label
+          htmlFor={`${idPrefix}-brand`}
+          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+        >
+          Brand
+        </label>
+        <select
+          id={`${idPrefix}-brand`}
+          name="brand"
+          defaultValue={brand}
+          className={selectClass}
+        >
+          <option value="">All brands</option>
+          {brandOptions.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="w-full space-y-1.5 sm:w-40">
+        <label
+          htmlFor={`${idPrefix}-category`}
+          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+        >
+          Category
+        </label>
+        <select
+          id={`${idPrefix}-category`}
+          name="category"
+          defaultValue={category}
+          className={selectClass}
+        >
+          <option value="">All categories</option>
+          {categoryOptions.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="w-full space-y-1.5 sm:w-32">
+        <label
+          htmlFor={`${idPrefix}-status`}
+          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+        >
+          Status
+        </label>
+        <select
+          id={`${idPrefix}-status`}
+          name="status"
+          defaultValue={status === "" ? "all" : status}
+          className={selectClass}
+        >
+          <option value="active">Active</option>
+          <option value="archived">Archived</option>
+          <option value="all">All</option>
+        </select>
+      </div>
+      <div className="w-full space-y-1.5 sm:w-36">
+        <label
+          htmlFor={`${idPrefix}-tracking`}
+          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+        >
+          Tracking
+        </label>
+        <select
+          id={`${idPrefix}-tracking`}
+          name="tracking"
+          defaultValue={tracking}
+          className={selectClass}
+        >
+          <option value="">All tracking</option>
+          <option value="batches">Batch tracked</option>
+          <option value="expiry">Expiry tracked</option>
+        </select>
+      </div>
+    </>
+  );
+}
+
+type CatalogHrefParams = {
+  q: string;
+  brand: string;
+  category: string;
+  status: string;
+  tracking: string;
+  page: number;
+};
+
+function catalogueHref(params: CatalogHrefParams) {
+  const search = new URLSearchParams();
+  if (params.q) search.set("q", params.q);
+  if (params.brand) search.set("brand", params.brand);
+  if (params.category) search.set("category", params.category);
+  if (params.status === "") search.set("status", "all");
+  else if (params.status !== "active") search.set("status", params.status);
+  if (params.tracking) search.set("tracking", params.tracking);
+  if (params.page > 1) search.set("page", String(params.page));
+  const query = search.toString();
+  return query ? `/catalogue?${query}` : "/catalogue";
+}
+
+export default async function CataloguePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const viewer = await requireCapability("catalog.read");
+  const canWrite = can(viewer, "catalog.write");
+  const canReadStock = can(viewer, "inventory.read");
+  const params = await searchParams;
+
+  const q = (firstParam(params.q) ?? "").trim();
+  const brand = (firstParam(params.brand) ?? "").trim();
+  const category = (firstParam(params.category) ?? "").trim();
+  const rawStatus = firstParam(params.status);
+  const status =
+    rawStatus === "all" ? "" : rawStatus === "archived" ? "archived" : "active";
+  const rawTracking = firstParam(params.tracking);
+  const tracking =
+    rawTracking === "batches" || rawTracking === "expiry" ? rawTracking : "";
+  const pageParam = Number.parseInt(firstParam(params.page) ?? "1", 10);
+  const requestedPage =
+    Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+
+  const [rows, balanceSnapshot] = await Promise.all([
+    listCatalogView(),
+    canReadStock
+      ? listBalances()
+      : Promise.resolve({ rows: [], truncated: false }),
+  ]);
+  const stockByVariant = new Map<
+    string,
+    { onHand: number; reserved: number }
+  >();
+  for (const balance of balanceSnapshot.rows) {
+    if (balance.classification !== "sellable") continue;
+    const total = stockByVariant.get(balance.variantId) ?? {
+      onHand: 0,
+      reserved: 0,
+    };
+    total.onHand += balance.onHand;
+    total.reserved += balance.reserved;
+    stockByVariant.set(balance.variantId, total);
+  }
+  const brandOptions = [
+    ...new Set(rows.map((row) => row.brandName).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b));
+  const categoryOptions = [
+    ...new Set(rows.map((row) => row.categoryName).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b));
+
+  const filtered = filterCatalogRows(rows, {
+    term: q,
+    brand,
+    category,
+    status,
+    tracking,
+  });
+  const skus = pageOf(
+    sortCatalogRows(filtered),
+    requestedPage,
+    CATALOG_PAGE_SIZE,
+  );
+
+  const base = { q, brand, category, status, tracking };
+  const hasFilters =
+    q !== "" ||
+    brand !== "" ||
+    category !== "" ||
+    status !== "active" ||
+    tracking !== "";
+  const filterCount = [
+    brand,
+    category,
+    status !== "active" ? status || "all" : "",
+    tracking,
+  ].filter(Boolean).length;
+  const resetHref = "/catalogue";
+
+  const columns: Column<CatalogRow>[] = [
+    {
+      key: "product",
+      header: "Product",
+      primary: true,
+      cell: (row) => (
+        <div className="min-w-0">
+          <Link
+            href={`/catalogue/${row.id}`}
+            className="text-[13px] font-medium hover:underline"
+          >
             {row.productName}
+          </Link>
+          <p className="text-muted-foreground mt-0.5 font-mono text-[11px]">
+            {row.sku}
           </p>
+          {row.name !== row.productName ? (
+            <p className="text-muted-foreground truncate text-[11.5px]">
+              {row.name}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "barcode",
+      header: "Barcode",
+      cell: (row) =>
+        row.barcodes.length === 0 ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <div className="max-w-[170px]">
+            <BarcodeGraphic value={row.barcodes[0] ?? ""} />
+            {row.barcodes.length > 1 ? (
+              <p className="text-muted-foreground mt-0.5 text-center text-[10px]">
+                +{row.barcodes.length - 1} more
+              </p>
+            ) : null}
+          </div>
+        ),
+    },
+    {
+      key: "brand",
+      header: "Brand",
+      cell: (row) =>
+        row.brandName ? (
+          <span className="bg-accent-soft text-accent-foreground rounded-full px-2 py-0.5 text-[10.5px] font-semibold">
+            {row.brandName}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      key: "category",
+      header: "Category",
+      cell: (row) =>
+        row.categoryName ? (
+          <span className="bg-surface-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10.5px] font-medium">
+            {row.categoryName}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      key: "mrp",
+      header: "MRP",
+      align: "right",
+      cell: (row) =>
+        row.mrp == null ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          formatMoney(row.mrp)
+        ),
+    },
+    ...(canReadStock
+      ? [
+          {
+            key: "stock",
+            header: "Stock",
+            align: "right" as const,
+            cell: (row: CatalogRow) => {
+              const total = stockByVariant.get(row.id);
+              return (
+                <div>
+                  <p className="font-medium tabular-nums">
+                    {total?.onHand ?? 0}
+                  </p>
+                  {total?.reserved ? (
+                    <p className="text-muted-foreground text-[10px] tabular-nums">
+                      {total.reserved} reserved
+                    </p>
+                  ) : null}
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
+    ...(canWrite
+      ? [
+          {
+            key: "actions",
+            header: "",
+            align: "right" as const,
+            cell: (row: CatalogRow) => (
+              <Link
+                href={`/catalogue/${row.id}/edit`}
+                aria-label={`Edit ${row.productName}`}
+                title="Edit product"
+                className="text-accent-foreground border-border hover:bg-surface-muted inline-flex size-8 items-center justify-center rounded-md border"
+              >
+                <Pencil className="size-3.5" aria-hidden />
+              </Link>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  const mobileRow = (row: CatalogRow) => (
+    <div className="flex items-start gap-3 px-4 py-4">
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/catalogue/${row.id}`}
+            className="truncate text-[14px] font-semibold hover:underline"
+          >
+            {row.productName}
+          </Link>
+        </div>
+        <p className="text-muted-foreground font-mono text-[11px]">{row.sku}</p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {row.brandName ? (
+            <span className="inline-flex items-center gap-1">
+              <span className="text-muted-foreground text-[9.5px] font-medium tracking-[0.08em] uppercase">
+                Brand
+              </span>
+              <span className="bg-accent-soft text-accent-foreground rounded-full px-2 py-0.5 text-[10.5px] font-semibold">
+                {row.brandName}
+              </span>
+            </span>
+          ) : null}
+          {row.categoryName ? (
+            <span className="inline-flex items-center gap-1">
+              <span className="text-muted-foreground text-[9.5px] font-medium tracking-[0.08em] uppercase">
+                Category
+              </span>
+              <span className="bg-surface-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10.5px] font-medium">
+                {row.categoryName}
+              </span>
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+          {row.mrp != null ? (
+            <span className="font-medium tabular-nums">
+              MRP {formatMoney(row.mrp)}
+            </span>
+          ) : null}
+          {canReadStock ? (
+            <span className="font-medium tabular-nums">
+              Stock {stockByVariant.get(row.id)?.onHand ?? 0}
+              {stockByVariant.get(row.id)?.reserved ? (
+                <span className="text-muted-foreground font-normal">
+                  {" "}
+                  · {stockByVariant.get(row.id)?.reserved} reserved
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex w-28 shrink-0 flex-col items-end gap-2">
+        {row.barcodes[0] ? (
+          <BarcodeGraphic value={row.barcodes[0]} className="w-full" />
+        ) : (
+          <p className="text-muted-foreground text-right text-[10px]">
+            No barcode
+          </p>
+        )}
+        {canWrite ? (
+          <Link
+            href={`/catalogue/${row.id}/edit`}
+            aria-label={`Edit ${row.productName}`}
+            title="Edit product"
+            className="text-accent-foreground border-border hover:bg-surface-muted inline-flex size-8 items-center justify-center rounded-md border"
+          >
+            <Pencil className="size-3.5" aria-hidden />
+          </Link>
         ) : null}
       </div>
-    ),
-  },
-  {
-    key: "shade",
-    header: "Shade / size",
-    cell: (row) => (
-      <span className="text-muted-foreground">
-        {[row.shade, row.size].filter(Boolean).join(" · ") || "—"}
-      </span>
-    ),
-  },
-  {
-    key: "barcodes",
-    header: "Barcodes",
-    cell: (row) => (
-      <span className="font-mono text-[12px]">
-        {row.barcodes.join(", ") || "—"}
-      </span>
-    ),
-  },
-  {
-    key: "batches",
-    header: "Batches",
-    hideOnMobile: true,
-    cell: (row) =>
-      row.batches.length > 0 ? (
-        <span className="text-muted-foreground">
-          {row.batches
-            .map(
-              (batch) =>
-                `${batch.batchNo ?? "batch"}${
-                  batch.expiryDate ? ` · ${formatDate(batch.expiryDate)}` : ""
-                }`,
-            )
-            .join(", ")}
-        </span>
-      ) : (
-        <span className="text-muted-foreground">—</span>
-      ),
-  },
-  {
-    key: "tracking",
-    header: "Tracking",
-    cell: (row) => {
-      const tracking = [
-        row.trackBatches ? "Batches" : null,
-        row.trackExpiry ? "Expiry" : null,
-      ].filter(Boolean);
-      return tracking.length > 0 ? (
-        <span className="text-muted-foreground">{tracking.join(" · ")}</span>
-      ) : (
-        <span className="text-muted-foreground">None</span>
-      );
-    },
-  },
-];
+    </div>
+  );
 
-export default async function CataloguePage() {
-  const viewer = await requireCapability("catalog.read");
-  const items = await listCatalog();
+  const emptyTitle =
+    filtered.length === 0 && rows.length > 0
+      ? "No product matches"
+      : "No products yet";
+  const emptyDescription =
+    filtered.length === 0 && rows.length > 0
+      ? "Try another search or filter. Archived products only show when the status filter includes them."
+      : "Add a product with its first batch, or import a CSV/XLSX file.";
+  const emptyAction =
+    filtered.length === 0 && rows.length > 0 ? (
+      <Link href={resetHref} className={secondaryLinkClass}>
+        Clear filters
+      </Link>
+    ) : canWrite ? (
+      <Link href="/catalogue/new" className={buttonLinkClass}>
+        Add product
+      </Link>
+    ) : undefined;
 
   return (
     <div className="space-y-6 sm:space-y-7">
       <PageHeader
         eyebrow="Catalogue"
-        title="Products"
-        subtitle="Every SKU is a product with its own barcode, batches and movement history."
+        title="Catalogue"
+        subtitle="One product per SKU. Find it, check batches and status, and edit it in one step."
         actions={
-          can(viewer, "catalog.write") ? (
+          canWrite ? (
             <>
               <Link href="/catalogue/import" className={secondaryLinkClass}>
                 Import
@@ -120,25 +464,112 @@ export default async function CataloguePage() {
         }
       />
 
+      <div className="space-y-3">
+        <form
+          action="/catalogue"
+          method="get"
+          className="border-border bg-surface shadow-card space-y-3 rounded-lg border p-3 lg:hidden"
+        >
+          <CatalogueSearch defaultValue={q} id="catalogue-search-mobile" />
+          <details className="group border-border rounded-md border">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-[12.5px] font-medium [&::-webkit-details-marker]:hidden">
+              <span className="inline-flex items-center gap-2">
+                Filters
+                {filterCount > 0 ? (
+                  <span className="bg-accent-soft text-accent-foreground rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                    {filterCount}
+                  </span>
+                ) : null}
+              </span>
+              <ChevronDown
+                className="text-muted-foreground size-4 transition-transform group-open:rotate-180"
+                aria-hidden
+              />
+            </summary>
+            <div className="border-border flex flex-col gap-3 border-t p-3 sm:flex-row sm:flex-wrap sm:items-end">
+              <CatalogueFilterFields
+                idPrefix="catalogue-mobile"
+                brandOptions={brandOptions}
+                categoryOptions={categoryOptions}
+                brand={brand}
+                category={category}
+                status={status}
+                tracking={tracking}
+              />
+              <div className="flex items-center gap-2">
+                <button type="submit" className={primaryButtonClass}>
+                  Apply
+                </button>
+                {hasFilters ? (
+                  <Link href={resetHref} className={secondaryLinkClass}>
+                    Clear
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <form
+          action="/catalogue"
+          method="get"
+          className="border-border bg-surface shadow-card hidden flex-wrap items-end gap-2 rounded-lg border p-3 lg:flex"
+        >
+          <div className="min-w-[12rem] flex-1">
+            <CatalogueSearch defaultValue={q} id="catalogue-search-desktop" />
+          </div>
+          <CatalogueFilterFields
+            idPrefix="catalogue-desktop"
+            brandOptions={brandOptions}
+            categoryOptions={categoryOptions}
+            brand={brand}
+            category={category}
+            status={status}
+            tracking={tracking}
+          />
+          <div className="flex items-center gap-2">
+            <button type="submit" className={primaryButtonClass}>
+              Apply
+            </button>
+            {hasFilters ? (
+              <Link href={resetHref} className={secondaryLinkClass}>
+                Clear
+              </Link>
+            ) : null}
+          </div>
+        </form>
+      </div>
+
       <Panel>
         <PanelHeader
-          title="All products"
-          description={`${items.length} SKU${items.length === 1 ? "" : "s"} in the catalogue.`}
+          title="Products"
+          description={
+            skus.total === 0
+              ? "No products match these filters."
+              : `One row per product · showing ${skus.from}–${skus.to} of ${skus.total}${
+                  balanceSnapshot.truncated
+                    ? " · stock totals cover the first 5,000 balance rows"
+                    : ""
+                }`
+          }
         />
         <DataTable
           columns={columns}
-          rows={items}
+          rows={skus.items}
           getKey={(row) => row.id}
           caption="Product catalogue"
-          emptyTitle="No products yet"
-          emptyDescription="Add a product with its first batch, or import a CSV/XLSX file."
-          emptyAction={
-            can(viewer, "catalog.write") ? (
-              <Link href="/catalogue/new" className={buttonLinkClass}>
-                Add product
-              </Link>
-            ) : undefined
-          }
+          emptyTitle={emptyTitle}
+          emptyDescription={emptyDescription}
+          emptyAction={emptyAction}
+          mobileRow={mobileRow}
+          density="comfortable"
+        />
+        <Pager
+          page={skus.page}
+          pageCount={skus.pageCount}
+          total={skus.total}
+          label="products"
+          href={(next) => catalogueHref({ ...base, page: next })}
         />
       </Panel>
     </div>
