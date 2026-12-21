@@ -1,15 +1,27 @@
 import Link from "next/link";
 import { requireCapability } from "@/lib/auth/viewer";
+import { listBalances } from "@/modules/inventory/server";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getStockOptions } from "../options";
-import { AdjustmentForm } from "../stock-forms";
+import { MultiAdjustmentForm } from "./multi-adjustment-form";
 
 export default async function AdjustStockPage() {
   await requireCapability("inventory.adjust");
-  const { locations, catalog } = await getStockOptions();
+  const [{ locations, catalog }, balanceSnapshot] = await Promise.all([
+    getStockOptions(),
+    listBalances(),
+  ]);
+
+  const stockByLocVariant: Record<string, number> = {};
+  for (const b of balanceSnapshot.rows) {
+    if (b.classification !== "sellable") continue;
+    const key = `${b.locationId}:${b.variantId}`;
+    stockByLocVariant[key] = (stockByLocVariant[key] ?? 0) + b.onHand;
+  }
+
   const blocked =
     locations.length === 0
       ? "Create a location before adjusting stock."
@@ -18,15 +30,15 @@ export default async function AdjustStockPage() {
         : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
-        <Link href="/stock" className={backLinkClass}>
-          ← Stock
+        <Link href="/stock/adjustments" className={backLinkClass}>
+          ← Adjustments
         </Link>
         <div className="mt-2">
           <PageHeader
             title="New adjustment"
-            subtitle="Record a signed correction with a reason. It stays unposted until an approver approves it."
+            subtitle="Scan or search products to record a signed correction. It stays unposted until an approver approves it."
           />
         </div>
       </div>
@@ -40,7 +52,11 @@ export default async function AdjustStockPage() {
           <EmptyState title="Not ready to adjust" description={blocked} />
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            <AdjustmentForm locations={locations} catalog={catalog} />
+            <MultiAdjustmentForm
+              locations={locations}
+              catalog={catalog}
+              stockByLocVariant={stockByLocVariant}
+            />
           </div>
         )}
       </Panel>

@@ -28,6 +28,7 @@ export default async function ShiftReceiptPage({
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
+      <style>{`@page { size: 80mm auto; margin: 3mm 4mm; }`}</style>
       <div className="no-print flex items-center justify-between gap-3">
         <Link
           href={`/pos/shift?loc=${summary.locationId}`}
@@ -102,11 +103,16 @@ export default async function ShiftReceiptPage({
           </p>
         </div>
 
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 py-4 text-[12.5px] sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 py-4 text-[12.5px] sm:grid-cols-3">
           {[
             { label: "Total cash", value: formatMoney(summary.salesCash) },
             { label: "Total UPI", value: formatMoney(summary.salesUpi) },
             { label: "Total card", value: formatMoney(summary.salesCard) },
+            {
+              label: "Total MWallet",
+              value: formatMoney(summary.salesMwallet),
+            },
+            { label: "Total MCoins", value: formatMoney(summary.salesMcoins) },
             {
               label: "Total unpaid",
               value: formatMoney(summary.salesDue),
@@ -151,12 +157,47 @@ export default async function ShiftReceiptPage({
               <p className="text-muted-foreground mt-0.5 tabular-nums">
                 Cash {formatMoney(summary.refundsCash)} · UPI{" "}
                 {formatMoney(summary.refundsUpi)} · Card{" "}
-                {formatMoney(summary.refundsCard)}
+                {formatMoney(summary.refundsCard)} · MWallet{" "}
+                {formatMoney(summary.refundsMwallet)}
               </p>
             </div>
             <p className="font-semibold tabular-nums">
               {formatMoney(summary.refundsTotal)}
             </p>
+          </div>
+        ) : null}
+
+        {summary.salesMwallet > 0 ||
+        summary.salesMcoins > 0 ||
+        summary.refundsMwallet > 0 ? (
+          <div className="border-border mt-4 border-t pt-3 text-[12px]">
+            <p className="font-medium">Wallet &amp; loyalty</p>
+            <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-4">
+              <div>
+                <dt className={labelClass}>MWallet redeemed</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">
+                  {formatMoney(summary.salesMwallet)}
+                </dd>
+              </div>
+              <div>
+                <dt className={labelClass}>MWallet refunded</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">
+                  {formatMoney(summary.refundsMwallet)}
+                </dd>
+              </div>
+              <div>
+                <dt className={labelClass}>Net MWallet</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">
+                  {formatMoney(summary.salesMwallet - summary.refundsMwallet)}
+                </dd>
+              </div>
+              <div>
+                <dt className={labelClass}>MCoins redeemed</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">
+                  {formatMoney(summary.salesMcoins)}
+                </dd>
+              </div>
+            </dl>
           </div>
         ) : null}
 

@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
+import { PrintButton } from "./print-button";
 
 type OrderLine = NonNullable<
   Awaited<ReturnType<typeof getPurchaseOrder>>
@@ -95,10 +96,14 @@ export default async function PurchaseOrderDetailPage({
 
   return (
     <div className="space-y-5">
-      <div>
+      <style>{`@page { size: A4 portrait; margin: 12mm; }`}</style>
+      <div className="no-print flex items-center justify-between gap-3">
         <Link href="/procurement/purchase-orders" className={backLinkClass}>
           ← Purchase orders
         </Link>
+        <PrintButton />
+      </div>
+      <div>
         <div className="mt-2">
           <PageHeader
             eyebrow="Purchase order"

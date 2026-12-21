@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/session";
 import { listAdminSalesAssociates } from "@/modules/pos/server";
-import { buttonLinkClass } from "@/components/shared/form";
+import { buttonLinkClass, secondaryLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -24,6 +24,22 @@ const columns: Column<AssociateRow>[] = [
     cell: (row) => (
       <span className="text-muted-foreground">
         {row.locationCode} · {row.locationName}
+      </span>
+    ),
+  },
+  {
+    key: "badge",
+    header: "Badge",
+    cell: (row) => (
+      <span className="font-mono text-[12px]">{row.badgeCode ?? "—"}</span>
+    ),
+  },
+  {
+    key: "pin",
+    header: "Quick PIN",
+    cell: (row) => (
+      <span className="text-muted-foreground text-[12px]">
+        {row.hasPin ? "Set" : "—"}
       </span>
     ),
   },
@@ -61,9 +77,17 @@ export default async function AdminAssociatesPage() {
         title="Sales associates"
         subtitle="Create location-wise associates so cashiers can tag sales at POS checkout."
         actions={
-          <Link href="/admin/associates/new" className={buttonLinkClass}>
-            Add associate
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/admin/associates/badges"
+              className={secondaryLinkClass}
+            >
+              Print badges
+            </Link>
+            <Link href="/admin/associates/new" className={buttonLinkClass}>
+              Add associate
+            </Link>
+          </div>
         }
         meta={
           <span>

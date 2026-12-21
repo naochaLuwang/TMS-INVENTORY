@@ -2,12 +2,11 @@ import Link from "next/link";
 import { canAny, requireCapability } from "@/lib/auth/viewer";
 import { listLocations } from "@/modules/locations/server";
 import {
-  getItemSaleReport,
+  getItemQuantityByLocationReport,
   SALES_REPORT_LIMIT,
 } from "@/modules/reporting/server";
-import type { ItemSalesRow } from "@/modules/reporting/report-rows";
+import type { ItemQtyByLocationRow } from "@/modules/reporting/report-rows";
 import { appendWindowParams, resolveReportWindow } from "@/lib/date-range";
-import { formatMoney } from "@/lib/format";
 import { backLinkClass, secondaryLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -19,84 +18,6 @@ import { ReportFilterBar } from "../report-filter-bar";
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
-
-const columns: Column<ItemSalesRow>[] = [
-  {
-    key: "product",
-    header: "Product",
-    primary: true,
-    cell: (row) => (
-      <div className="min-w-0">
-        <p className="font-mono text-[11.5px] font-medium">{row.sku}</p>
-        <p className="truncate font-medium">
-          {row.productName}
-          {row.variantName &&
-          row.variantName.toLowerCase() !== row.productName.toLowerCase()
-            ? ` · ${row.variantName}`
-            : ""}
-        </p>
-      </div>
-    ),
-  },
-  {
-    key: "qty",
-    header: "Qty",
-    align: "right",
-    cell: (row) => row.qty.toLocaleString("en-IN"),
-  },
-  {
-    key: "discounts",
-    header: "Discounts",
-    align: "right",
-    cell: (row) =>
-      row.discountAmount > 0 ? (
-        formatMoney(row.discountAmount)
-      ) : (
-        <span className="text-muted-foreground">—</span>
-      ),
-  },
-  {
-    key: "taxable",
-    header: "Taxable",
-    align: "right",
-    cell: (row) => formatMoney(row.taxableValue),
-  },
-  {
-    key: "gst",
-    header: "GST",
-    align: "right",
-    cell: (row) => formatMoney(row.gstAmount),
-  },
-  {
-    key: "revenue",
-    header: "Revenue",
-    align: "right",
-    cell: (row) => (
-      <span className="font-semibold">{formatMoney(row.revenue)}</span>
-    ),
-  },
-  {
-    key: "cost",
-    header: "Cost",
-    align: "right",
-    cell: (row) => formatMoney(row.costAmount),
-  },
-  {
-    key: "margin",
-    header: "Margin ex-GST",
-    align: "right",
-    cell: (row) => (
-      <span className={row.margin < 0 ? "text-danger" : "text-success"}>
-        {formatMoney(row.margin)}
-        {row.marginPct != null ? (
-          <span className="text-muted-foreground ml-1 text-[11px]">
-            ({row.marginPct}%)
-          </span>
-        ) : null}
-      </span>
-    ),
-  },
-];
 
 export default async function ItemSaleReportPage({
   searchParams,
@@ -134,7 +55,7 @@ export default async function ItemSaleReportPage({
     ? locParam
     : undefined;
 
-  const report = await getItemSaleReport({
+  const report = await getItemQuantityByLocationReport({
     fromIso: range.fromIso,
     toIso: range.toIso,
     locationId,
@@ -143,12 +64,48 @@ export default async function ItemSaleReportPage({
   const exportQuery = appendWindowParams(new URLSearchParams(), range);
   if (locationId) exportQuery.set("loc", locationId);
 
-  const marginPct =
-    report.totals.taxableValue > 0
-      ? Math.round(
-          (report.totals.margin / report.totals.taxableValue) * 10000,
-        ) / 100
-      : null;
+  const columns: Column<ItemQtyByLocationRow>[] = [
+    {
+      key: "product",
+      header: "Product",
+      primary: true,
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="font-mono text-[11.5px] font-medium">{row.sku}</p>
+          <p className="truncate font-medium">
+            {row.productName}
+            {row.variantName &&
+            row.variantName.toLowerCase() !== row.productName.toLowerCase()
+              ? ` · ${row.variantName}`
+              : ""}
+          </p>
+        </div>
+      ),
+    },
+    ...report.locations.map((loc): Column<ItemQtyByLocationRow> => ({
+      key: `loc-${loc.code}`,
+      header: loc.code,
+      align: "right",
+      cell: (row) => {
+        const qty = row.byLocation[loc.code] ?? 0;
+        return qty > 0 ? (
+          <span className="tabular-nums">{qty.toLocaleString("en-IN")}</span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        );
+      },
+    })),
+    {
+      key: "totalQty",
+      header: "Total qty",
+      align: "right",
+      cell: (row) => (
+        <span className="font-semibold tabular-nums">
+          {row.totalQty.toLocaleString("en-IN")}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -160,7 +117,7 @@ export default async function ItemSaleReportPage({
           <PageHeader
             eyebrow="Reports · POS only"
             title="Item sales"
-            subtitle={`${range.label} · completed bills ranked by revenue`}
+            subtitle={`${range.label} · quantity sold by location`}
             actions={
               <div className="flex items-center gap-2">
                 <a
@@ -183,32 +140,18 @@ export default async function ItemSaleReportPage({
 
       <StatGrid>
         <Stat
-          label="Revenue"
-          value={formatMoney(report.totals.revenue)}
-          hint={`${report.totals.skus} SKU${report.totals.skus === 1 ? "" : "s"}`}
-        />
-        <Stat
           label="Units sold"
-          value={report.totals.qty.toLocaleString("en-IN")}
-          hint={`Discounts ${formatMoney(report.totals.discountAmount)}`}
+          value={report.totalQty.toLocaleString("en-IN")}
+          hint={`${report.rows.length} SKU${report.rows.length === 1 ? "" : "s"}`}
         />
-        <Stat
-          label="Cost of goods"
-          value={formatMoney(report.totals.costAmount)}
-          hint={`Taxable ${formatMoney(report.totals.taxableValue)}`}
-        />
-        <Stat
-          label="Margin ex-GST"
-          value={formatMoney(report.totals.margin)}
-          hint={marginPct != null ? `${marginPct}% of taxable` : "—"}
-          tone={
-            report.totals.margin < 0
-              ? "danger"
-              : report.totals.margin > 0
-                ? "success"
-                : "default"
-          }
-        />
+        {report.locations.map((loc) => (
+          <Stat
+            key={loc.code}
+            label={loc.code}
+            value={loc.totalQty.toLocaleString("en-IN")}
+            hint={loc.name}
+          />
+        ))}
       </StatGrid>
 
       <Panel>
@@ -242,7 +185,7 @@ export default async function ItemSaleReportPage({
           columns={columns}
           rows={report.rows}
           getKey={(row) => row.variantId}
-          caption="Item-wise POS sales"
+          caption="Item-wise quantity sold by location"
           emptyTitle="No item sales in this range"
           emptyDescription="Completed POS bill lines in the selected range appear here."
         />

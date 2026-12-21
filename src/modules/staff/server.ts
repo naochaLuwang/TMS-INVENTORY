@@ -20,6 +20,7 @@ export type StaffRow = {
   username: string | null;
   email: string | null;
   isActive: boolean;
+  posKiosk: boolean;
   roles: StaffRole[];
   locations: StaffLocation[];
   createdAt: string;
@@ -58,7 +59,9 @@ export async function listStaff(): Promise<StaffRow[]> {
   const [profiles, roleRows, locationRows] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, full_name, username, email, is_active, created_at")
+      .select(
+        "id, full_name, username, email, is_active, pos_kiosk, created_at",
+      )
       .order("created_at", { ascending: false }),
     supabase.from("user_roles").select("user_id, roles(code, name)"),
     supabase
@@ -94,6 +97,9 @@ export async function listStaff(): Promise<StaffRow[]> {
     username: profile.username,
     email: profile.email,
     isActive: profile.is_active,
+    posKiosk: Boolean(
+      (profile as typeof profile & { pos_kiosk?: boolean }).pos_kiosk,
+    ),
     roles: (rolesByUser.get(profile.id) ?? []).sort((a, b) =>
       a.name.localeCompare(b.name),
     ),
@@ -279,6 +285,17 @@ export async function createStaff(input: CreateStaffInput) {
         locationIds: input.locationIds,
         isActive: true,
       });
+      if (input.accountType === "user" && input.posKiosk) {
+        const supabase = await createClient();
+        const { error: kioskError } = await supabase.rpc(
+          "admin_set_staff_pos_kiosk",
+          {
+            p_user_id: userId,
+            p_pos_kiosk: true,
+          },
+        );
+        if (kioskError) throw fromDbError(kioskError);
+      }
     } catch (accessError) {
       const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
       if (deleteError) {
@@ -306,6 +323,16 @@ export async function updateStaff(input: UpdateStaffInput) {
       isActive: input.isActive,
     });
 
+    const supabase = await createClient();
+    const { error: kioskError } = await supabase.rpc(
+      "admin_set_staff_pos_kiosk",
+      {
+        p_user_id: input.userId,
+        p_pos_kiosk: input.accountType === "user" ? input.posKiosk : false,
+      },
+    );
+    if (kioskError) throw fromDbError(kioskError);
+
     const admin = createAdminClient();
     const { error } = await admin.auth.admin.updateUserById(input.userId, {
       user_metadata: { full_name: input.fullName },
@@ -327,4 +354,21 @@ export async function updateStaff(input: UpdateStaffInput) {
 
     return { id: input.userId };
   });
+}
+
+export type ManagerPasscodeInfo = {
+  scope: string;
+  location_id: string | null;
+  current_passcode: string | null;
+  updated_at: string;
+};
+
+export async function getManagerPasscodes(): Promise<ManagerPasscodeInfo[]> {
+  await requirePermission("admin.roles");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(
+    "admin_get_manager_passcodes" as never,
+  );
+  if (error || !Array.isArray(data)) return [];
+  return data as ManagerPasscodeInfo[];
 }

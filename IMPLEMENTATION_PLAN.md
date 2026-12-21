@@ -30,8 +30,9 @@ with restocking; POS permissions, RLS and receipt settings; location-scoped
 customers saved for CRM and searchable/creatable from POS billing, passcode-
 gated POS stations sharing a location drawer, partial/unpaid sales with a
 tracked due balance, and optional per-batch selling prices with batch selection
-at POS scanning. Verified by
-`supabase/tests/pos_smoke.sql` (107/107).
+at POS scanning, and configurable brand/category/product/variant preset
+discounts applied automatically as line discounts. Verified by
+`supabase/tests/pos_smoke.sql` (118/118).
 Database verified by
 `supabase/tests/phase35_smoke.sql` (15/15), `phase3_smoke.sql` (14/14),
 `phase37_location_scope.sql` (4/4), `phase38_transfer_receive.sql` (6/6),
@@ -880,7 +881,23 @@ Goal: real reports over the ledger with exports, and no invented sales metrics.
       `selling_price` to variant selling price, product selling price, variant
       MRP and product MRP; without it the variant selling price comes first.
       Any difference from the catalog price needs `pos.price_override`.
-- [x] Verified: `supabase/tests/pos_smoke.sql` 108/108; unit tests for totals; new `/reports/sales` and `/reports/item-sales` pages added.
+- [x] Migration `20261221001900_preset_discounts.sql` (+
+      `20261221002100_reject_manual_discount_without_permission.sql`): nullable
+      `preset_discount_percent` on brands, categories, products and variants
+      resolved variant → product → direct category → brand; `NULL` inherits and
+      `0` disables. `complete_sale` applies the resolved preset as the line
+      discount, rejects caller-supplied line discounts without `pos.discount`,
+      and uses an explicit value (including `0`) to override when permitted.
+      `/catalogue/presets` manages brand/category presets; product and SKU forms
+      manage their overrides; the POS cart shows and totals automatic preset
+      discounts without editable access for cashiers.
+- [x] Migration `20261221002000_drop_old_cash_movement_overloads.sql`: removed
+      stale 6-argument cash-movement overloads left by the category migration;
+      smoke fixtures pin the cashier role matrix and cross-location customer
+      search (`pos_smoke.sql` 118/118).
+- [x] Verified: `supabase/tests/pos_smoke.sql` 118/118; unit suite 150/150
+      (including preset schema validation, precedence and cart stacking);
+      typecheck, lint, format:check and build pass.
       payment/due parsing, batch selection parsing, price fallback, passcodes and
       customer form parsing; typecheck, lint, format and build pass.
 - [ ] Browser/Playwright verification of POS screens and printed receipt layout.

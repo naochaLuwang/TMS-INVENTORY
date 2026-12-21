@@ -13,6 +13,20 @@ export const optionalMoney = z.preprocess(
   z.coerce.number().min(0, "Must be zero or more.").max(1e12).optional(),
 );
 
+export const optionalPercent = z.preprocess(
+  (value) =>
+    value === "" || value === null || value === undefined ? undefined : value,
+  z.coerce
+    .number()
+    .min(0, "Must be between 0 and 100.")
+    .max(100, "Must be between 0 and 100.")
+    .refine(
+      (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-9,
+      "Use at most 2 decimal places.",
+    )
+    .optional(),
+);
+
 export const optionalInt = z.preprocess(
   (value) =>
     value === "" || value === null || value === undefined ? undefined : value,

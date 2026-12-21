@@ -3,16 +3,21 @@ import { ChevronDown, Pencil } from "lucide-react";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import { listCatalogView } from "@/modules/catalog/server";
 import { listBalances } from "@/modules/inventory/server";
+import { getOnlineAutoPushEnabled } from "@/modules/integrations/online-stock-sync";
 import { formatMoney } from "@/lib/format";
 import {
   CATALOG_PAGE_SIZE,
+  effectiveCatalogPrice,
   filterCatalogRows,
   sortCatalogRows,
   type CatalogRow,
+  type CatalogSort,
+  type CatalogStockMap,
 } from "@/lib/catalog-view";
 import { pageOf } from "@/lib/stock-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
+import { Stat, StatGrid } from "@/components/ui/stat";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
 import { BarcodeGraphic } from "@/components/ui/barcode";
@@ -23,6 +28,7 @@ import {
   selectClass,
 } from "@/components/shared/form";
 import { CatalogueSearch } from "./catalogue-search";
+import { OnlineSyncButtons } from "./online-sync-buttons";
 
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -36,6 +42,10 @@ function CatalogueFilterFields({
   category,
   status,
   tracking,
+  stock,
+  hygiene,
+  sort,
+  canReadStock,
 }: {
   idPrefix: string;
   brandOptions: string[];
@@ -44,10 +54,14 @@ function CatalogueFilterFields({
   category: string;
   status: string;
   tracking: string;
+  stock: string;
+  hygiene: string;
+  sort: CatalogSort;
+  canReadStock: boolean;
 }) {
   return (
     <>
-      <div className="w-full space-y-1.5 sm:w-40">
+      <div className="w-full space-y-1.5 sm:w-36">
         <label
           htmlFor={`${idPrefix}-brand`}
           className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
@@ -68,7 +82,7 @@ function CatalogueFilterFields({
           ))}
         </select>
       </div>
-      <div className="w-full space-y-1.5 sm:w-40">
+      <div className="w-full space-y-1.5 sm:w-36">
         <label
           htmlFor={`${idPrefix}-category`}
           className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
@@ -89,7 +103,7 @@ function CatalogueFilterFields({
           ))}
         </select>
       </div>
-      <div className="w-full space-y-1.5 sm:w-32">
+      <div className="w-full space-y-1.5 sm:w-28">
         <label
           htmlFor={`${idPrefix}-status`}
           className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
@@ -107,7 +121,7 @@ function CatalogueFilterFields({
           <option value="all">All</option>
         </select>
       </div>
-      <div className="w-full space-y-1.5 sm:w-36">
+      <div className="w-full space-y-1.5 sm:w-32">
         <label
           htmlFor={`${idPrefix}-tracking`}
           className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
@@ -125,6 +139,69 @@ function CatalogueFilterFields({
           <option value="expiry">Expiry tracked</option>
         </select>
       </div>
+      {canReadStock ? (
+        <div className="w-full space-y-1.5 sm:w-32">
+          <label
+            htmlFor={`${idPrefix}-stock`}
+            className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+          >
+            Stock
+          </label>
+          <select
+            id={`${idPrefix}-stock`}
+            name="stock"
+            defaultValue={stock}
+            className={selectClass}
+          >
+            <option value="">All stock</option>
+            <option value="in_stock">In stock</option>
+            <option value="out_of_stock">Out of stock</option>
+          </select>
+        </div>
+      ) : null}
+      <div className="w-full space-y-1.5 sm:w-36">
+        <label
+          htmlFor={`${idPrefix}-hygiene`}
+          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+        >
+          Hygiene
+        </label>
+        <select
+          id={`${idPrefix}-hygiene`}
+          name="hygiene"
+          defaultValue={hygiene}
+          className={selectClass}
+        >
+          <option value="">All items</option>
+          <option value="missing_barcode">Missing barcode</option>
+          <option value="missing_price">Missing price</option>
+        </select>
+      </div>
+      <div className="w-full space-y-1.5 sm:w-36">
+        <label
+          htmlFor={`${idPrefix}-sort`}
+          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+        >
+          Sort
+        </label>
+        <select
+          id={`${idPrefix}-sort`}
+          name="sort"
+          defaultValue={sort}
+          className={selectClass}
+        >
+          <option value="name">Name (A–Z)</option>
+          <option value="sku">SKU</option>
+          <option value="price_desc">Price (high → low)</option>
+          <option value="price_asc">Price (low → high)</option>
+          {canReadStock ? (
+            <>
+              <option value="stock_desc">Stock (high → low)</option>
+              <option value="stock_asc">Stock (low → high)</option>
+            </>
+          ) : null}
+        </select>
+      </div>
     </>
   );
 }
@@ -135,10 +212,13 @@ type CatalogHrefParams = {
   category: string;
   status: string;
   tracking: string;
+  stock: "" | "in_stock" | "out_of_stock";
+  hygiene: "" | "missing_barcode" | "missing_price";
+  sort: CatalogSort;
   page: number;
 };
 
-function catalogueHref(params: CatalogHrefParams) {
+function catalogueSearchParams(params: CatalogHrefParams): URLSearchParams {
   const search = new URLSearchParams();
   if (params.q) search.set("q", params.q);
   if (params.brand) search.set("brand", params.brand);
@@ -146,8 +226,15 @@ function catalogueHref(params: CatalogHrefParams) {
   if (params.status === "") search.set("status", "all");
   else if (params.status !== "active") search.set("status", params.status);
   if (params.tracking) search.set("tracking", params.tracking);
+  if (params.stock) search.set("stock", params.stock);
+  if (params.hygiene) search.set("hygiene", params.hygiene);
+  if (params.sort !== "name") search.set("sort", params.sort);
   if (params.page > 1) search.set("page", String(params.page));
-  const query = search.toString();
+  return search;
+}
+
+function catalogueHref(params: CatalogHrefParams) {
+  const query = catalogueSearchParams(params).toString();
   return query ? `/catalogue?${query}` : "/catalogue";
 }
 
@@ -170,20 +257,35 @@ export default async function CataloguePage({
   const rawTracking = firstParam(params.tracking);
   const tracking =
     rawTracking === "batches" || rawTracking === "expiry" ? rawTracking : "";
+  const rawStock = firstParam(params.stock);
+  const stock: "" | "in_stock" | "out_of_stock" =
+    rawStock === "in_stock" || rawStock === "out_of_stock" ? rawStock : "";
+  const rawHygiene = firstParam(params.hygiene);
+  const hygiene: "" | "missing_barcode" | "missing_price" =
+    rawHygiene === "missing_barcode" || rawHygiene === "missing_price"
+      ? rawHygiene
+      : "";
+  const rawSort = firstParam(params.sort);
+  const sort: CatalogSort =
+    rawSort === "sku" ||
+    rawSort === "price_desc" ||
+    rawSort === "price_asc" ||
+    rawSort === "stock_desc" ||
+    rawSort === "stock_asc"
+      ? rawSort
+      : "name";
   const pageParam = Number.parseInt(firstParam(params.page) ?? "1", 10);
   const requestedPage =
     Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
-  const [rows, balanceSnapshot] = await Promise.all([
+  const [rows, balanceSnapshot, autoPushEnabled] = await Promise.all([
     listCatalogView(),
     canReadStock
       ? listBalances()
       : Promise.resolve({ rows: [], truncated: false }),
+    canWrite ? getOnlineAutoPushEnabled() : Promise.resolve(false),
   ]);
-  const stockByVariant = new Map<
-    string,
-    { onHand: number; reserved: number }
-  >();
+  const stockByVariant: CatalogStockMap = new Map();
   for (const balance of balanceSnapshot.rows) {
     if (balance.classification !== "sellable") continue;
     const total = stockByVariant.get(balance.variantId) ?? {
@@ -194,6 +296,19 @@ export default async function CataloguePage({
     total.reserved += balance.reserved;
     stockByVariant.set(balance.variantId, total);
   }
+
+  const activeRows = rows.filter((row) => row.status === "active");
+  const inStockCount = activeRows.filter(
+    (row) => (stockByVariant.get(row.id)?.onHand ?? 0) > 0,
+  ).length;
+  const outOfStockCount = activeRows.length - inStockCount;
+  const missingBarcodeCount = activeRows.filter(
+    (row) => row.barcodes.length === 0,
+  ).length;
+  const missingPriceCount = activeRows.filter(
+    (row) => effectiveCatalogPrice(row) === null,
+  ).length;
+
   const brandOptions = [
     ...new Set(rows.map((row) => row.brandName).filter(Boolean)),
   ].sort((a, b) => a.localeCompare(b));
@@ -201,33 +316,57 @@ export default async function CataloguePage({
     ...new Set(rows.map((row) => row.categoryName).filter(Boolean)),
   ].sort((a, b) => a.localeCompare(b));
 
-  const filtered = filterCatalogRows(rows, {
-    term: q,
-    brand,
-    category,
-    status,
-    tracking,
-  });
+  const filtered = filterCatalogRows(
+    rows,
+    {
+      term: q,
+      brand,
+      category,
+      status,
+      tracking,
+      stock,
+      hygiene,
+    },
+    canReadStock ? stockByVariant : undefined,
+  );
   const skus = pageOf(
-    sortCatalogRows(filtered),
+    sortCatalogRows(filtered, sort, canReadStock ? stockByVariant : undefined),
     requestedPage,
     CATALOG_PAGE_SIZE,
   );
 
-  const base = { q, brand, category, status, tracking };
+  const base: Omit<CatalogHrefParams, "page"> = {
+    q,
+    brand,
+    category,
+    status,
+    tracking,
+    stock,
+    hygiene,
+    sort,
+  };
   const hasFilters =
     q !== "" ||
     brand !== "" ||
     category !== "" ||
     status !== "active" ||
-    tracking !== "";
+    tracking !== "" ||
+    stock !== "" ||
+    hygiene !== "" ||
+    sort !== "name";
   const filterCount = [
     brand,
     category,
     status !== "active" ? status || "all" : "",
     tracking,
+    stock,
+    hygiene,
+    sort !== "name" ? sort : "",
   ].filter(Boolean).length;
   const resetHref = "/catalogue";
+  const exportParams = catalogueSearchParams({ ...base, page: 1 });
+  const exportQuery = exportParams.toString();
+  const exportSuffix = exportQuery ? `&${exportQuery}` : "";
 
   const columns: Column<CatalogRow>[] = [
     {
@@ -260,12 +399,14 @@ export default async function CataloguePage({
         row.barcodes.length === 0 ? (
           <span className="text-muted-foreground">—</span>
         ) : (
-          <div className="max-w-[170px]">
-            <BarcodeGraphic value={row.barcodes[0] ?? ""} />
+          <div className="min-w-0">
+            <span className="block truncate font-mono text-[11.5px]">
+              {row.barcodes[0]}
+            </span>
             {row.barcodes.length > 1 ? (
-              <p className="text-muted-foreground mt-0.5 text-center text-[10px]">
+              <span className="text-muted-foreground text-[10.5px]">
                 +{row.barcodes.length - 1} more
-              </p>
+              </span>
             ) : null}
           </div>
         ),
@@ -295,15 +436,34 @@ export default async function CataloguePage({
         ),
     },
     {
-      key: "mrp",
-      header: "MRP",
+      key: "price",
+      header: "Price",
       align: "right",
-      cell: (row) =>
-        row.mrp == null ? (
-          <span className="text-muted-foreground">—</span>
-        ) : (
-          formatMoney(row.mrp)
-        ),
+      cell: (row) => {
+        const effective = effectiveCatalogPrice(row);
+        return (
+          <div className="text-right tabular-nums">
+            <p className="font-medium">
+              {effective == null ? (
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                formatMoney(effective)
+              )}
+            </p>
+            {row.mrp != null &&
+            row.sellingPrice != null &&
+            row.mrp !== row.sellingPrice ? (
+              <p className="text-muted-foreground text-[10.5px]">
+                MRP {formatMoney(row.mrp)}
+              </p>
+            ) : row.defaultCost != null ? (
+              <p className="text-muted-foreground text-[10.5px]">
+                Cost {formatMoney(row.defaultCost)}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
     },
     ...(canReadStock
       ? [
@@ -449,20 +609,75 @@ export default async function CataloguePage({
       <PageHeader
         eyebrow="Catalogue"
         title="Catalogue"
-        subtitle="One product per SKU. Find it, check batches and status, and edit it in one step."
+        subtitle="One product per SKU. Find it, check pricing and stock, and edit in one step."
         actions={
-          canWrite ? (
-            <>
-              <Link href="/catalogue/import" className={secondaryLinkClass}>
-                Import
-              </Link>
-              <Link href="/catalogue/new" className={buttonLinkClass}>
-                Add product
-              </Link>
-            </>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/catalogue/labels" className={secondaryLinkClass}>
+              Print labels
+            </Link>
+            {canWrite ? (
+              <>
+                <OnlineSyncButtons autoPushEnabled={autoPushEnabled} />
+                <Link href="/catalogue/import" className={secondaryLinkClass}>
+                  Import
+                </Link>
+                <Link href="/catalogue/presets" className={secondaryLinkClass}>
+                  Presets
+                </Link>
+                <Link href="/catalogue/new" className={buttonLinkClass}>
+                  Add product
+                </Link>
+              </>
+            ) : null}
+          </div>
         }
       />
+
+      <StatGrid>
+        <Stat
+          label="Active SKUs"
+          value={activeRows.length.toLocaleString("en-IN")}
+          hint={`${rows.length.toLocaleString("en-IN")} total`}
+          href="/catalogue"
+        />
+        {canReadStock ? (
+          <Stat
+            label="In stock"
+            value={inStockCount.toLocaleString("en-IN")}
+            hint={`${outOfStockCount.toLocaleString("en-IN")} out of stock`}
+            href={catalogueHref({
+              ...base,
+              stock: "in_stock",
+              hygiene: "",
+              page: 1,
+            })}
+          />
+        ) : null}
+        <Stat
+          label="Missing barcode"
+          value={missingBarcodeCount.toLocaleString("en-IN")}
+          hint="Active SKUs without barcode"
+          tone={missingBarcodeCount > 0 ? "warning" : "default"}
+          href={catalogueHref({
+            ...base,
+            stock: "",
+            hygiene: "missing_barcode",
+            page: 1,
+          })}
+        />
+        <Stat
+          label="Missing price"
+          value={missingPriceCount.toLocaleString("en-IN")}
+          hint="Active SKUs without price/MRP"
+          tone={missingPriceCount > 0 ? "warning" : "default"}
+          href={catalogueHref({
+            ...base,
+            stock: "",
+            hygiene: "missing_price",
+            page: 1,
+          })}
+        />
+      </StatGrid>
 
       <div className="space-y-3">
         <form
@@ -495,6 +710,10 @@ export default async function CataloguePage({
                 category={category}
                 status={status}
                 tracking={tracking}
+                stock={stock}
+                hygiene={hygiene}
+                sort={sort}
+                canReadStock={canReadStock}
               />
               <div className="flex items-center gap-2">
                 <button type="submit" className={primaryButtonClass}>
@@ -526,6 +745,10 @@ export default async function CataloguePage({
             category={category}
             status={status}
             tracking={tracking}
+            stock={stock}
+            hygiene={hygiene}
+            sort={sort}
+            canReadStock={canReadStock}
           />
           <div className="flex items-center gap-2">
             <button type="submit" className={primaryButtonClass}>
@@ -551,6 +774,22 @@ export default async function CataloguePage({
                     ? " · stock totals cover the first 5,000 balance rows"
                     : ""
                 }`
+          }
+          actions={
+            <div className="flex items-center gap-1.5">
+              <a
+                href={`/api/v1/catalogue/export?format=csv${exportSuffix}`}
+                className={secondaryLinkClass}
+              >
+                Export CSV
+              </a>
+              <a
+                href={`/api/v1/catalogue/export?format=xlsx${exportSuffix}`}
+                className={secondaryLinkClass}
+              >
+                Export XLSX
+              </a>
+            </div>
           }
         />
         <DataTable

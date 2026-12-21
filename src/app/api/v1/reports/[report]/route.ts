@@ -3,8 +3,13 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { canAny, getViewer } from "@/lib/auth/viewer";
 import { istDayKey, resolveReportWindow } from "@/lib/date-range";
 import {
+  getAssociateCouponReport,
+  getConversionReport,
+  getDuesAgingReport,
   getGstReport,
-  getItemSaleReport,
+  getGstr1ExportData,
+  getItemQuantityByLocationReport,
+  getLoyaltyReport,
   getMovementReport,
   getPurchaseRegisterReport,
   getReturnsVoidsReport,
@@ -12,12 +17,16 @@ import {
   getShiftReconciliationReport,
   getStockValuationReport,
   getTenderMixReport,
+  getTransferSummaryReport,
   MOVEMENT_REPORT_LIMIT,
   SALES_REPORT_LIMIT,
 } from "@/modules/reporting/server";
 import {
+  ASSOCIATE_REPORT_COLUMNS,
+  CONVERSION_REPORT_COLUMNS,
+  DUES_AGING_COLUMNS,
   GST_REPORT_COLUMNS,
-  ITEM_SALES_COLUMNS,
+  LOYALTY_REPORT_COLUMNS,
   movementExportRows,
   MOVEMENT_REPORT_COLUMNS,
   PURCHASE_REGISTER_COLUMNS,
@@ -29,6 +38,7 @@ import {
   shiftExportRows,
   STOCK_VALUATION_COLUMNS,
   TENDER_REPORT_COLUMNS,
+  TRANSFER_REPORT_COLUMNS,
 } from "@/modules/reporting/report-rows";
 import {
   movementReportQuerySchema,
@@ -38,6 +48,7 @@ import {
 } from "@/modules/reporting/schemas";
 import {
   toCsv,
+  toMultiSheetXlsx,
   toXlsx,
   type ExportColumn,
   type ExportRow,
@@ -209,18 +220,40 @@ export async function GET(
       }
 
       if (report === "item-sales") {
-        const data = await getItemSaleReport(opts);
+        const data = await getItemQuantityByLocationReport(opts);
         if (data.truncated) {
           return truncatedError(
             `More than ${SALES_REPORT_LIMIT.toLocaleString("en-IN")} sale lines match. Narrow the date range or location.`,
           );
         }
+        const columns: ExportColumn[] = [
+          { key: "sku", header: "SKU" },
+          { key: "productName", header: "Product" },
+          { key: "variantName", header: "Variant" },
+          ...data.locations.map((loc) => ({
+            key: `loc_${loc.code}`,
+            header: `${loc.code} (${loc.name}) Qty`,
+          })),
+          { key: "totalQty", header: "Total Qty" },
+        ];
+        const rows: ExportRow[] = data.rows.map((row) => {
+          const entry: ExportRow = {
+            sku: row.sku,
+            productName: row.productName,
+            variantName: row.variantName,
+            totalQty: row.totalQty,
+          };
+          for (const loc of data.locations) {
+            entry[`loc_${loc.code}`] = row.byLocation[loc.code] ?? 0;
+          }
+          return entry;
+        });
         return download(
           format,
           `item-sales-${fileSlug}`,
           "Item sales",
-          ITEM_SALES_COLUMNS,
-          data.rows,
+          columns,
+          rows,
         );
       }
 
@@ -323,6 +356,268 @@ export async function GET(
         "Purchase register",
         PURCHASE_REGISTER_COLUMNS,
         purchaseRegisterExportRows(data.rows),
+      );
+    }
+
+    if (report === "gstr1") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, ["pos.read", "pos.sell"])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const gstr1 = await getGstr1ExportData({
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+      });
+      const bytes = toMultiSheetXlsx([
+        {
+          name: "B2B",
+          columns: [
+            { key: "gstin", header: "GSTIN/UIN of Recipient" },
+            { key: "receiverName", header: "Receiver Name" },
+            { key: "invoiceNo", header: "Invoice Number" },
+            { key: "invoiceDate", header: "Invoice date" },
+            { key: "invoiceValue", header: "Invoice Value" },
+            { key: "rate", header: "Rate (%)" },
+            { key: "taxableValue", header: "Taxable Value" },
+            { key: "cgst", header: "CGST" },
+            { key: "sgst", header: "SGST" },
+          ],
+          rows: gstr1.b2bRows,
+        },
+        {
+          name: "B2CS",
+          columns: [
+            { key: "type", header: "Type" },
+            { key: "rate", header: "Rate (%)" },
+            { key: "taxableValue", header: "Taxable Value" },
+            { key: "cgst", header: "CGST" },
+            { key: "sgst", header: "SGST" },
+            { key: "cess", header: "Cess Amount" },
+          ],
+          rows: gstr1.b2csRows,
+        },
+        {
+          name: "HSN",
+          columns: [
+            { key: "hsnCode", header: "HSN" },
+            { key: "uqc", header: "UQC" },
+            { key: "qty", header: "Total Quantity" },
+            { key: "grossValue", header: "Total Value" },
+            { key: "rate", header: "Rate (%)" },
+            { key: "taxableValue", header: "Taxable Value" },
+            { key: "cgst", header: "CGST" },
+            { key: "sgst", header: "SGST" },
+          ],
+          rows: gstr1.hsnRows,
+        },
+      ]);
+      const body = bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
+      ) as ArrayBuffer;
+      return new NextResponse(body, {
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="gstr1-${fileSlug}-${istDayKey()}.xlsx"`,
+        },
+      });
+    }
+
+    if (report === "loyalty") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, ["pos.read", "pos.sell"])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const data = await getLoyaltyReport({
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+      });
+      return download(
+        format,
+        `wallet-loyalty-${fileSlug}`,
+        "Wallet and loyalty",
+        LOYALTY_REPORT_COLUMNS,
+        data.rows.map((r) => ({
+          ...r,
+          customerPhone: r.customerPhone ?? "",
+          memberCode: r.memberCode ?? "",
+        })),
+      );
+    }
+
+    if (report === "associates") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, ["pos.read", "pos.sell"])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const data = await getAssociateCouponReport({
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+      });
+      return download(
+        format,
+        `associates-${fileSlug}`,
+        "Associates",
+        ASSOCIATE_REPORT_COLUMNS,
+        data.associates,
+      );
+    }
+
+    if (report === "dues") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, ["pos.read", "pos.sell"])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const data = await getDuesAgingReport({ locationId: parsed.data.loc });
+      return download(
+        format,
+        "customer-dues",
+        "Customer dues",
+        DUES_AGING_COLUMNS,
+        data.rows.map((r) => ({
+          ...r,
+          customerPhone: r.customerPhone ?? "",
+        })),
+      );
+    }
+
+    if (report === "transfers") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, [
+          "inventory.transfer",
+          "transfer.request",
+          "transfer.approve",
+        ])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const data = await getTransferSummaryReport({
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+      });
+      return download(
+        format,
+        `transfers-${fileSlug}`,
+        "Transfers",
+        TRANSFER_REPORT_COLUMNS,
+        data.rows.map((r) => ({
+          ...r,
+          dispatchedAt: r.dispatchedAt ?? "",
+          receivedAt: r.receivedAt ?? "",
+        })),
+      );
+    }
+
+    if (report === "conversions") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, ["inventory.convert", "inventory.convert.approve"])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const data = await getConversionReport({
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+      });
+      return download(
+        format,
+        `conversions-${fileSlug}`,
+        "Conversions",
+        CONVERSION_REPORT_COLUMNS,
+        data.rows.map((r) => ({
+          ...r,
+          approvedAt: r.approvedAt ?? "",
+        })),
       );
     }
 

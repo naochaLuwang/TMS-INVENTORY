@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { safePushOnlineStock } from "@/modules/integrations/online-stock-sync";
 import { firstIssue } from "@/lib/validation/common";
 import { toActionError } from "@/lib/errors/app-error";
 import {
@@ -22,11 +24,15 @@ import {
 } from "./server";
 import {
   adjustmentSchema,
+  multiAdjustmentSchema,
+  type MultiAdjustmentInput,
   adjustmentTransitionSchema,
   countApproveSchema,
   countCancelSchema,
   countSaveSchema,
   conversionSchema,
+  multiConversionSchema,
+  type MultiConversionInput,
   conversionTransitionSchema,
   countStartSchema,
   openingSchema,
@@ -55,8 +61,96 @@ export async function postOpeningAction(
     return toActionError(error);
   }
 
+  await safePushOnlineStock();
+
   revalidatePath("/stock");
   redirect("/stock");
+}
+
+export type BulkOpeningResult = {
+  ok?: boolean;
+  error?: string;
+  postedCount?: number;
+  failed?: { sku: string; message: string }[];
+};
+
+export async function postBulkOpeningAction(input: {
+  locationId: string;
+  referenceNo?: string;
+  rows: {
+    variantId: string;
+    sku: string;
+    qty: number;
+    unitCost: number;
+    batchId?: string | null;
+  }[];
+}): Promise<BulkOpeningResult> {
+  if (!input.locationId || input.rows.length === 0) {
+    return { error: "Select a location and enter at least one quantity." };
+  }
+
+  let postedCount = 0;
+  const postedVariantIds: string[] = [];
+  const failed: { sku: string; message: string }[] = [];
+
+  const supabase = await createClient();
+  const variantIds = Array.from(new Set(input.rows.map((r) => r.variantId)));
+  const { data: existingBalances } = await supabase
+    .from("inventory_balances")
+    .select("variant_id")
+    .eq("location_id", input.locationId)
+    .in("variant_id", variantIds)
+    .gt("on_hand", 0);
+
+  const alreadyStocked = new Set(
+    (existingBalances ?? []).map((b) => b.variant_id),
+  );
+
+  for (const row of input.rows) {
+    if (alreadyStocked.has(row.variantId)) {
+      failed.push({
+        sku: row.sku,
+        message: "Already has stock at this location. Use Stock Adjustment.",
+      });
+      continue;
+    }
+
+    const parsed = openingSchema.safeParse({
+      locationId: input.locationId,
+      variantId: row.variantId,
+      batchId: row.batchId || undefined,
+      qty: row.qty,
+      unitCost: row.unitCost,
+      referenceNo: input.referenceNo || undefined,
+    });
+    if (!parsed.success) {
+      failed.push({ sku: row.sku, message: firstIssue(parsed.error) });
+      continue;
+    }
+
+    try {
+      await postOpening(parsed.data, crypto.randomUUID());
+      postedCount += 1;
+      postedVariantIds.push(row.variantId);
+    } catch (error) {
+      failed.push({
+        sku: row.sku,
+        message: toActionError(error).error ?? "Failed to post.",
+      });
+    }
+  }
+
+  if (postedVariantIds.length > 0) {
+    await safePushOnlineStock(postedVariantIds);
+    revalidatePath("/stock");
+    revalidatePath("/stock/opening");
+  }
+
+  return {
+    ok: failed.length === 0,
+    postedCount,
+    failed: failed.length > 0 ? failed : undefined,
+  };
 }
 
 export async function postReceiptAction(
@@ -71,6 +165,8 @@ export async function postReceiptAction(
   } catch (error) {
     return toActionError(error);
   }
+
+  await safePushOnlineStock();
 
   revalidatePath("/stock");
   redirect("/stock");
@@ -88,6 +184,8 @@ export async function postTransferAction(
   } catch (error) {
     return toActionError(error);
   }
+
+  await safePushOnlineStock();
 
   revalidatePath("/transfers");
   revalidatePath("/stock");
@@ -114,6 +212,25 @@ export async function createAdjustmentAction(
   redirect(`/stock/adjustments/${adjustmentId}`);
 }
 
+export async function createMultiAdjustmentAction(
+  input: MultiAdjustmentInput,
+): Promise<FormState> {
+  const parsed = multiAdjustmentSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  let adjustmentId: string;
+  try {
+    const result = await createAdjustment(parsed.data, crypto.randomUUID());
+    adjustmentId = result.adjustment_id;
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/stock");
+  revalidatePath("/stock/adjustments");
+  redirect(`/stock/adjustments/${adjustmentId}`);
+}
+
 export async function transitionAdjustmentAction(
   formData: FormData,
 ): Promise<void> {
@@ -121,6 +238,8 @@ export async function transitionAdjustmentAction(
   if (!parsed.success) return;
 
   await transitionAdjustment(parsed.data, crypto.randomUUID());
+
+  await safePushOnlineStock();
 
   revalidatePath("/stock");
   revalidatePath("/stock/adjustments");
@@ -147,6 +266,25 @@ export async function createConversionAction(
   redirect(`/stock/conversions/${conversionId}`);
 }
 
+export async function createMultiConversionAction(
+  input: MultiConversionInput,
+): Promise<FormState> {
+  const parsed = multiConversionSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  let conversionId: string;
+  try {
+    const result = await createConversion(parsed.data, crypto.randomUUID());
+    conversionId = result.conversion_id;
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/stock");
+  revalidatePath("/stock/conversions");
+  redirect(`/stock/conversions/${conversionId}`);
+}
+
 export async function transitionConversionAction(
   formData: FormData,
 ): Promise<void> {
@@ -154,6 +292,8 @@ export async function transitionConversionAction(
   if (!parsed.success) return;
 
   await transitionConversion(parsed.data, crypto.randomUUID());
+
+  await safePushOnlineStock();
 
   revalidatePath("/stock");
   revalidatePath("/stock/conversions");
@@ -173,6 +313,8 @@ export async function quarantineStockAction(
     return toActionError(error);
   }
 
+  await safePushOnlineStock();
+
   revalidatePath("/stock");
   revalidatePath("/stock/quarantine");
   revalidatePath("/stock/expiry");
@@ -186,6 +328,8 @@ export async function resolveQuarantineAction(
   if (!parsed.success) return;
 
   await resolveQuarantine(parsed.data, crypto.randomUUID());
+
+  await safePushOnlineStock();
 
   revalidatePath("/stock");
   revalidatePath("/stock/quarantine");
@@ -250,6 +394,7 @@ export async function approveCountAction(formData: FormData): Promise<void> {
   if (!parsed.success) return;
 
   await approveCount(parsed.data, crypto.randomUUID());
+  await safePushOnlineStock();
   revalidatePath("/stock");
   revalidatePath("/stock/counts");
   revalidatePath(`/stock/counts/${parsed.data.id}`);

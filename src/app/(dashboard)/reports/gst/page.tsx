@@ -141,6 +141,12 @@ export default async function GstReportPage({
                 >
                   XLSX
                 </a>
+                <a
+                  href={`/api/v1/reports/gstr1?${exportQuery.toString()}&format=xlsx`}
+                  className={secondaryLinkClass}
+                >
+                  GSTR-1 XLSX
+                </a>
               </div>
             }
           />

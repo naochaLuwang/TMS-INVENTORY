@@ -53,6 +53,11 @@ join public.permissions p on p.code = 'admin.roles'
 where r.code = 'branch_manager'
 on conflict do nothing;
 
+-- Keep the cashier role matrix deterministic if the dev project was customised.
+delete from public.role_permissions
+where role_id = (select id from public.roles where code = 'branch_associate')
+  and permission_id = (select id from public.permissions where code = 'pos.discount');
+
 insert into public.locations (id, code, name, type, address) values
   ('b2222222-2222-2222-2222-222222222221', 'POS-A', 'POS Branch A', 'branch', '1 Main Road'),
   ('b2222222-2222-2222-2222-222222222222', 'POS-B', 'POS Branch B', 'branch', '2 Side Road');
@@ -790,8 +795,8 @@ begin
     'select count'
   );
   insert into results values (
-    'branch B staff cannot read branch A customers',
-    (select count(*) from public.customers where location_id = 'b2222222-2222-2222-2222-222222222221') = 0,
+    'branch B staff can search customers from another location',
+    (select count(*) from public.customers where location_id = 'b2222222-2222-2222-2222-222222222221') > 0,
     'select count'
   );
   insert into results values (
@@ -1923,6 +1928,222 @@ begin
 end $$;
 reset role;
 
+-- Preset discounts: RPC permissions, precedence, automatic line application.
+insert into public.brands (id, name) values
+  ('b8888888-8888-4888-8888-888888888881', 'Preset Test Brand');
+insert into public.categories (id, name) values
+  ('c8888888-8888-4888-8888-888888888882', 'Preset Test Category');
+insert into public.products (
+  id, brand_id, category_id, name, hsn_code, gst_rate, mrp, default_cost,
+  selling_price, track_batches, track_expiry
+) values (
+  'c8888888-8888-4888-8888-888888888883',
+  'b8888888-8888-4888-8888-888888888881',
+  'c8888888-8888-4888-8888-888888888882',
+  'Preset Test Product', '3304', 0, 250, 100, 200, false, false
+);
+insert into public.product_variants (
+  id, product_id, sku, name, mrp, default_cost, selling_price
+) values (
+  'd8888888-8888-4888-8888-888888888884',
+  'c8888888-8888-4888-8888-888888888883',
+  'POS-PRESET', 'Preset Test SKU', 250, 100, 200
+);
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"a1111111-1111-1111-1111-111111111115","role":"authenticated"}', true
+);
+select public.post_opening_balance(
+  'b2222222-2222-2222-2222-222222222221',
+  'd8888888-8888-4888-8888-888888888884',
+  null, null, 'sellable', 3, 100, 'POS-OPEN-PRESET', 'pos-open-preset'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"a1111111-1111-1111-1111-111111111116","role":"authenticated"}', true
+);
+do $$
+declare
+  v_brand jsonb;
+  v_category jsonb;
+  v_audit integer;
+begin
+  v_brand := public.set_catalog_preset_discount(
+    'brand', 'b8888888-8888-4888-8888-888888888881', 5, 'preset-brand'
+  );
+  v_category := public.set_catalog_preset_discount(
+    'category', 'c8888888-8888-4888-8888-888888888882', 10, 'preset-category'
+  );
+  select count(*) into v_audit
+  from public.audit_logs
+  where action = 'catalog.preset_discount.updated'
+    and entity_id in (
+      'b8888888-8888-4888-8888-888888888881',
+      'c8888888-8888-4888-8888-888888888882'
+    );
+  insert into results values (
+    'catalog preset RPC saves brand and category values',
+    (v_brand ->> 'preset_discount_percent')::numeric = 5
+      and (v_category ->> 'preset_discount_percent')::numeric = 10
+      and (select preset_discount_percent from public.brands
+           where id = 'b8888888-8888-4888-8888-888888888881') = 5
+      and (select preset_discount_percent from public.categories
+           where id = 'c8888888-8888-4888-8888-888888888882') = 10
+      and v_audit = 2,
+    format('brand=%s category=%s audit=%s', v_brand::text, v_category::text, v_audit)
+  );
+end $$;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"a1111111-1111-1111-1111-111111111112","role":"authenticated"}', true
+);
+do $$
+begin
+  perform public.set_catalog_preset_discount(
+    'brand', 'b8888888-8888-4888-8888-888888888881', 99, 'preset-denied'
+  );
+  insert into results values ('cashier cannot set catalog presets', false, 'no error raised');
+exception when others then
+  insert into results values (
+    'cashier cannot set catalog presets', sqlerrm like 'FORBIDDEN%', sqlerrm
+  );
+end $$;
+reset role;
+
+do $$
+declare
+  v_percent numeric;
+begin
+  select app.preset_discount_percent('d8888888-8888-4888-8888-888888888884')
+  into v_percent;
+  insert into results values (
+    'preset inherits category before brand',
+    v_percent = 10,
+    format('percent=%s', v_percent)
+  );
+
+  update public.products
+  set preset_discount_percent = 15
+  where id = 'c8888888-8888-4888-8888-888888888883';
+  select app.preset_discount_percent('d8888888-8888-4888-8888-888888888884')
+  into v_percent;
+  insert into results values (
+    'product preset overrides category and brand',
+    v_percent = 15,
+    format('percent=%s', v_percent)
+  );
+
+  update public.product_variants
+  set preset_discount_percent = 20
+  where id = 'd8888888-8888-4888-8888-888888888884';
+  select app.preset_discount_percent('d8888888-8888-4888-8888-888888888884')
+  into v_percent;
+  insert into results values (
+    'variant preset overrides product',
+    v_percent = 20,
+    format('percent=%s', v_percent)
+  );
+
+  update public.product_variants
+  set preset_discount_percent = 0
+  where id = 'd8888888-8888-4888-8888-888888888884';
+  select app.preset_discount_percent('d8888888-8888-4888-8888-888888888884')
+  into v_percent;
+  insert into results values (
+    'explicit zero disables inherited preset',
+    v_percent = 0,
+    format('percent=%s', v_percent)
+  );
+
+  update public.product_variants
+  set preset_discount_percent = null
+  where id = 'd8888888-8888-4888-8888-888888888884';
+  update public.products
+  set preset_discount_percent = 10
+  where id = 'c8888888-8888-4888-8888-888888888883';
+  select app.preset_discount_percent('d8888888-8888-4888-8888-888888888884')
+  into v_percent;
+  insert into results values (
+    'preset resolves product after variant cleared',
+    v_percent = 10,
+    format('percent=%s', v_percent)
+  );
+end $$;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"a1111111-1111-1111-1111-111111111112","role":"authenticated"}', true
+);
+do $$
+declare
+  v_sale jsonb;
+  v_line public.sale_lines%rowtype;
+begin
+  v_sale := public.pos_complete_sale_with_customer(
+    (select token from pos_tokens where k = 'cashier_a'),
+    '[{"variant_id":"d8888888-8888-4888-8888-888888888884","qty":1}]'::jsonb,
+    '[{"method":"cash","amount":180}]'::jsonb,
+    null, null, null, null, null, 'pos-preset-sale-cashier-auto'
+  );
+  select * into v_line from public.sale_lines
+  where sale_id = (v_sale ->> 'sale_id')::uuid;
+  insert into results values (
+    'cashier omits discount and server applies preset',
+    (v_sale ->> 'grand_total')::numeric = 180
+      and (v_sale ->> 'discount_total')::numeric = 20
+      and v_line.unit_price = 200
+      and v_line.discount_amount = 20,
+    format('sale=%s line_discount=%s', v_sale::text, v_line.discount_amount)
+  );
+end $$;
+do $$
+begin
+  perform public.pos_complete_sale_with_customer(
+    (select token from pos_tokens where k = 'cashier_a'),
+    '[{"variant_id":"d8888888-8888-4888-8888-888888888884","qty":1,"discount":50}]'::jsonb,
+    '[{"method":"cash","amount":180}]'::jsonb,
+    null, null, null, null, null, 'pos-preset-sale-cashier-override'
+  );
+  insert into results values (
+    'cashier cannot supply a manual line discount', false, 'no error raised'
+  );
+exception when others then
+  insert into results values (
+    'cashier cannot supply a manual line discount',
+    sqlerrm like 'FORBIDDEN%',
+    sqlerrm
+  );
+end $$;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"a1111111-1111-1111-1111-111111111111","role":"authenticated"}', true
+);
+do $$
+declare
+  v_sale jsonb;
+  v_line public.sale_lines%rowtype;
+begin
+  v_sale := public.pos_complete_sale_with_customer(
+    (select token from pos_tokens where k = 'manager_a'),
+    '[{"variant_id":"d8888888-8888-4888-8888-888888888884","qty":1}]'::jsonb,
+    '[{"method":"cash","amount":180}]'::jsonb,
+    null, null, null, null, null, 'pos-preset-sale-manager'
+  );
+  select * into v_line from public.sale_lines
+  where sale_id = (v_sale ->> 'sale_id')::uuid;
+  insert into results values (
+    'omitted line discount still applies preset for manager',
+    (v_sale ->> 'grand_total')::numeric = 180
+      and (v_sale ->> 'discount_total')::numeric = 20
+      and v_line.discount_amount = 20,
+    format('sale=%s line_discount=%s', v_sale::text, v_line.discount_amount)
+  );
+end $$;
+reset role;
+
 insert into results values (
   'only station wrappers are executable by authenticated',
   has_function_privilege(
@@ -1930,7 +2151,7 @@ insert into results values (
   )
     and has_function_privilege(
       'authenticated',
-      'public.pos_complete_sale_with_customer(text,jsonb,jsonb,uuid,text,text,text,text,text)',
+      'public.pos_complete_sale_with_customer(text,jsonb,jsonb,uuid,text,text,text,text,text,uuid,text,numeric,numeric,text,text)',
       'EXECUTE'
     )
     and not has_function_privilege(
@@ -1938,7 +2159,7 @@ insert into results values (
     )
     and not has_function_privilege(
       'authenticated',
-      'public.complete_sale(uuid,jsonb,jsonb,text,text,text,text,text)',
+      'public.complete_sale(uuid,jsonb,jsonb,text,text,text,text,text,uuid,text,numeric,numeric,text,text)',
       'EXECUTE'
     )
     and not has_function_privilege(

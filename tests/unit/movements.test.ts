@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   groupMovements,
+  summariseConversion,
   summariseTransfer,
   type GroupableMovement,
 } from "@/lib/movements";
@@ -86,6 +87,41 @@ describe("groupMovements", () => {
       "receipt-in",
       "dispatch-out",
     ]);
+  });
+
+  it("collapses conversion out/in rows into a single entry with target classification", () => {
+    const groups = groupMovements([
+      movement({
+        id: "conv-out",
+        movementType: "conversion",
+        signedQty: -1,
+        classification: "sellable",
+        locationName: "MAKEUP STORE WANGKHEI",
+        movementGroupId: "conv-group-1",
+        referenceNo: "CNV-000001",
+        reason: "Counter tester",
+      }),
+      movement({
+        id: "conv-in",
+        movementType: "conversion",
+        signedQty: 1,
+        classification: "tester",
+        locationName: "MAKEUP STORE WANGKHEI",
+        movementGroupId: "conv-group-1",
+        referenceNo: "CNV-000001",
+        reason: "Counter tester",
+      }),
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].isConversion).toBe(true);
+    const summary = summariseConversion(groups[0].rows);
+    expect(summary.qty).toBe(1);
+    expect(summary.fromClassification).toBe("Sellable");
+    expect(summary.toClassification).toBe("Tester");
+    expect(summary.locationName).toBe("MAKEUP STORE WANGKHEI");
+    expect(summary.referenceNo).toBe("CNV-000001");
+    expect(summary.reason).toBe("Counter tester");
   });
 });
 

@@ -168,6 +168,12 @@ export default async function TransferDetailPage({
             actions={
               <>
                 <Link
+                  href={`/transfers/${transfer.id}/pick-list`}
+                  className={secondaryButtonClass}
+                >
+                  Pick list
+                </Link>
+                <Link
                   href={`/transfers/${transfer.id}/challan`}
                   className={secondaryButtonClass}
                 >

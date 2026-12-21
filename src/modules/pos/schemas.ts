@@ -62,6 +62,7 @@ export const updateStationSchema = z.object({
 export const cashMovementSchema = z.object({
   shiftId: uuid,
   kind: z.enum(["pay_in", "pay_out"], { message: "Choose cash in or out." }),
+  category: optionalText(40),
   amount: posMoney.refine((value) => value > 0, "Amount must be positive."),
   reason: z.string().trim().min(3, "Give a reason.").max(200),
 });
@@ -84,7 +85,17 @@ export const saleLineSchema = z.object({
 });
 
 export const tenderSchema = z.object({
-  method: z.enum(["cash", "upi", "card"], { message: "Choose a tender." }),
+  method: z.enum(["cash", "upi", "card", "mwallet", "mcoins"], {
+    message: "Choose a tender.",
+  }),
+  amount: posMoney.refine((value) => value > 0, "Amount must be positive."),
+  reference: optionalText(80),
+});
+
+export const returnTenderSchema = z.object({
+  method: z.enum(["cash", "upi", "card", "mwallet"], {
+    message: "Choose a refund tender.",
+  }),
   amount: posMoney.refine((value) => value > 0, "Amount must be positive."),
   reference: optionalText(80),
 });
@@ -120,6 +131,15 @@ export const completeSaleSchema = z
       posMoney,
     ),
     extraChargeLabel: optionalText(80),
+    couponCode: optionalText(40),
+    walletTokenId: z.preprocess(
+      (value) => (value === "" || value === null ? undefined : value),
+      uuid.optional(),
+    ),
+    mcoinsVerificationId: z.preprocess(
+      (value) => (value === "" || value === null ? undefined : value),
+      uuid.optional(),
+    ),
     notes: optionalText(300),
   })
   .refine(
@@ -131,6 +151,26 @@ export const completeSaleSchema = z
     },
   );
 
+const optionalPin = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "PIN must be exactly 4 digits.")
+    .optional(),
+);
+
+const optionalBadgeCode = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z
+    .string()
+    .trim()
+    .max(32, "Badge code must be 32 characters or fewer.")
+    .optional(),
+);
+
 export const createSalesAssociateSchema = z.object({
   locationId: uuid,
   name: z
@@ -138,6 +178,8 @@ export const createSalesAssociateSchema = z.object({
     .trim()
     .min(1, "Associate name is required.")
     .max(80, "Associate name is too long."),
+  pin: optionalPin,
+  badgeCode: optionalBadgeCode,
 });
 
 export const updateSalesAssociateSchema = z.object({
@@ -152,6 +194,88 @@ export const updateSalesAssociateSchema = z.object({
     (value) => value === true || value === "true" || value === "on",
     z.boolean(),
   ),
+  pin: optionalPin,
+  clearPin: z.preprocess(
+    (value) => value === true || value === "true" || value === "on",
+    z.boolean(),
+  ),
+  badgeCode: optionalBadgeCode,
+});
+
+export const verifySalesAssociatePinSchema = z.object({
+  locationId: uuid,
+  pin: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Enter a 4-digit PIN."),
+});
+
+const optionalDateField = z.preprocess(
+  (value) => (value === "" || value == null ? undefined : value),
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.")
+    .optional(),
+);
+
+const optionalMoneyField = z.preprocess(
+  (value) => (value === "" || value == null ? undefined : value),
+  posMoney.optional(),
+);
+
+const optionalIntField = z.preprocess(
+  (value) => (value === "" || value == null ? undefined : value),
+  z.coerce.number().int("Whole number required.").min(1).optional(),
+);
+
+export const createPosCouponSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .min(1, "Coupon code is required.")
+      .max(40, "Code is too long.")
+      .regex(/^[A-Z0-9_-]+$/, "Use letters, numbers, _ or -."),
+    description: optionalText(120),
+    discountType: z.enum(["percent", "amount"]),
+    discountValue: z.coerce
+      .number()
+      .positive("Discount value must be > 0.")
+      .max(100_000_000),
+    minBillAmount: z.preprocess(
+      (value) => (value === "" || value == null ? 0 : value),
+      posMoney,
+    ),
+    maxDiscountAmount: optionalMoneyField,
+    locationId: z.preprocess(
+      (value) => (value === "" || value == null ? undefined : value),
+      uuid.optional(),
+    ),
+    startsAt: optionalDateField,
+    endsAt: optionalDateField,
+    maxUses: optionalIntField,
+  })
+  .refine(
+    (data) => data.discountType !== "percent" || data.discountValue <= 100,
+    {
+      path: ["discountValue"],
+      message: "Percentage discount cannot exceed 100%.",
+    },
+  );
+
+export const updatePosCouponSchema = createPosCouponSchema.safeExtend({
+  couponId: uuid,
+  isActive: z.preprocess(
+    (value) => value === true || value === "true" || value === "on",
+    z.boolean(),
+  ),
+});
+
+export const validatePosCouponSchema = z.object({
+  locationId: uuid,
+  code: z.string().trim().min(1, "Enter a coupon code.").max(40),
+  subtotal: z.coerce.number().min(0).max(100_000_000),
 });
 
 export const voidSaleSchema = z.object({
@@ -169,7 +293,7 @@ export const returnSaleSchema = z.object({
   lines: z
     .array(returnLineSchema)
     .min(1, "Choose at least one line to return."),
-  tenders: z.array(tenderSchema).min(1, "Add a refund tender."),
+  tenders: z.array(returnTenderSchema).min(1, "Add a refund tender."),
   reason: z.string().trim().min(3, "Give a reason.").max(200),
 });
 
@@ -179,6 +303,8 @@ export const posSettingsSchema = z.object({
   gstin: optionalText(20),
   phone: optionalText(20),
   footerNote: optionalText(200),
+  upiId: optionalText(100),
+  upiPayeeName: optionalText(80),
 });
 
 export type OpenShiftInput = z.infer<typeof openShiftSchema>;
@@ -191,6 +317,9 @@ export type CreateSalesAssociateInput = z.infer<
 export type UpdateSalesAssociateInput = z.infer<
   typeof updateSalesAssociateSchema
 >;
+export type CreatePosCouponInput = z.infer<typeof createPosCouponSchema>;
+export type UpdatePosCouponInput = z.infer<typeof updatePosCouponSchema>;
+export type ValidatePosCouponInput = z.infer<typeof validatePosCouponSchema>;
 export type CashMovementInput = z.infer<typeof cashMovementSchema>;
 export type CloseShiftInput = z.infer<typeof closeShiftSchema>;
 export type CustomerSearchInput = z.infer<typeof customerSearchSchema>;

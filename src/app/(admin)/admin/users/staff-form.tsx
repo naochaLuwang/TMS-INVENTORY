@@ -257,6 +257,24 @@ export function StaffForm({
 
       <FormError error={state.error} correlationId={state.correlationId} />
 
+      {accountType === "user" ? (
+        <label className="flex items-start gap-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            name="posKiosk"
+            defaultChecked={staff?.posKiosk ?? false}
+            className="border-border accent-accent mt-0.5 size-4 rounded"
+          />
+          <span>
+            <span className="font-medium">POS Kiosk mode</span>
+            <span className="text-muted-foreground block text-[11.5px]">
+              Locks this counter login to POS screens only (/pos, sales, shift,
+              customers) and hides back-office pages.
+            </span>
+          </span>
+        </label>
+      ) : null}
+
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "Saving..." : isEdit ? "Save access" : "Create staff"}
       </button>

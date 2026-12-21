@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireCapability } from "@/lib/auth/viewer";
-import { getOpenShift, getPosSettings, getSale } from "@/modules/pos/server";
+import {
+  getOpenShift,
+  getPosSettings,
+  getSale,
+  listLocationSalesAssociates,
+} from "@/modules/pos/server";
 import { getPosStationSession } from "@/modules/pos/station-session";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { backLinkClass, secondaryLinkClass } from "@/components/shared/form";
@@ -10,6 +15,8 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { parsePrintFormat } from "@/lib/pos-print";
 import { PrintButton } from "./print-button";
+import { AdminEditSalePanel } from "./admin-edit-sale";
+import { DisplayPaidBroadcaster } from "./display-paid-broadcaster";
 import { ReturnSaleForm, VoidSaleForm } from "./sale-actions";
 
 export default async function SaleDetailPage({
@@ -27,10 +34,16 @@ export default async function SaleDetailPage({
     ? query.autoprint[0]
     : query.autoprint;
   const autoPrintFormat = autoPrintRaw ? parsePrintFormat(autoPrintRaw) : null;
+  const justPaid =
+    (Array.isArray(query.paid) ? query.paid[0] : query.paid) === "1";
 
-  const [openShift, settings] = await Promise.all([
+  const isAdmin = can(viewer, "admin.roles");
+  const [openShift, settings, associates] = await Promise.all([
     getOpenShift(sale.locationId),
     getPosSettings(sale.locationId),
+    isAdmin
+      ? listLocationSalesAssociates(sale.locationId)
+      : Promise.resolve([]),
   ]);
   const stationSession = await getPosStationSession();
   const station =
@@ -53,16 +66,74 @@ export default async function SaleDetailPage({
     sale.dueTotal <= 0 &&
     remainingLines.length > 0;
 
+  const phoneDigits = (sale.customerPhone ?? "").replace(/\D/g, "");
+  const waNumber =
+    phoneDigits.length === 10
+      ? `91${phoneDigits}`
+      : phoneDigits.length >= 11
+        ? phoneDigits
+        : "";
+  const storeTitle = settings?.receiptHeader || sale.location.name;
+  const waLines = [
+    `*${storeTitle}*`,
+    `Invoice: ${sale.saleNo}`,
+    `Date: ${formatDateTime(sale.createdAt)}`,
+    ...sale.lines.map(
+      (l) => `• ${l.productName} × ${l.qty} = ${formatMoney(l.lineTotal)}`,
+    ),
+    `*Total: ${formatMoney(sale.grandTotal)}*`,
+    sale.dueTotal > 0
+      ? `Balance due: ${formatMoney(sale.dueTotal)}`
+      : "Paid in full",
+    "Thank you for shopping with us!",
+  ];
+  const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(waLines.join("\n"))}`;
+
+  const exchangeParams = new URLSearchParams({
+    loc: sale.locationId,
+    exchangeFrom: sale.saleNo,
+  });
+  if (sale.customerId) exchangeParams.set("customerId", sale.customerId);
+  if (sale.customerName) exchangeParams.set("customerName", sale.customerName);
+  if (sale.customerPhone)
+    exchangeParams.set("customerPhone", sale.customerPhone);
+
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <div className="no-print flex items-center justify-between gap-3">
+      {justPaid && sale.status === "completed" ? (
+        <DisplayPaidBroadcaster
+          locationId={sale.locationId}
+          locationName={sale.location.name}
+          customerName={sale.customerName}
+          invoiceNo={sale.saleNo}
+          grandTotal={sale.grandTotal}
+          dueTotal={sale.dueTotal}
+        />
+      ) : null}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <Link href="/pos/sales" className={backLinkClass}>
           ← Sales
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href="/pos" className={secondaryLinkClass}>
             Terminal
           </Link>
+          {sale.status === "completed" ? (
+            <Link
+              href={`/pos?${exchangeParams.toString()}`}
+              className={secondaryLinkClass}
+            >
+              Exchange in POS
+            </Link>
+          ) : null}
+          <a
+            href={waHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={secondaryLinkClass}
+          >
+            WhatsApp receipt
+          </a>
           <PrintButton saleId={sale.id} autoPrintFormat={autoPrintFormat} />
         </div>
       </div>
@@ -355,6 +426,10 @@ export default async function SaleDetailPage({
         </Panel>
       ) : null}
 
+      {isAdmin ? (
+        <AdminEditSalePanel sale={sale} associates={associates} />
+      ) : null}
+
       {canVoid ? (
         <div className="no-print">
           <VoidSaleForm saleId={sale.id} />
@@ -365,6 +440,7 @@ export default async function SaleDetailPage({
         <div className="no-print">
           <ReturnSaleForm
             saleId={sale.id}
+            canRefundToWallet={Boolean(sale.customerExternalId)}
             lines={remainingLines.map((line) => ({
               id: line.id,
               sku: line.sku,

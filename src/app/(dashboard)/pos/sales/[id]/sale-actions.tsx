@@ -33,12 +33,23 @@ export type ReturnableLine = {
 };
 
 type TenderRow = {
-  method: "cash" | "upi" | "card";
+  method: "cash" | "upi" | "card" | "mwallet";
   amount: string;
   reference: string;
 };
 
-const METHODS: TenderRow["method"][] = ["cash", "upi", "card"];
+const BASE_METHODS: TenderRow["method"][] = ["cash", "upi", "card"];
+const WALLET_METHODS: TenderRow["method"][] = [
+  "cash",
+  "upi",
+  "card",
+  "mwallet",
+];
+
+function formatMethodLabel(method: TenderRow["method"]) {
+  if (method === "mwallet") return "MWALLET (Online Wallet)";
+  return method.toUpperCase();
+}
 
 export function VoidSaleForm({ saleId }: { saleId: string }) {
   const [state, action, pending] = useActionState(voidSaleAction, initialState);
@@ -74,10 +85,13 @@ export function VoidSaleForm({ saleId }: { saleId: string }) {
 export function ReturnSaleForm({
   saleId,
   lines,
+  canRefundToWallet = false,
 }: {
   saleId: string;
   lines: ReturnableLine[];
+  canRefundToWallet?: boolean;
 }) {
+  const methods = canRefundToWallet ? WALLET_METHODS : BASE_METHODS;
   const [state, action, pending] = useActionState(
     returnSaleAction,
     initialState,
@@ -263,9 +277,9 @@ export function ReturnSaleForm({
                   }
                   className={`${selectClass} mt-1 h-8`}
                 >
-                  {METHODS.map((method) => (
+                  {methods.map((method) => (
                     <option key={method} value={method}>
-                      {method.toUpperCase()}
+                      {formatMethodLabel(method)}
                     </option>
                   ))}
                 </select>

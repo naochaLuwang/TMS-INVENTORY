@@ -129,6 +129,8 @@ export type GoodsReceiptDetail = GoodsReceiptRow & {
     damagedQty: number;
     rejectedQty: number;
     unitCost: number;
+    sellingPrice: number | null;
+    landedCostShare: number;
   }[];
 };
 
@@ -210,6 +212,91 @@ export async function getSupplier(id: string): Promise<SupplierRow | null> {
     leadTimeDays: data.lead_time_days,
     isActive: data.is_active,
     archivedAt: data.archived_at,
+  };
+}
+
+export type SupplierDetail = SupplierRow & {
+  orders: PurchaseOrderRow[];
+  invoices: PurchaseInvoiceRow[];
+  returns: PurchaseReturnRow[];
+};
+
+export async function getSupplierDetail(
+  id: string,
+): Promise<SupplierDetail | null> {
+  const supplier = await getSupplier(id);
+  if (!supplier) return null;
+
+  const supabase = await createClient();
+  const [poRes, invRes, retRes] = await Promise.all([
+    supabase
+      .from("purchase_orders")
+      .select(
+        "id, po_no, status, order_date, expected_date, total_value, created_at, locations(name), purchase_order_items(id)",
+      )
+      .eq("supplier_id", id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase
+      .from("goods_receipts")
+      .select(
+        "id, grn_no, status, receipt_date, posted_at, supplier_invoice_no, locations(name)",
+      )
+      .eq("supplier_id", id)
+      .eq("source", "direct_invoice")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase
+      .from("purchase_returns")
+      .select(
+        "id, return_no, status, return_date, reason, posted_at, goods_receipts(grn_no)",
+      )
+      .eq("supplier_id", id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
+
+  if (poRes.error) throw fromDbError(poRes.error);
+  if (invRes.error) throw fromDbError(invRes.error);
+  if (retRes.error) throw fromDbError(retRes.error);
+
+  return {
+    ...supplier,
+    orders: (poRes.data ?? []).map((row) => ({
+      id: row.id,
+      poNo: row.po_no,
+      status: row.status,
+      supplierName: supplier.name,
+      locationName: one(row.locations as Nested<{ name: string }>)?.name ?? "",
+      orderDate: row.order_date,
+      expectedDate: row.expected_date,
+      lineCount: Array.isArray(row.purchase_order_items)
+        ? row.purchase_order_items.length
+        : 0,
+      totalValue: Number(row.total_value ?? 0),
+      createdAt: row.created_at,
+    })),
+    invoices: (invRes.data ?? []).map((row) => ({
+      id: row.id,
+      invoiceNo: row.grn_no,
+      status: row.status,
+      supplierInvoiceNo: row.supplier_invoice_no,
+      supplierName: supplier.name,
+      locationName: one(row.locations as Nested<{ name: string }>)?.name ?? "",
+      receiptDate: row.receipt_date,
+      postedAt: row.posted_at,
+    })),
+    returns: (retRes.data ?? []).map((row) => ({
+      id: row.id,
+      returnNo: row.return_no,
+      status: row.status,
+      grnNo:
+        one(row.goods_receipts as Nested<{ grn_no: string }>)?.grn_no ?? "",
+      supplierName: supplier.name,
+      returnDate: row.return_date,
+      reason: row.reason,
+      postedAt: row.posted_at,
+    })),
   };
 }
 
@@ -723,7 +810,7 @@ export async function getGoodsReceipt(
   const { data, error } = await supabase
     .from("goods_receipts")
     .select(
-      "id, grn_no, source, status, po_id, location_id, receipt_date, posted_at, supplier_invoice_no, supplier_invoice_date, freight_cost, duty_cost, other_charges, landed_cost_method, notes, purchase_orders(po_no), suppliers(name, address, phone, gstin), locations(name), goods_receipt_items(id, po_item_id, variant_id, ordered_qty, accepted_qty, damaged_qty, rejected_qty, unit_cost, product_batches(batch_no, expiry_date), product_variants(sku, name))",
+      "id, grn_no, source, status, po_id, location_id, receipt_date, posted_at, supplier_invoice_no, supplier_invoice_date, freight_cost, duty_cost, other_charges, landed_cost_method, notes, purchase_orders(po_no), suppliers(name, address, phone, gstin), locations(name), goods_receipt_items(id, po_item_id, variant_id, ordered_qty, accepted_qty, damaged_qty, rejected_qty, unit_cost, selling_price, landed_cost_share, product_batches(batch_no, expiry_date, selling_price), product_variants(sku, name))",
     )
     .eq("id", id)
     .maybeSingle();
@@ -750,9 +837,12 @@ export async function getGoodsReceipt(
     damaged_qty: number;
     rejected_qty: number;
     unit_cost: number;
+    selling_price: number | null;
+    landed_cost_share: number | null;
     product_batches: Nested<{
       batch_no: string | null;
       expiry_date: string | null;
+      selling_price: number | null;
     }>;
     product_variants: Nested<{ sku: string; name: string }>;
   }[];
@@ -795,6 +885,13 @@ export async function getGoodsReceipt(
         damagedQty: item.damaged_qty,
         rejectedQty: item.rejected_qty,
         unitCost: Number(item.unit_cost),
+        sellingPrice:
+          item.selling_price != null
+            ? Number(item.selling_price)
+            : batch?.selling_price != null
+              ? Number(batch.selling_price)
+              : null,
+        landedCostShare: Number(item.landed_cost_share ?? 0),
       };
     }),
   };

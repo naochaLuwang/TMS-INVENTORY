@@ -166,6 +166,26 @@ export function tenderTotals(
   };
 }
 
+export function presetDiscountAmount(
+  qty: number,
+  unitPrice: number,
+  percent: number | null | undefined,
+): number {
+  if (!percent || percent <= 0 || qty <= 0 || unitPrice <= 0) return 0;
+  return round2((round2(qty * unitPrice) * percent) / 100);
+}
+
+export function resolvePresetDiscountPercent(
+  values: (number | string | null | undefined)[],
+): number {
+  for (const value of values) {
+    if (value === null || value === undefined || value === "") continue;
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
 export function defaultPrice(prices: {
   variantSelling?: number | null;
   productSelling?: number | null;

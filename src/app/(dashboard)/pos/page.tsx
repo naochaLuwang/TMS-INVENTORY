@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Store } from "lucide-react";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import {
+  getNextPosInvoicePreview,
   getOpenShift,
   getPosSettings,
   listLocationSalesAssociates,
@@ -16,8 +17,11 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { buttonLinkClass, secondaryLinkClass } from "@/components/shared/form";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { listLocationPickupFlags } from "@/modules/locations/server";
+import { listActivePickupOrders } from "@/modules/pos/pickup";
 import { LocationPicker } from "./location-picker";
 import { OpenShiftForm } from "./pos-forms";
+import { PickupQueueDrawer } from "./pickup-drawer";
 import { LockStationButton, StationGate } from "./station-gate";
 import { PosTerminal } from "./terminal";
 
@@ -75,7 +79,19 @@ export default async function PosPage({
   const stationSession = await getPosStationSession();
   const station =
     stationSession?.locationId === location.id ? stationSession : null;
-  const shift = station ? await getOpenShift(location.id) : null;
+  const [shift, nextInvoiceNo, pickupFlags] = station
+    ? await Promise.all([
+        getOpenShift(location.id),
+        getNextPosInvoicePreview(),
+        listLocationPickupFlags(),
+      ])
+    : [null, null, new Map<string, boolean>()];
+
+  const pickupEnabled = pickupFlags.get(location.id) ?? false;
+  const pickupOrders =
+    station && pickupEnabled
+      ? await listActivePickupOrders(location.id, location.name)
+      : [];
 
   const header = (
     <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
@@ -106,12 +122,33 @@ export default async function PosPage({
             </span>
           </>
         ) : null}
+        {nextInvoiceNo ? (
+          <span className="border-border bg-surface-muted text-foreground rounded border px-2 py-0.5 font-mono text-[11.5px] font-medium">
+            Next: {nextInvoiceNo}
+          </span>
+        ) : null}
         {location.inventoryFrozen ? (
           <StatusBadge status="frozen" label="Stock frozen" />
         ) : null}
       </div>
 
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        {pickupEnabled && station ? (
+          <PickupQueueDrawer
+            orders={pickupOrders}
+            locationId={location.id}
+            locationName={location.name}
+            shiftId={shift?.id ?? null}
+          />
+        ) : null}
+        <Link
+          href={`/pos/display?loc=${location.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={secondaryLinkClass}
+        >
+          Customer display
+        </Link>
         <Link
           href={`/pos/sales?loc=${location.id}`}
           className={secondaryLinkClass}
@@ -159,44 +196,79 @@ export default async function PosPage({
       ])
     : [null, [], []];
 
+  const exchangeFrom = firstParam(params.exchangeFrom);
+  const initialExchange = exchangeFrom
+    ? {
+        saleNo: exchangeFrom,
+        customerId: firstParam(params.customerId) ?? null,
+        customerName: firstParam(params.customerName) ?? null,
+        customerPhone: firstParam(params.customerPhone) ?? null,
+      }
+    : null;
+
   return (
-    <div className="space-y-3 lg:flex lg:h-[calc(100dvh-112px)] lg:flex-col lg:gap-3 lg:space-y-0">
+    <div className="space-y-3">
       {header}
 
       {shift ? (
         <PosTerminal
           locationId={location.id}
+          locationName={location.name}
+          stationName={station?.stationName ?? null}
           products={products}
           associates={associates}
           settings={settings}
           canDiscount={can(viewer, "pos.discount")}
           canOverride={can(viewer, "pos.price_override")}
           todayIst={istDayKey()}
+          nextInvoiceNo={nextInvoiceNo}
+          initialExchange={initialExchange}
         />
       ) : (
-        <div className="mx-auto my-6 w-full max-w-lg">
-          <Panel>
-            <PanelHeader
-              title="Open shift to start billing"
-              description={`${station.stationName} · ${location.code} · ${location.name}. One shift stays open per branch.`}
-            />
+        <div className="bg-background/70 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="open-shift-title"
+            className="border-border bg-surface w-full max-w-sm rounded-xl border p-5 shadow-2xl"
+          >
+            <div className="mb-5 text-center">
+              <h2 id="open-shift-title" className="text-[15px] font-semibold">
+                Open shift to start billing
+              </h2>
+              <p className="text-muted-foreground mt-1 text-[12px]">
+                {station.stationName} · {location.code} · {location.name}.
+                <br />
+                One shift stays open per branch.
+              </p>
+            </div>
+
             {can(viewer, "pos.shift") ? (
-              <OpenShiftForm />
+              <OpenShiftForm centered />
             ) : (
-              <EmptyState
-                title="Shift closed"
-                description="Ask a manager or cashier to open a shift at this branch before selling."
-                action={
-                  <Link
-                    href={`/pos/sales?loc=${location.id}`}
-                    className={secondaryLinkClass}
-                  >
-                    View sales history
-                  </Link>
-                }
-              />
+              <div className="space-y-4 text-center">
+                <p className="text-muted-foreground text-[12.5px]">
+                  Ask a manager or cashier to open a shift at this branch before
+                  selling.
+                </p>
+                <Link
+                  href={`/pos/sales?loc=${location.id}`}
+                  className={`${secondaryLinkClass} w-full justify-center`}
+                >
+                  View sales history
+                </Link>
+              </div>
             )}
-          </Panel>
+
+            <div className="mt-3 text-center">
+              <Link
+                href={`/pos/sales?loc=${location.id}`}
+                className="text-muted-foreground hover:text-foreground text-[11.5px] hover:underline"
+              >
+                View sales history
+              </Link>
+            </div>
+          </div>
         </div>
       )}
     </div>

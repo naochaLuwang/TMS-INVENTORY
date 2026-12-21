@@ -48,16 +48,38 @@ const moreCandidates: MobileItem[] = [
   { href: "/admin", label: "Admin console", icon: Shield },
 ];
 
-function isVisible(item: MobileItem, permissions: Capability[]) {
-  return canAccessModule(permissions, item.href);
+const KIOSK_HREFS = new Set([
+  "/pos",
+  "/pos/sales",
+  "/pos/customers",
+  "/pos/shift",
+]);
+
+function isVisible(
+  item: MobileItem,
+  permissions: Capability[],
+  posKiosk: boolean,
+) {
+  return (
+    canAccessModule(permissions, item.href) &&
+    (!posKiosk || KIOSK_HREFS.has(item.href))
+  );
 }
 
-export function MobileNav({ permissions }: { permissions: Capability[] }) {
+export function MobileNav({
+  permissions,
+  posKiosk = false,
+}: {
+  permissions: Capability[];
+  posKiosk?: boolean;
+}) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
-  const tabs = tabCandidates.filter((item) => isVisible(item, permissions));
+  const tabs = tabCandidates.filter((item) =>
+    isVisible(item, permissions, posKiosk),
+  );
   const moreItems = moreCandidates.filter((item) =>
-    isVisible(item, permissions),
+    isVisible(item, permissions, posKiosk),
   );
   const columns = tabs.length + (moreItems.length > 0 ? 1 : 0);
 

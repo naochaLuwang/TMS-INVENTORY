@@ -26,14 +26,43 @@ export function searchTerm(raw: string | null | undefined): string {
   return (raw ?? "").trim().toLowerCase();
 }
 
-/** Matches SKU, product name or variant name, so either identifier finds the row. */
+/** Matches SKU, product name, variant name or batch number. */
 export function rowMatches(row: StockRow, term: string): boolean {
   if (!term) return true;
   return (
     row.sku.toLowerCase().includes(term) ||
     row.productName.toLowerCase().includes(term) ||
-    row.variantName.toLowerCase().includes(term)
+    row.variantName.toLowerCase().includes(term) ||
+    (row.batchNo ?? "").toLowerCase().includes(term)
   );
+}
+
+export type StockSort =
+  "value" | "available_desc" | "available_asc" | "expiry" | "name";
+
+export function sortStockProducts(
+  rows: StockProductRow[],
+  sort: StockSort = "value",
+): StockProductRow[] {
+  const byName = (a: StockProductRow, b: StockProductRow) =>
+    a.productName.localeCompare(b.productName) || a.sku.localeCompare(b.sku);
+
+  return [...rows].sort((a, b) => {
+    if (sort === "name") return byName(a, b);
+    if (sort === "available_desc") {
+      return b.available - a.available || byName(a, b);
+    }
+    if (sort === "available_asc") {
+      return a.available - b.available || byName(a, b);
+    }
+    if (sort === "expiry") {
+      const diff = (a.earliestExpiry ?? "9999").localeCompare(
+        b.earliestExpiry ?? "9999",
+      );
+      return diff !== 0 ? diff : byName(a, b);
+    }
+    return b.value - a.value || a.sku.localeCompare(b.sku);
+  });
 }
 
 export type StockProductRow = {

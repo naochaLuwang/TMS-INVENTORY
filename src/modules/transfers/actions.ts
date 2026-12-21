@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { safePushOnlineStock } from "@/modules/integrations/online-stock-sync";
 import { firstIssue } from "@/lib/validation/common";
 import { toActionError } from "@/lib/errors/app-error";
 import {
@@ -105,6 +106,7 @@ export async function transitionTransferAction(
   const parsed = transitionTransferSchema.safeParse(parse(formData));
   if (!parsed.success) return;
   await transitionTransfer(parsed.data, crypto.randomUUID());
+  await safePushOnlineStock();
   refresh(parsed.data.id);
 }
 
@@ -120,6 +122,7 @@ export async function resolveDiscrepancyAction(
 export async function reserveTransferAction(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await reserveTransfer(id, crypto.randomUUID());
+  await safePushOnlineStock();
   refresh(id);
 }
 
@@ -128,12 +131,14 @@ export async function dispatchTransferAction(
 ): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await dispatchTransfer(id, crypto.randomUUID());
+  await safePushOnlineStock();
   refresh(id);
 }
 
 export async function cancelTransferAction(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await cancelTransfer(id, crypto.randomUUID());
+  await safePushOnlineStock();
   refresh(id);
 }
 
@@ -156,6 +161,8 @@ export async function receiveTransferAction(
   } catch (error) {
     return toActionError(error);
   }
+
+  await safePushOnlineStock();
 
   refresh(parsed.data.transferId);
   redirect(`/transfers/${parsed.data.transferId}`);

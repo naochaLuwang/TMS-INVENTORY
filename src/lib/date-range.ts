@@ -47,6 +47,73 @@ export function dayLabel(dayKey: string): string {
   return dayLabelFormatter.format(new Date(`${dayKey}T00:00:00Z`));
 }
 
+export type DateRangePreset = {
+  key:
+    | "today"
+    | "yesterday"
+    | "this_week"
+    | "this_month"
+    | "current_fy"
+    | "previous_fy"
+    | "last_365d";
+  label: string;
+  from: string;
+  to: string;
+};
+
+/**
+ * Business-date presets in IST (`YYYY-MM-DD`, inclusive `from` and `to`).
+ * Weeks run Monday–Sunday; Indian fiscal years run April 1–March 31.
+ */
+export function getDateRangePresets(now: Date = new Date()): DateRangePreset[] {
+  const today = istDayKey(now);
+  const yesterday = shiftDayKey(today, -1);
+
+  const todayUtc = new Date(`${today}T00:00:00Z`);
+  const weekday = todayUtc.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  const weekStart = shiftDayKey(today, mondayOffset);
+  const weekEnd = shiftDayKey(weekStart, 6);
+
+  const year = todayUtc.getUTCFullYear();
+  const month = todayUtc.getUTCMonth() + 1; // 1–12
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const monthEnd = new Date(Date.UTC(year, month, 0))
+    .toISOString()
+    .slice(0, 10);
+
+  const fyStartYear = month >= 4 ? year : year - 1;
+  const currentFyFrom = `${fyStartYear}-04-01`;
+  const currentFyTo = `${fyStartYear + 1}-03-31`;
+  const prevFyFrom = `${fyStartYear - 1}-04-01`;
+  const prevFyTo = `${fyStartYear}-03-31`;
+
+  return [
+    { key: "today", label: "Today", from: today, to: today },
+    { key: "yesterday", label: "Yesterday", from: yesterday, to: yesterday },
+    { key: "this_week", label: "This week", from: weekStart, to: weekEnd },
+    { key: "this_month", label: "This month", from: monthStart, to: monthEnd },
+    {
+      key: "current_fy",
+      label: "Current FY",
+      from: currentFyFrom,
+      to: currentFyTo,
+    },
+    {
+      key: "previous_fy",
+      label: "Previous FY",
+      from: prevFyFrom,
+      to: prevFyTo,
+    },
+    {
+      key: "last_365d",
+      label: "Last 365 days",
+      from: shiftDayKey(today, -364),
+      to: today,
+    },
+  ];
+}
+
 export type DateRange = {
   key: RangeKey;
   label: string;
@@ -141,9 +208,40 @@ export function isDayKey(value: string | undefined): value is string {
   );
 }
 
+export type ReportRangeKey =
+  | RangeKey
+  | "yesterday"
+  | "this_week"
+  | "this_month"
+  | "current_fy"
+  | "previous_fy"
+  | "last_365d";
+
+export const REPORT_RANGE_OPTIONS: readonly {
+  key: ReportRangeKey;
+  label: string;
+}[] = [
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "this_week", label: "This week" },
+  { key: "this_month", label: "This month" },
+  { key: "7d", label: "7 days" },
+  { key: "30d", label: "30 days" },
+  { key: "90d", label: "90 days" },
+  { key: "current_fy", label: "Current FY" },
+  { key: "previous_fy", label: "Previous FY" },
+  { key: "last_365d", label: "Last 365 days" },
+];
+
+export function isReportRangeKey(
+  value: string | undefined,
+): value is ReportRangeKey {
+  return REPORT_RANGE_OPTIONS.some((option) => option.key === value);
+}
+
 export type ReportWindow = {
   mode: "preset" | "custom";
-  rangeKey: RangeKey | "custom";
+  rangeKey: ReportRangeKey | "custom";
   label: string;
   days: number;
   startDay: string;
@@ -154,7 +252,8 @@ export type ReportWindow = {
 };
 
 /**
- * Resolves either a preset range (`today`/`7d`/`30d`/`90d`) or a custom IST
+ * Resolves either a preset range (`today`/`yesterday`/`this_week`/`this_month`/
+ * `7d`/`30d`/`90d`/`current_fy`/`previous_fy`/`last_365d`) or a custom IST
  * date window (`from`/`to` as `YYYY-MM-DD`). Reversed custom ranges are
  * swapped and flagged with `reversed: true`.
  */
@@ -169,7 +268,10 @@ export function resolveReportWindow(input: {
   const rawFrom = isDayKey(input.from) ? input.from : undefined;
   const rawTo = isDayKey(input.to) ? input.to : undefined;
 
-  if ((rawFrom || rawTo) && (explicitCustom || !isRangeKey(input.range))) {
+  if (
+    (rawFrom || rawTo) &&
+    (explicitCustom || !isReportRangeKey(input.range))
+  ) {
     const today = istDayKey(now);
     let startDay = rawFrom ?? shiftDayKey(rawTo!, -29);
     let endDay = rawTo ?? (startDay > today ? startDay : today);
@@ -200,19 +302,39 @@ export function resolveReportWindow(input: {
     };
   }
 
-  const preset = resolveRange(
-    isRangeKey(input.range) ? input.range : DEFAULT_RANGE_KEY,
-    now,
-  );
+  const key: ReportRangeKey = isReportRangeKey(input.range)
+    ? input.range
+    : DEFAULT_RANGE_KEY;
+
+  if (isRangeKey(key)) {
+    const preset = resolveRange(key, now);
+    return {
+      mode: "preset",
+      rangeKey: preset.key,
+      label: preset.label,
+      days: preset.days,
+      startDay: preset.startDay,
+      endDay: preset.endDay,
+      fromIso: preset.fromIso,
+      toIso: preset.toIso,
+      reversed: false,
+    };
+  }
+
+  const preset = getDateRangePresets(now).find((item) => item.key === key)!;
+  const startMs = Date.parse(`${preset.from}T00:00:00Z`);
+  const endMs = Date.parse(`${preset.to}T00:00:00Z`);
+  const days = Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1);
+
   return {
     mode: "preset",
     rangeKey: preset.key,
     label: preset.label,
-    days: preset.days,
-    startDay: preset.startDay,
-    endDay: preset.endDay,
-    fromIso: preset.fromIso,
-    toIso: preset.toIso,
+    days,
+    startDay: preset.from,
+    endDay: preset.to,
+    fromIso: `${preset.from}T00:00:00+05:30`,
+    toIso: `${shiftDayKey(preset.to, 1)}T00:00:00+05:30`,
     reversed: false,
   };
 }

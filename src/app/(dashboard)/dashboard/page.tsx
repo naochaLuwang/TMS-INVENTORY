@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { can, canAny, getViewer } from "@/lib/auth/viewer";
 import { listLocations } from "@/modules/locations/server";
 import { formatDateTime } from "@/lib/format";
@@ -63,6 +64,7 @@ export default async function OverviewPage({
     getViewer(),
     listLocations(),
   ]);
+  if (viewer.posKiosk) redirect("/pos");
 
   const locationOptions = allLocations.filter(
     (location) =>
@@ -91,6 +93,7 @@ export default async function OverviewPage({
   const canReadProcurement = can(viewer, "procurement.read");
   const canApproveAdjustments = can(viewer, "inventory.adjust.approve");
   const canApproveCounts = can(viewer, "inventory.count.approve");
+  const canReplenish = can(viewer, "inventory.replenish");
 
   const viewTabs: { id: DashboardTab; label: string }[] = [
     { id: "overview", label: "Overview" },
@@ -286,6 +289,7 @@ export default async function OverviewPage({
             canUseTransfers={canUseTransfers}
             canApproveAdjustments={canApproveAdjustments}
             canApproveCounts={canApproveCounts}
+            canReplenish={canReplenish}
           />
         )}
       </Suspense>

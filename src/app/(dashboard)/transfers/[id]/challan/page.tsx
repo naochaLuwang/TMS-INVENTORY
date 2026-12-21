@@ -25,6 +25,7 @@ export default async function TransferChallanPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
+      <style>{`@page { size: A4 portrait; margin: 12mm; }`}</style>
       <div className="no-print flex items-center justify-between">
         <Link
           href={`/transfers/${transfer.id}`}

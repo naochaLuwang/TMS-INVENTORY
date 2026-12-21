@@ -148,7 +148,19 @@ product.min_shelf_life_days` (configurable per product).
   the sale location, rejects a duplicate phone, and creates/attaches a location-
   scoped `customers` row (`sales.customer_id`) in the same transaction. Customer
   phone is unique per location when present; browsers can only read customers
-  at locations they can access, never write them directly. Allocation order:
+  at locations they can access, never write them directly. Active POS staff may
+  search customers across locations; `location_id` records the creating branch.
+- Catalog preset discounts are optional `preset_discount_percent` values
+  (`0–100`, at most two decimals) on brands, categories, products and variants;
+  `NULL` inherits, `0` explicitly disables. Resolution is variant → product →
+  direct category → brand (no parent-category inheritance).
+  `complete_sale` resolves the current preset inside the transaction and treats
+  it as the line discount (`round(round(qty × unit_price, 2) × percent / 100,
+2)`), stacking with bill/coupon discounts. Callers without `pos.discount`
+  must omit line discounts (`FORBIDDEN` if supplied); with permission, an
+  omitted discount uses the preset and an explicit value (including `0`)
+  overrides it. Completed sales snapshot discounts and are unaffected by later
+  catalog changes. Allocation order:
   `expiry_date ASC NULLS LAST, received_at ASC NULLS LAST, batch_id ASC NULLS
 LAST, bin_id ASC NULLS LAST, id ASC`; expired batches (`expiry_date <` IST
   business date) are excluded and sellable stock cannot go below `reserved`.

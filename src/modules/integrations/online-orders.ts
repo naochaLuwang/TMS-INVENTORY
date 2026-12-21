@@ -85,6 +85,7 @@ export type OnlineOrderItem = {
   name: string;
   variantTitle: string | null;
   sku: string | null;
+  barcode: string | null;
   qty: number;
   unitPrice: number;
   mrp: number | null;
@@ -177,12 +178,14 @@ type OrderRow = {
         quantity: number;
         unit_price: number | string;
         mrp: number | string | null;
+        product_variants?:
+          { barcode?: string | null } | { barcode?: string | null }[] | null;
       }[]
     | null;
 };
 
 const ORDER_SELECT =
-  "id, status, payment_status, payment_method, total, currency, order_type, shipping_address, created_at, updated_at, shipping_price, shipping_label, promo_code, promo_discount_amount, bxgy_discount_amount, coin_discount_amount, wallet_discount_amount, gift_card_discount, points_discount, manual_discount_amount, manual_discount_reason, discount_remark, additional_charges, additional_charges_label, razorpay_payment_id, edit_paid_amount, edit_balance_due, edit_refund_due, order_items(product_name, variant_title, sku, quantity, unit_price, mrp)";
+  "id, status, payment_status, payment_method, total, currency, order_type, shipping_address, created_at, updated_at, shipping_price, shipping_label, promo_code, promo_discount_amount, bxgy_discount_amount, coin_discount_amount, wallet_discount_amount, gift_card_discount, points_discount, manual_discount_amount, manual_discount_reason, discount_remark, additional_charges, additional_charges_label, razorpay_payment_id, edit_paid_amount, edit_balance_due, edit_refund_due, order_items(product_name, variant_title, sku, quantity, unit_price, mrp, product_variants(barcode))";
 
 function text(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -210,14 +213,20 @@ function websiteClient() {
 
 function mapOrder(row: OrderRow): OnlineOrderDetail {
   const address = row.shipping_address ?? {};
-  const items = (row.order_items ?? []).map((item) => ({
-    name: item.product_name,
-    variantTitle: item.variant_title,
-    sku: item.sku,
-    qty: item.quantity,
-    unitPrice: number(item.unit_price),
-    mrp: item.mrp == null ? null : number(item.mrp),
-  }));
+  const items = (row.order_items ?? []).map((item) => {
+    const pv = Array.isArray(item.product_variants)
+      ? item.product_variants[0]
+      : item.product_variants;
+    return {
+      name: item.product_name,
+      variantTitle: item.variant_title,
+      sku: item.sku,
+      barcode: text(pv?.barcode),
+      qty: item.quantity,
+      unitPrice: number(item.unit_price),
+      mrp: item.mrp == null ? null : number(item.mrp),
+    };
+  });
 
   return {
     id: row.id,
@@ -481,4 +490,254 @@ export async function getOnlineOrder(
     throw new AppError("INTERNAL", "Could not load the online order.", 502);
   }
   return data ? mapOrder(data as unknown as OrderRow) : null;
+}
+
+export type OnlineCustomerRecord = {
+  externalId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  memberCode: string | null;
+};
+
+export async function fetchOnlineCustomers(
+  limit?: number,
+): Promise<OnlineCustomerRecord[]> {
+  const supabase = websiteClient();
+  const pageSize = 1000;
+  const rows: {
+    id: string;
+    full_name: string | null;
+    phone: string | null;
+    member_code: string | null;
+  }[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const remaining =
+      limit == null ? pageSize : Math.min(pageSize, limit - rows.length);
+    if (remaining <= 0) break;
+
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, full_name, phone, member_code")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + remaining - 1);
+
+    if (error) {
+      throw new AppError(
+        "INTERNAL",
+        `Could not load online store customers: ${error.message}`,
+        502,
+      );
+    }
+
+    const batch = (data ?? []) as {
+      id: string;
+      full_name: string | null;
+      phone: string | null;
+      member_code: string | null;
+    }[];
+    rows.push(...batch);
+    if (batch.length < remaining) break;
+  }
+
+  const emailById = new Map<string, string>();
+  try {
+    for (let page = 1; page <= 10; page += 1) {
+      const { data: authData, error: authErr } =
+        await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+      if (authErr || !authData?.users?.length) break;
+      for (const user of authData.users) {
+        if (user.email) emailById.set(user.id, user.email.trim());
+      }
+      if (authData.users.length < 1000) break;
+    }
+  } catch {
+    // Email enrichment is optional; profiles still sync without it.
+  }
+
+  return rows.map((row) => ({
+    externalId: row.id,
+    name: (row.full_name ?? "").trim(),
+    phone: row.phone ? row.phone.trim() : null,
+    email: emailById.get(row.id) ?? null,
+    memberCode: row.member_code ? row.member_code.trim().toUpperCase() : null,
+  }));
+}
+
+export type OnlineCustomerOrderItem = {
+  name: string;
+  variantTitle: string | null;
+  sku: string | null;
+  qty: number;
+  unitPrice: number;
+};
+
+export type OnlineCustomerOrderRow = {
+  id: string;
+  status: string;
+  paymentStatus: string | null;
+  paymentMethod: string | null;
+  orderType: string | null;
+  total: number;
+  shippingPrice: number;
+  promoCode: string | null;
+  discountTotal: number;
+  coinDiscount: number;
+  walletDiscount: number;
+  trackingNumber: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+  items: OnlineCustomerOrderItem[];
+};
+
+const CUSTOMER_ORDER_SELECT =
+  "id, status, payment_status, payment_method, order_type, total, shipping_price, promo_code, promo_discount_amount, bxgy_discount_amount, coin_discount_amount, wallet_discount_amount, gift_card_discount, manual_discount_amount, tracking_number, created_at, delivered_at, order_items(product_name, variant_title, sku, quantity, unit_price)";
+
+export async function fetchOnlineCustomerOrders(input: {
+  externalCustomerId?: string | null;
+  phone?: string | null;
+  limit?: number;
+}): Promise<OnlineCustomerOrderRow[]> {
+  if (
+    !process.env.WEBSITE_SUPABASE_URL ||
+    !process.env.WEBSITE_SUPABASE_SERVICE_ROLE_KEY
+  ) {
+    return [];
+  }
+  const externalId = input.externalCustomerId?.trim() || null;
+  const phone = input.phone?.trim() || null;
+  if (!externalId && !phone) return [];
+
+  const supabase = websiteClient();
+  let req = supabase
+    .from("orders")
+    .select(CUSTOMER_ORDER_SELECT)
+    .order("created_at", { ascending: false })
+    .limit(input.limit ?? 50);
+
+  if (externalId) {
+    req = req.eq("user_id", externalId);
+  } else if (phone) {
+    req = req.eq("shipping_address->>phone", phone);
+  }
+
+  const { data, error } = await req;
+  if (error || !data) return [];
+
+  type RawRow = {
+    id: string;
+    status: string;
+    payment_status: string | null;
+    payment_method: string | null;
+    order_type: string | null;
+    total: number | string;
+    shipping_price: number | string | null;
+    promo_code: string | null;
+    promo_discount_amount: number | string | null;
+    bxgy_discount_amount: number | string | null;
+    coin_discount_amount: number | string | null;
+    wallet_discount_amount: number | string | null;
+    gift_card_discount: number | string | null;
+    manual_discount_amount: number | string | null;
+    tracking_number: string | null;
+    created_at: string;
+    delivered_at: string | null;
+    order_items:
+      | {
+          product_name: string;
+          variant_title: string | null;
+          sku: string | null;
+          quantity: number;
+          unit_price: number | string;
+        }[]
+      | null;
+  };
+
+  return (data as unknown as RawRow[]).map((row) => ({
+    id: row.id,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    paymentMethod: row.payment_method,
+    orderType: row.order_type,
+    total: number(row.total),
+    shippingPrice: number(row.shipping_price),
+    promoCode: row.promo_code,
+    discountTotal:
+      number(row.promo_discount_amount) +
+      number(row.bxgy_discount_amount) +
+      number(row.gift_card_discount) +
+      number(row.manual_discount_amount),
+    coinDiscount: number(row.coin_discount_amount),
+    walletDiscount: number(row.wallet_discount_amount),
+    trackingNumber: row.tracking_number,
+    createdAt: row.created_at,
+    deliveredAt: row.delivered_at,
+    items: (row.order_items ?? []).map((item) => ({
+      name: item.product_name,
+      variantTitle: item.variant_title,
+      sku: item.sku,
+      qty: item.quantity,
+      unitPrice: number(item.unit_price),
+    })),
+  }));
+}
+
+export async function fetchOnlineCustomerOrderSummaries(
+  externalCustomerIds: string[],
+): Promise<
+  Map<
+    string,
+    { orderCount: number; onlineSpend: number; lastOrderAt: string | null }
+  >
+> {
+  const result = new Map<
+    string,
+    { orderCount: number; onlineSpend: number; lastOrderAt: string | null }
+  >();
+  if (
+    externalCustomerIds.length === 0 ||
+    !process.env.WEBSITE_SUPABASE_URL ||
+    !process.env.WEBSITE_SUPABASE_SERVICE_ROLE_KEY
+  ) {
+    return result;
+  }
+
+  try {
+    const supabase = websiteClient();
+    const chunkSize = 250;
+    for (let i = 0; i < externalCustomerIds.length; i += chunkSize) {
+      const chunk = externalCustomerIds.slice(i, i + chunkSize);
+      const { data, error } = await supabase
+        .from("orders")
+        .select("user_id, total, status, created_at")
+        .in("user_id", chunk)
+        .neq("status", "cancelled");
+      if (error || !data) continue;
+
+      for (const row of data as {
+        user_id: string | null;
+        total: number | string;
+        status: string;
+        created_at: string;
+      }[]) {
+        if (!row.user_id) continue;
+        const cur = result.get(row.user_id) ?? {
+          orderCount: 0,
+          onlineSpend: 0,
+          lastOrderAt: null,
+        };
+        cur.orderCount += 1;
+        cur.onlineSpend += number(row.total);
+        if (!cur.lastOrderAt || row.created_at > cur.lastOrderAt) {
+          cur.lastOrderAt = row.created_at;
+        }
+        result.set(row.user_id, cur);
+      }
+    }
+  } catch {
+    // Non-fatal: directory still renders POS stats if online store is unreachable.
+  }
+  return result;
 }

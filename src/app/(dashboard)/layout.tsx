@@ -1,6 +1,7 @@
 import { LogOut } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getViewer } from "@/lib/auth/viewer";
+import { getUnreadNotificationCount } from "@/modules/notifications/server";
 import { signOut } from "@/lib/auth/actions";
 import { DesktopSidebar } from "@/components/shared/desktop-sidebar";
 import { TopBar } from "@/components/shared/top-bar";
@@ -11,17 +12,26 @@ export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const user = await requireUser();
-  const viewer = await getViewer();
+  const [viewer, unreadNotifications] = await Promise.all([
+    getViewer(),
+    getUnreadNotificationCount(),
+  ]);
   const username = displayUsername(user.email, user.user_metadata?.username);
 
   return (
     <div className="min-h-screen lg:flex">
-      <DesktopSidebar permissions={viewer.permissions} username={username} />
+      <DesktopSidebar
+        permissions={viewer.permissions}
+        username={username}
+        posKiosk={viewer.posKiosk}
+        unreadNotifications={unreadNotifications}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           accountLabel={username}
           permissions={viewer.permissions}
+          managerElevation={viewer.managerElevation}
           accountSlot={
             <form action={signOut}>
               <button
@@ -40,7 +50,7 @@ export default async function DashboardLayout({
         </main>
       </div>
 
-      <MobileNav permissions={viewer.permissions} />
+      <MobileNav permissions={viewer.permissions} posKiosk={viewer.posKiosk} />
     </div>
   );
 }

@@ -49,7 +49,16 @@ export type Capability = (typeof CAPABILITIES)[number];
 export type Viewer = {
   permissions: Capability[];
   locationCount: number;
+  posKiosk: boolean;
+  managerElevation: {
+    active: boolean;
+    expiresAt: string | null;
+  };
 };
+
+const POS_KIOSK_CAPABILITIES = new Set<Capability>(
+  CAPABILITIES.filter((capability) => capability.startsWith("pos.")),
+);
 
 const known = new Set<string>(CAPABILITIES);
 
@@ -62,11 +71,18 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   const user = await requireUser();
   const supabase = await createClient();
 
-  const [roleRows, permissionRows, locations] = await Promise.all([
-    supabase.from("user_roles").select("role_id").eq("user_id", user.id),
-    supabase.from("permissions").select("id, code"),
-    listLocations(),
-  ]);
+  const [roleRows, permissionRows, locations, profileRow, elevationRow] =
+    await Promise.all([
+      supabase.from("user_roles").select("role_id").eq("user_id", user.id),
+      supabase.from("permissions").select("id, code"),
+      listLocations(),
+      supabase
+        .from("profiles")
+        .select("pos_kiosk")
+        .eq("id", user.id)
+        .maybeSingle(),
+      supabase.rpc("get_manager_elevation_session" as never),
+    ]);
 
   if (roleRows.error) throw fromDbError(roleRows.error);
   if (permissionRows.error) throw fromDbError(permissionRows.error);
@@ -85,17 +101,39 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   const codeById = new Map(
     (permissionRows.data ?? []).map((row) => [row.id, row.code]),
   );
+
+  const elevationData = (elevationRow.error ? null : elevationRow.data) as {
+    active?: boolean;
+    expires_at?: string | null;
+    permissions?: string[];
+  } | null;
+
+  const elevatedPerms =
+    elevationData?.active && Array.isArray(elevationData.permissions)
+      ? elevationData.permissions
+      : [];
+
   const permissions = [
-    ...new Set(
-      (grantRows.data ?? [])
-        .map((row) => codeById.get(row.permission_id))
-        .filter(isCapability),
-    ),
-  ].sort();
+    ...new Set([
+      ...(grantRows.data ?? []).map((row) => codeById.get(row.permission_id)),
+      ...elevatedPerms,
+    ]),
+  ]
+    .filter(isCapability)
+    .sort();
+
+  const posKiosk = profileRow.error
+    ? false
+    : Boolean((profileRow.data as { pos_kiosk?: boolean } | null)?.pos_kiosk);
 
   return {
     permissions,
     locationCount: locations.filter((location) => !location.is_system).length,
+    posKiosk,
+    managerElevation: {
+      active: Boolean(elevationData?.active),
+      expiresAt: elevationData?.expires_at ?? null,
+    },
   };
 });
 
@@ -112,6 +150,11 @@ export async function requireCapability(
   permission: Capability,
 ): Promise<Viewer> {
   const viewer = await getViewer();
-  if (!can(viewer, permission)) redirect("/dashboard");
+  if (viewer.posKiosk && !POS_KIOSK_CAPABILITIES.has(permission)) {
+    redirect("/pos");
+  }
+  if (!can(viewer, permission)) {
+    redirect(viewer.posKiosk ? "/pos" : "/dashboard");
+  }
   return viewer;
 }

@@ -7,6 +7,8 @@ import {
   aggregateStockValuation,
   aggregateTenderMix,
   movementExportRows,
+  returnChannelLabel,
+  returnVoidExportRows,
   summariseStockValuation,
   type ValuationSourceRow,
 } from "@/modules/reporting/report-rows";
@@ -398,6 +400,46 @@ describe("aggregateTenderMix", () => {
       net: 1100,
       dueTotal: 250,
     });
+  });
+});
+
+describe("returnVoidExportRows", () => {
+  it("labels refund channels with amounts and leaves voids blank", () => {
+    const [row, voidRow] = returnVoidExportRows([
+      {
+        id: "ret-1",
+        kind: "return",
+        docNo: "RET-1",
+        saleId: "sale-1",
+        saleNo: "INV-1",
+        locationName: "Main",
+        actorName: "Asha",
+        reason: "damaged",
+        amount: 150,
+        channels: [
+          { method: "cash", amount: 100 },
+          { method: "mwallet", amount: 50 },
+        ],
+        occurredAt: "2026-12-20T10:00:00Z",
+      },
+      {
+        id: "void-1",
+        kind: "void",
+        docNo: "INV-2",
+        saleId: "sale-2",
+        saleNo: "INV-2",
+        locationName: "Main",
+        actorName: "Asha",
+        reason: "mistake",
+        amount: 200,
+        channels: [],
+        occurredAt: "2026-12-20T11:00:00Z",
+      },
+    ]);
+
+    expect(row.channels).toBe("Cash 100.00 + MWallet 50.00");
+    expect(voidRow.channels).toBe("—");
+    expect(returnChannelLabel("mcoins")).toBe("MCoins");
   });
 });
 

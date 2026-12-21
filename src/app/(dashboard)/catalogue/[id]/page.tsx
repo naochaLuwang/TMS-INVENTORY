@@ -8,13 +8,20 @@ import {
 } from "@/modules/inventory/server";
 import { listNetworkAvailability } from "@/modules/transfers/server";
 import { listLocations } from "@/modules/locations/server";
-import { can, requireCapability } from "@/lib/auth/viewer";
+import { can, canAny, requireCapability } from "@/lib/auth/viewer";
 import { istDayKey } from "@/lib/date-range";
 import { summariseVariantStock } from "@/lib/stock-view";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
-import { backLinkClass, buttonLinkClass } from "@/components/shared/form";
+import {
+  backLinkClass,
+  buttonLinkClass,
+  secondaryLinkClass,
+} from "@/components/shared/form";
+import { BatchPriceEditor } from "@/components/shared/batch-price-editor";
+import { BarcodeGraphic } from "@/components/ui/barcode";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
+import { SegmentedLinks } from "@/components/ui/segmented-links";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Stat, StatGrid } from "@/components/ui/stat";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -23,6 +30,7 @@ import {
   movementDirection,
   movementRouteLabel,
   movementTypeLabel,
+  summariseConversion,
   summariseTransfer,
 } from "@/lib/movements";
 
@@ -50,6 +58,19 @@ export default async function ProductPage({
   const allParam = query.all;
   const showAll =
     isAdmin && (Array.isArray(allParam) ? allParam[0] : allParam) === "1";
+  const mtypeParam = Array.isArray(query.mtype) ? query.mtype[0] : query.mtype;
+  const movementFilter =
+    mtypeParam === "sales" ||
+    mtypeParam === "receipts" ||
+    mtypeParam === "transfers" ||
+    mtypeParam === "adjustments"
+      ? mtypeParam
+      : "all";
+  const canEditBatchPrice = canAny(viewer, [
+    "catalog.write",
+    "inventory.adjust",
+  ]);
+  const canReceive = can(viewer, "inventory.receive");
   const locations = isAdmin
     ? (await listLocations()).filter(
         (location) => !location.is_system && location.type !== "in_transit",
@@ -94,17 +115,82 @@ export default async function ProductPage({
       summariseVariantStock(balancesByLocation.get(location.id) ?? [], today),
     ]),
   );
-  const movementGroups = groupMovements(movements);
-  function branchHref(locationId?: string, all = showAll) {
+  const batchStockById = new Map<
+    string,
+    { onHand: number; available: number }
+  >();
+  for (const balance of visibleBalances) {
+    if (
+      balance.classification !== "sellable" ||
+      balance.locationCode === "IN-TRANSIT" ||
+      !balance.batchId
+    ) {
+      continue;
+    }
+    const current = batchStockById.get(balance.batchId) ?? {
+      onHand: 0,
+      available: 0,
+    };
+    current.onHand += balance.onHand;
+    current.available += balance.onHand - balance.reserved;
+    batchStockById.set(balance.batchId, current);
+  }
+
+  const filteredMovements = movements.filter((movement) => {
+    if (movementFilter === "sales") {
+      return (
+        movement.movementType === "sale" ||
+        movement.movementType === "sales_return"
+      );
+    }
+    if (movementFilter === "receipts") {
+      return (
+        movement.movementType === "purchase_receipt" ||
+        movement.movementType === "opening_balance" ||
+        movement.movementType === "purchase_return"
+      );
+    }
+    if (movementFilter === "transfers") {
+      return (
+        movement.movementType === "transfer_dispatch" ||
+        movement.movementType === "transfer_receipt" ||
+        movement.movementType === "transfer_reject"
+      );
+    }
+    if (movementFilter === "adjustments") {
+      return (
+        movement.movementType === "adjustment" ||
+        movement.movementType === "conversion" ||
+        movement.movementType === "disposal" ||
+        movement.movementType === "reversal"
+      );
+    }
+    return true;
+  });
+
+  const movementGroups = groupMovements(filteredMovements);
+  function branchHref(
+    locationId?: string,
+    all = showAll,
+    mtype = movementFilter,
+  ) {
     const query = new URLSearchParams();
     if (locationId) query.set("loc", locationId);
     if (all) query.set("all", "1");
+    if (mtype !== "all") query.set("mtype", mtype);
     const suffix = query.toString();
     return `/catalogue/${variant.id}${suffix ? `?${suffix}` : ""}`;
   }
   const mrp = variant.mrp ?? product.mrp;
   const cost = variant.defaultCost ?? product.defaultCost;
   const sellingPrice = variant.sellingPrice ?? product.sellingPrice;
+  const effectiveSelling = sellingPrice ?? mrp;
+  const marginText =
+    effectiveSelling != null && cost != null
+      ? effectiveSelling > 0
+        ? `${formatMoney(effectiveSelling - cost)} (${Math.round(((effectiveSelling - cost) / effectiveSelling) * 100)}%)`
+        : formatMoney(effectiveSelling - cost)
+      : "—";
 
   const facts = [
     { label: "SKU", value: variant.sku, mono: true },
@@ -122,6 +208,7 @@ export default async function ProductPage({
       label: "Selling price",
       value: sellingPrice == null ? "—" : formatMoney(sellingPrice),
     },
+    { label: "Gross margin", value: marginText },
     {
       label: "Tracking",
       value:
@@ -162,14 +249,43 @@ export default async function ProductPage({
               </>
             }
             actions={
-              can(viewer, "catalog.write") ? (
+              <>
                 <Link
-                  href={`/catalogue/${variant.id}/edit`}
-                  className={buttonLinkClass}
+                  href={`/catalogue/labels?variantId=${variant.id}`}
+                  className={secondaryLinkClass}
                 >
-                  Edit product
+                  Print labels
                 </Link>
-              ) : null
+                {canReadStock ? (
+                  <Link
+                    href={`/stock?view=batches&q=${encodeURIComponent(variant.sku)}`}
+                    className={secondaryLinkClass}
+                  >
+                    View in stock
+                  </Link>
+                ) : null}
+                {canRequest ? (
+                  <Link
+                    href="/transfers/request"
+                    className={secondaryLinkClass}
+                  >
+                    Request transfer
+                  </Link>
+                ) : null}
+                {canReceive ? (
+                  <Link href="/stock/receipt" className={secondaryLinkClass}>
+                    Receive stock
+                  </Link>
+                ) : null}
+                {can(viewer, "catalog.write") ? (
+                  <Link
+                    href={`/catalogue/${variant.id}/edit`}
+                    className={buttonLinkClass}
+                  >
+                    Edit product
+                  </Link>
+                ) : null}
+              </>
             }
           />
         </div>
@@ -323,16 +439,23 @@ export default async function ProductPage({
         <Panel>
           <PanelHeader title="Barcodes" />
           {variant.barcodes.length > 0 ? (
-            <ul className="flex flex-wrap gap-1.5 px-4 py-4 sm:px-5">
-              {variant.barcodes.map((barcode) => (
-                <li
-                  key={barcode}
-                  className="bg-surface-muted rounded border px-2 py-1 font-mono text-[12px]"
-                >
-                  {barcode}
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-3 px-4 py-4 sm:px-5">
+              {variant.barcodes[0] ? (
+                <div className="max-w-[240px]">
+                  <BarcodeGraphic value={variant.barcodes[0]} />
+                </div>
+              ) : null}
+              <ul className="flex flex-wrap gap-1.5">
+                {variant.barcodes.map((barcode) => (
+                  <li
+                    key={barcode}
+                    className="bg-surface-muted rounded border px-2 py-1 font-mono text-[12px]"
+                  >
+                    {barcode}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : (
             <p className="text-muted-foreground px-4 py-4 text-[12.5px] sm:px-5">
               No barcodes recorded.
@@ -341,29 +464,54 @@ export default async function ProductPage({
         </Panel>
 
         <Panel>
-          <PanelHeader title="Batches" />
+          <PanelHeader
+            title="Batches"
+            description={
+              selectedLocation
+                ? `Stock shown for ${selectedLocation.code}.`
+                : "Sellable stock across accessible locations."
+            }
+          />
           {variant.batches.length > 0 ? (
             <ul className="divide-border divide-y text-[12.5px]">
-              {variant.batches.map((batch) => (
-                <li
-                  key={batch.id}
-                  className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
-                >
-                  <div className="min-w-0">
-                    <p className="font-mono">{batch.batchNo ?? "batch"}</p>
-                    <p className="text-muted-foreground">
-                      {batch.expiryDate
-                        ? `Expires ${formatDate(batch.expiryDate)}`
-                        : "No expiry"}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-right font-medium tabular-nums">
-                    {batch.sellingPrice == null
-                      ? "Default price"
-                      : formatMoney(batch.sellingPrice)}
-                  </span>
-                </li>
-              ))}
+              {variant.batches.map((batch) => {
+                const batchStock = batchStockById.get(batch.id);
+                return (
+                  <li
+                    key={batch.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-mono font-medium">
+                        {batch.batchNo ?? "batch"}
+                      </p>
+                      <p className="text-muted-foreground text-[11.5px]">
+                        {batch.expiryDate
+                          ? `Expires ${formatDate(batch.expiryDate)}`
+                          : "No expiry"}
+                        {canReadStock
+                          ? ` · ${batchStock?.available ?? 0} avail (${batchStock?.onHand ?? 0} on hand)`
+                          : ""}
+                      </p>
+                    </div>
+                    {canEditBatchPrice ? (
+                      <BatchPriceEditor
+                        batchId={batch.id}
+                        variantId={variant.id}
+                        batchNo={batch.batchNo}
+                        currentPrice={batch.sellingPrice}
+                        fallbackPrice={effectiveSelling ?? null}
+                      />
+                    ) : (
+                      <span className="shrink-0 text-right font-medium tabular-nums">
+                        {batch.sellingPrice == null
+                          ? "Default price"
+                          : formatMoney(batch.sellingPrice)}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="text-muted-foreground px-4 py-4 text-[12.5px] sm:px-5">
@@ -380,6 +528,42 @@ export default async function ProductPage({
             selectedLocation
               ? `Newest first for ${selectedLocation.code} · ${selectedLocation.name}. ${showAll ? "All movements" : "Latest 200 movements"}.`
               : `Newest first across all accessible locations. ${showAll ? "All movements" : "Latest 200 movements"}.`
+          }
+          actions={
+            <SegmentedLinks
+              label="Movement type filter"
+              items={[
+                {
+                  label: "All",
+                  href: branchHref(selectedLocation?.id, showAll, "all"),
+                  active: movementFilter === "all",
+                },
+                {
+                  label: "Sales",
+                  href: branchHref(selectedLocation?.id, showAll, "sales"),
+                  active: movementFilter === "sales",
+                },
+                {
+                  label: "Receipts",
+                  href: branchHref(selectedLocation?.id, showAll, "receipts"),
+                  active: movementFilter === "receipts",
+                },
+                {
+                  label: "Transfers",
+                  href: branchHref(selectedLocation?.id, showAll, "transfers"),
+                  active: movementFilter === "transfers",
+                },
+                {
+                  label: "Adjustments",
+                  href: branchHref(
+                    selectedLocation?.id,
+                    showAll,
+                    "adjustments",
+                  ),
+                  active: movementFilter === "adjustments",
+                },
+              ]}
+            />
           }
         />
         {movementGroups.length > 0 ? (
@@ -443,6 +627,63 @@ export default async function ProductPage({
                                 </span>
                               ) : null}
                             </div>
+                          </div>
+                          <p className="text-muted-foreground mt-2 text-[11.5px]">
+                            {details}
+                          </p>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                }
+
+                if (group.isConversion) {
+                  const conv = summariseConversion(group.rows);
+                  const title = conv.toClassification
+                    ? `Converted to ${conv.toClassification}`
+                    : "Classification change";
+                  const subtitle = [
+                    conv.locationName || null,
+                    conv.toClassification
+                      ? `${conv.fromClassification} → ${conv.toClassification}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  const details = [
+                    formatDateTime(conv.latestAt),
+                    conv.batchNo ? `Batch ${conv.batchNo}` : null,
+                    conv.referenceNo,
+                    conv.reason,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+
+                  return (
+                    <li
+                      key={group.key}
+                      className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
+                    >
+                      <div className="flex items-start gap-3">
+                        <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
+                          <ArrowLeftRight className="size-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                            <div className="min-w-0">
+                              <p className="text-[13.5px] font-semibold">
+                                {title}
+                              </p>
+                              <p className="text-muted-foreground text-[12px]">
+                                {subtitle || "—"}
+                              </p>
+                            </div>
+                            <span className="bg-info-soft text-info inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
+                              {conv.qty}
+                              <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
+                                converted
+                              </span>
+                            </span>
                           </div>
                           <p className="text-muted-foreground mt-2 text-[11.5px]">
                             {details}

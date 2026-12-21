@@ -10,13 +10,14 @@ import { formatDate, formatMoney } from "@/lib/format";
 import {
   backLinkClass,
   buttonClass,
-  secondaryButtonClass,
   secondaryLinkClass,
 } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
+import { Stat, StatGrid } from "@/components/ui/stat";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PrintButton } from "./print-button";
+import { CancelDraftButton } from "./cancel-draft-button";
 
 export default async function PurchaseInvoiceDetailPage({
   params,
@@ -38,16 +39,45 @@ export default async function PurchaseInvoiceDetailPage({
     0,
   );
   const total = subtotal + landedCharges;
-  const canPost =
-    invoice.status === "draft" && can(viewer, "procurement.receive");
+  const totalOrdered = invoice.lines.reduce(
+    (sum, line) => sum + line.orderedQty,
+    0,
+  );
+  const totalAccepted = invoice.lines.reduce(
+    (sum, line) => sum + line.acceptedQty,
+    0,
+  );
+  const totalDamaged = invoice.lines.reduce(
+    (sum, line) => sum + line.damagedQty,
+    0,
+  );
+  const canReceive = can(viewer, "procurement.receive");
+  const canPost = invoice.status === "draft" && canReceive;
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      <style>{`@page { size: A4 portrait; margin: 12mm; }`}</style>
       <div className="no-print flex items-center justify-between gap-3">
         <Link href="/procurement/purchase-invoices" className={backLinkClass}>
           ← Purchase invoices
         </Link>
-        <PrintButton />
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/catalogue/labels?invoiceId=${invoice.id}`}
+            className={secondaryLinkClass}
+          >
+            Print labels
+          </Link>
+          {canReceive ? (
+            <Link
+              href="/procurement/purchase-invoices/new"
+              className={secondaryLinkClass}
+            >
+              + New invoice
+            </Link>
+          ) : null}
+          <PrintButton />
+        </div>
       </div>
 
       <PageHeader
@@ -75,14 +105,43 @@ export default async function PurchaseInvoiceDetailPage({
               </form>
               <form action={cancelPurchaseInvoiceAction}>
                 <input type="hidden" name="id" value={invoice.id} />
-                <button type="submit" className={secondaryButtonClass}>
-                  Cancel draft
-                </button>
+                <CancelDraftButton />
               </form>
             </div>
+          ) : invoice.status === "posted" ? (
+            <Link
+              href={`/stock?view=batches&loc=${invoice.locationId}`}
+              className={secondaryLinkClass}
+            >
+              View in stock
+            </Link>
           ) : null
         }
       />
+
+      <div className="no-print">
+        <StatGrid>
+          <Stat
+            label="Units"
+            value={totalOrdered.toLocaleString("en-IN")}
+            hint={`${totalAccepted} accepted${totalDamaged > 0 ? ` · ${totalDamaged} damaged` : ""}`}
+            tone={totalDamaged > 0 ? "warning" : "default"}
+          />
+          <Stat
+            label="Subtotal"
+            value={formatMoney(subtotal)}
+            hint={`${invoice.lines.length} line${invoice.lines.length === 1 ? "" : "s"}`}
+          />
+          <Stat
+            label="Landed charges"
+            value={formatMoney(landedCharges)}
+            hint={
+              invoice.landedCostMethod === "by_qty" ? "By quantity" : "By value"
+            }
+          />
+          <Stat label="Grand total" value={formatMoney(total)} />
+        </StatGrid>
+      </div>
 
       {postError && invoice.status === "draft" ? (
         <p
@@ -185,48 +244,83 @@ export default async function PurchaseInvoiceDetailPage({
                 <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
                   Unit cost
                 </th>
+                {landedCharges > 0 ? (
+                  <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                    Landed/u
+                  </th>
+                ) : null}
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Sell price
+                </th>
                 <th className="text-muted-foreground bg-surface-muted py-2 pr-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
                   Amount
                 </th>
               </tr>
             </thead>
             <tbody>
-              {invoice.lines.map((line) => (
-                <tr key={line.id} className="border-border border-b">
-                  <td className="py-2 pl-2">
-                    <p className="font-medium">{line.variantName}</p>
-                    <p className="text-muted-foreground font-mono text-[11px]">
-                      {line.sku}
-                      {line.batchNo ? ` · Batch ${line.batchNo}` : ""}
-                      {line.expiryDate
-                        ? ` · Exp ${formatDate(line.expiryDate)}`
-                        : ""}
-                    </p>
-                    {line.rejectedQty > 0 ? (
-                      <p className="text-muted-foreground text-[11px]">
-                        {line.rejectedQty} rejected
+              {invoice.lines.map((line) => {
+                const landedPerUnit =
+                  line.acceptedQty > 0
+                    ? line.unitCost + line.landedCostShare / line.acceptedQty
+                    : line.unitCost;
+                return (
+                  <tr key={line.id} className="border-border border-b">
+                    <td className="py-2 pl-2">
+                      <Link
+                        href={`/catalogue/${line.variantId}`}
+                        className="font-medium hover:underline"
+                      >
+                        {line.variantName}
+                      </Link>
+                      <p className="text-muted-foreground font-mono text-[11px]">
+                        {line.sku}
+                        {line.batchNo ? ` · Batch ${line.batchNo}` : ""}
+                        {line.expiryDate
+                          ? ` · Exp ${formatDate(line.expiryDate)}`
+                          : ""}
                       </p>
+                      {line.rejectedQty > 0 ? (
+                        <p className="text-muted-foreground text-[11px]">
+                          {line.rejectedQty} rejected
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {line.orderedQty}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {line.acceptedQty}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      <span
+                        className={line.damagedQty > 0 ? "text-warning" : ""}
+                      >
+                        {line.damagedQty}
+                      </span>
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {formatMoney(line.unitCost)}
+                    </td>
+                    {landedCharges > 0 ? (
+                      <td className="text-muted-foreground py-2 text-right tabular-nums">
+                        {invoice.status === "posted" && line.acceptedQty > 0
+                          ? formatMoney(landedPerUnit)
+                          : "—"}
+                      </td>
                     ) : null}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {line.orderedQty}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {line.acceptedQty}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    <span className={line.damagedQty > 0 ? "text-warning" : ""}>
-                      {line.damagedQty}
-                    </span>
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {formatMoney(line.unitCost)}
-                  </td>
-                  <td className="py-2 pr-2 text-right font-medium tabular-nums">
-                    {formatMoney(line.orderedQty * line.unitCost)}
-                  </td>
-                </tr>
-              ))}
+                    <td className="py-2 text-right tabular-nums">
+                      {line.sellingPrice != null ? (
+                        formatMoney(line.sellingPrice)
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-2 text-right font-medium tabular-nums">
+                      {formatMoney(line.orderedQty * line.unitCost)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

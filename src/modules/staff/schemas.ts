@@ -35,6 +35,7 @@ const staffBase = z.object({
   accountType,
   role: z.string().trim().max(40).optional(),
   locationIds,
+  posKiosk: checkbox,
 });
 
 function checkRoleAndLocation(

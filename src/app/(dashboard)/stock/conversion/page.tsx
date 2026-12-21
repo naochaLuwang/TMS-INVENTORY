@@ -1,15 +1,27 @@
 import Link from "next/link";
 import { requireCapability } from "@/lib/auth/viewer";
+import { listBalances } from "@/modules/inventory/server";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getStockOptions } from "../options";
-import { ConversionForm } from "../stock-forms";
+import { MultiConversionForm } from "./multi-conversion-form";
 
 export default async function ConvertStockPage() {
   await requireCapability("inventory.convert");
-  const { locations, catalog } = await getStockOptions();
+  const [{ locations, catalog }, balanceSnapshot] = await Promise.all([
+    getStockOptions(),
+    listBalances(),
+  ]);
+
+  const stockByLocVariant: Record<string, number> = {};
+  for (const b of balanceSnapshot.rows) {
+    if (b.classification !== "sellable") continue;
+    const key = `${b.locationId}:${b.variantId}`;
+    stockByLocVariant[key] = (stockByLocVariant[key] ?? 0) + b.onHand;
+  }
+
   const blocked =
     locations.length === 0
       ? "Create a location before converting stock."
@@ -18,10 +30,10 @@ export default async function ConvertStockPage() {
         : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
-        <Link href="/stock" className={backLinkClass}>
-          ← Stock
+        <Link href="/stock/conversions" className={backLinkClass}>
+          ← Conversions
         </Link>
         <div className="mt-2">
           <PageHeader
@@ -40,7 +52,11 @@ export default async function ConvertStockPage() {
           <EmptyState title="Not ready to convert" description={blocked} />
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            <ConversionForm locations={locations} catalog={catalog} />
+            <MultiConversionForm
+              locations={locations}
+              catalog={catalog}
+              stockByLocVariant={stockByLocVariant}
+            />
           </div>
         )}
       </Panel>

@@ -20,15 +20,26 @@ import type { PosSettings } from "@/modules/pos/server";
 
 const initialState: FormState = {};
 
-export function OpenShiftForm() {
+export function OpenShiftForm({ centered = false }: { centered?: boolean }) {
   const [state, action, pending] = useActionState(
     openShiftAction,
     initialState,
   );
 
   return (
-    <form action={action} className="space-y-4 px-4 py-4 sm:px-5">
-      <Field label="Cash already in drawer" htmlFor="opening-float">
+    <form
+      action={action}
+      className={centered ? "space-y-4" : "space-y-4 px-4 py-4 sm:px-5"}
+    >
+      <div className={centered ? "text-center" : undefined}>
+        <label
+          htmlFor="opening-float"
+          className={`mb-1.5 block text-[12.5px] font-medium ${
+            centered ? "text-center" : ""
+          }`}
+        >
+          Cash already in drawer
+        </label>
         <input
           id="opening-float"
           name="openingFloat"
@@ -38,11 +49,22 @@ export function OpenShiftForm() {
           required
           inputMode="decimal"
           defaultValue="0"
-          className={inputClass}
+          autoFocus={centered}
+          className={
+            centered
+              ? `${inputClass} text-center text-[16px] font-semibold tabular-nums`
+              : inputClass
+          }
         />
-      </Field>
+      </div>
       <FormError error={state.error} correlationId={state.correlationId} />
-      <button type="submit" disabled={pending} className={primaryButtonClass}>
+      <button
+        type="submit"
+        disabled={pending}
+        className={
+          centered ? `${primaryButtonClass} w-full` : primaryButtonClass
+        }
+      >
         {pending ? "Opening…" : "Open shift"}
       </button>
     </form>
@@ -58,7 +80,7 @@ export function CashMovementForm({ shiftId }: { shiftId: string }) {
   return (
     <form action={action} className="space-y-4 px-4 py-4 sm:px-5">
       <input type="hidden" name="shiftId" value={shiftId} />
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Type" htmlFor="cash-kind">
           <select
             id="cash-kind"
@@ -69,6 +91,22 @@ export function CashMovementForm({ shiftId }: { shiftId: string }) {
           >
             <option value="pay_in">Add cash (in)</option>
             <option value="pay_out">Remove cash (out)</option>
+          </select>
+        </Field>
+        <Field label="Category" htmlFor="cash-category">
+          <select
+            id="cash-category"
+            name="category"
+            className={selectClass}
+            defaultValue=""
+          >
+            <option value="">General</option>
+            <option value="Change refill">Change refill</option>
+            <option value="Courier">Courier</option>
+            <option value="Tea & snacks">Tea &amp; snacks</option>
+            <option value="Supplies">Supplies</option>
+            <option value="Bank deposit">Bank deposit</option>
+            <option value="Other">Other</option>
           </select>
         </Field>
         <Field label="Amount" htmlFor="cash-amount">

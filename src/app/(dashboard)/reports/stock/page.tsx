@@ -1,8 +1,15 @@
 import Link from "next/link";
 import { requireCapability } from "@/lib/auth/viewer";
 import { listLocations } from "@/modules/locations/server";
-import { getStockValuationReport } from "@/modules/reporting/server";
-import type { StockValuationRow } from "@/modules/reporting/report-rows";
+import {
+  getStockInsights,
+  getStockValuationReport,
+} from "@/modules/reporting/server";
+import type {
+  CategoryValuationRow,
+  DeadStockRow,
+  StockValuationRow,
+} from "@/modules/reporting/report-rows";
 import { formatMoney } from "@/lib/format";
 import {
   backLinkClass,
@@ -106,6 +113,7 @@ export default async function StockValuationPage({
   );
   const location = locations.find((option) => option.id === locParam) ?? null;
   const report = await getStockValuationReport({ locationId: location?.id });
+  const insights = await getStockInsights(report.rows, location?.id);
   const suffix = location ? `&loc=${location.id}` : "";
 
   return (
@@ -210,6 +218,114 @@ export default async function StockValuationPage({
           emptyDescription="Post opening stock or receive a purchase to see value here."
         />
       </Panel>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel>
+          <PanelHeader
+            title="By category"
+            description="Stock value grouped by product category."
+          />
+          <DataTable<CategoryValuationRow>
+            columns={[
+              {
+                key: "cat",
+                header: "Category",
+                primary: true,
+                cell: (r) => (
+                  <span className="font-medium">{r.categoryName}</span>
+                ),
+              },
+              {
+                key: "skus",
+                header: "SKUs",
+                align: "right",
+                cell: (r) => r.skuCount.toLocaleString("en-IN"),
+              },
+              {
+                key: "qty",
+                header: "Sellable",
+                align: "right",
+                cell: (r) => r.sellableQty.toLocaleString("en-IN"),
+              },
+              {
+                key: "value",
+                header: "Value",
+                align: "right",
+                cell: (r) => (
+                  <span className="font-medium tabular-nums">
+                    {formatMoney(r.value)}
+                  </span>
+                ),
+              },
+              {
+                key: "share",
+                header: "Share",
+                align: "right",
+                cell: (r) => `${r.sharePct}%`,
+              },
+            ]}
+            rows={insights.categories}
+            getKey={(r) => r.categoryName}
+            caption="Stock valuation by category"
+            emptyTitle="No category data"
+            emptyDescription="Assign categories to products to see rollups."
+          />
+        </Panel>
+
+        <Panel>
+          <PanelHeader
+            title="Dead stock (no sales in 90d)"
+            description="Top 50 sellable SKUs by stock value with zero POS sales in the last 90 days."
+          />
+          <DataTable<DeadStockRow>
+            columns={[
+              {
+                key: "sku",
+                header: "Product",
+                primary: true,
+                cell: (r) => (
+                  <div className="min-w-0">
+                    <p className="font-mono text-[11.5px] font-medium">
+                      {r.sku}
+                    </p>
+                    <p className="truncate">{r.productName}</p>
+                  </div>
+                ),
+              },
+              {
+                key: "loc",
+                header: "Location",
+                cell: (r) => (
+                  <span className="text-muted-foreground">
+                    {r.locationCode}
+                  </span>
+                ),
+              },
+              {
+                key: "qty",
+                header: "Sellable",
+                align: "right",
+                cell: (r) => r.sellable.toLocaleString("en-IN"),
+              },
+              {
+                key: "value",
+                header: "Value",
+                align: "right",
+                cell: (r) => (
+                  <span className="text-warning font-medium tabular-nums">
+                    {formatMoney(r.value)}
+                  </span>
+                ),
+              },
+            ]}
+            rows={insights.deadStock}
+            getKey={(r) => `${r.sku}:${r.locationCode}`}
+            caption="Dead stock with zero sales in 90 days"
+            emptyTitle="No dead stock"
+            emptyDescription="All stocked SKUs recorded at least one sale in the last 90 days."
+          />
+        </Panel>
+      </div>
     </div>
   );
 }

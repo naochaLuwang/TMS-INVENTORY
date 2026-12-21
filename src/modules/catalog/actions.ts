@@ -9,6 +9,7 @@ import {
   addBatch,
   createCatalogItem,
   importCatalogItems,
+  setCatalogPresetDiscount,
   setCatalogStatus,
   updateBatchPrice,
   updateCatalogItem,
@@ -19,6 +20,7 @@ import {
   batchSchema,
   catalogItemSchema,
   catalogStatusSchema,
+  setCatalogPresetDiscountSchema,
   updateBatchPriceSchema,
   updateCatalogItemSchema,
 } from "./schemas";
@@ -89,6 +91,29 @@ export async function updateCatalogItemAction(
   revalidatePath("/catalogue");
   revalidatePath(`/catalogue/${parsed.data.variantId}`);
   redirect(`/catalogue/${parsed.data.variantId}`);
+}
+
+export async function setCatalogPresetDiscountAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = setCatalogPresetDiscountSchema.safeParse(
+    Object.fromEntries(formData),
+  );
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+
+  try {
+    await setCatalogPresetDiscount(parsed.data, crypto.randomUUID());
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/catalogue/presets");
+  revalidatePath("/catalogue");
+  revalidatePath("/pos");
+  return { ok: true };
 }
 
 export async function addBarcodeAction(

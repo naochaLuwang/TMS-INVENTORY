@@ -153,7 +153,7 @@ export default async function NewSalePage({
     : [null, [], []];
 
   return (
-    <div className="space-y-3 lg:flex lg:h-[calc(100dvh-112px)] lg:flex-col lg:gap-3 lg:space-y-0">
+    <div className="space-y-3">
       {header}
 
       {!shift ? (

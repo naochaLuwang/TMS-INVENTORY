@@ -9,8 +9,9 @@ import { canAccessModule } from "@/lib/auth/modules";
 type Destination = {
   href: string;
   label: string;
-  group: "Go to" | "Create";
+  group: string;
   keywords?: string;
+  hint?: string;
 };
 
 const destinations: Destination[] = [
@@ -25,6 +26,18 @@ const destinations: Destination[] = [
     label: "Products",
     group: "Go to",
     keywords: "catalogue sku",
+  },
+  {
+    href: "/catalogue/labels",
+    label: "Print barcode labels",
+    group: "Create",
+    keywords: "tags stickers thermal",
+  },
+  {
+    href: "/pos/customers",
+    label: "POS customers",
+    group: "Go to",
+    keywords: "crm dues phone",
   },
   {
     href: "/stock",
@@ -154,6 +167,7 @@ function PaletteDialog({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [liveResults, setLiveResults] = useState<Destination[]>([]);
 
   const available = useMemo(
     () =>
@@ -161,15 +175,43 @@ function PaletteDialog({
     [permissions],
   );
 
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/search?q=${encodeURIComponent(trimmed)}`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as { results?: Destination[] };
+        setLiveResults(json.results ?? []);
+      } catch {
+        // Ignore aborted or offline searches.
+      }
+    }, 180);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return available;
-    return available.filter((entry) =>
+    const navMatches = available.filter((entry) =>
       `${entry.label} ${entry.group} ${entry.keywords ?? ""}`
         .toLowerCase()
         .includes(needle),
     );
-  }, [available, query]);
+    const live = query.trim().length >= 2 ? liveResults : [];
+    return [...live, ...navMatches];
+  }, [available, liveResults, query]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -228,7 +270,7 @@ function PaletteDialog({
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Jump to a screen or create something…"
+            placeholder="Jump to a screen, SKU, bill no. or customer…"
             aria-label="Search destinations"
             className="h-11 w-full bg-transparent text-[13px] outline-none"
           />
@@ -263,7 +305,14 @@ function PaletteDialog({
                       : "text-muted-foreground"
                   }`}
                 >
-                  <span>{entry.label}</span>
+                  <span>
+                    <span>{entry.label}</span>
+                    {entry.hint ? (
+                      <span className="text-muted-foreground ml-2 font-mono text-[11px]">
+                        {entry.hint}
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="flex items-center gap-2 text-[11px]">
                     {entry.group}
                     {index === activeIndex ? (

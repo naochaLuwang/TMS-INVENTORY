@@ -62,6 +62,7 @@ export function movementDirection(movementType: string, signedQty: number) {
 export type GroupableMovement = MovementLike & {
   id: string;
   movementGroupId: string | null;
+  classification?: string;
   createdAt: string;
   signedQty: number;
   batchNo: string | null;
@@ -73,20 +74,42 @@ export type MovementGroup<T> = {
   key: string;
   rows: T[];
   isTransfer: boolean;
+  isConversion?: boolean;
 };
 
 /**
- * Collapses the ledger rows that belong to one transfer document into a single
- * entry. A transfer writes two in/out rows on dispatch and two on receipt, so the
- * raw ledger shows the same physical move up to four times.
+ * Collapses the ledger rows that belong to one transfer or conversion document
+ * into a single entry.
  */
 export function groupMovements<T extends GroupableMovement>(
   rows: T[],
 ): MovementGroup<T>[] {
   const transfers = new Map<string, MovementGroup<T>>();
+  const conversions = new Map<string, MovementGroup<T>>();
   const groups: MovementGroup<T>[] = [];
 
   for (const row of rows) {
+    if (
+      row.movementType === "conversion" &&
+      (row.movementGroupId || row.referenceNo)
+    ) {
+      const key = `${row.locationName}:${row.movementGroupId ?? row.referenceNo}`;
+      const existing = conversions.get(key);
+      if (existing) {
+        existing.rows.push(row);
+        continue;
+      }
+      const group: MovementGroup<T> = {
+        key: `conv:${key}`,
+        rows: [row],
+        isTransfer: false,
+        isConversion: true,
+      };
+      conversions.set(key, group);
+      groups.push(group);
+      continue;
+    }
+
     if (!row.movementType.startsWith("transfer_") || !row.movementGroupId) {
       groups.push({ key: row.id, rows: [row], isTransfer: false });
       continue;
@@ -167,5 +190,53 @@ export function summariseTransfer(rows: GroupableMovement[]): TransferSummary {
       ...new Set(rows.map((row) => row.batchNo).filter(Boolean) as string[]),
     ],
     referenceNo: latest?.referenceNo ?? null,
+  };
+}
+
+const classificationLabels: Record<string, string> = {
+  sellable: "Sellable",
+  tester: "Tester",
+  gwp: "Gift with purchase",
+  sample: "Sample",
+  damaged: "Damaged",
+  expired: "Expired",
+  quarantine: "Quarantine",
+};
+
+export function classificationLabel(classification?: string | null) {
+  if (!classification) return "";
+  return classificationLabels[classification] ?? classification;
+}
+
+export type ConversionSummary = {
+  qty: number;
+  fromClassification: string;
+  toClassification: string;
+  locationName: string;
+  latestAt: string;
+  batchNo: string | null;
+  referenceNo: string | null;
+  reason: string | null;
+};
+
+export function summariseConversion(
+  rows: GroupableMovement[],
+): ConversionSummary {
+  const outRow = rows.find((r) => r.signedQty < 0);
+  const inRow = rows.find((r) => r.signedQty > 0);
+  const latest = inRow ?? outRow ?? rows[0];
+  const qty = Math.abs(inRow?.signedQty ?? outRow?.signedQty ?? 0);
+
+  return {
+    qty,
+    fromClassification: classificationLabel(
+      outRow?.classification ?? "sellable",
+    ),
+    toClassification: classificationLabel(inRow?.classification ?? ""),
+    locationName: latest?.locationName ?? "",
+    latestAt: latest?.createdAt ?? "",
+    batchNo: latest?.batchNo ?? null,
+    referenceNo: latest?.referenceNo ?? null,
+    reason: latest?.reason ?? null,
   };
 }

@@ -11,6 +11,8 @@ import {
 import {
   Camera,
   CameraOff,
+  History,
+  KeyRound,
   Minus,
   Pause,
   Play,
@@ -18,6 +20,8 @@ import {
   Printer,
   Search,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -27,16 +31,35 @@ import {
   parsePrintFormat,
   type PrintFormat,
 } from "@/lib/pos-print";
-import { completeSaleAction, type FormState } from "@/modules/pos/actions";
+import { createClient } from "@/lib/supabase/client";
+import {
+  POS_DISPLAY_BROADCAST,
+  posDisplayChannelName,
+  type PosDisplayState,
+} from "@/lib/pos-display";
+import {
+  completeSaleAction,
+  getCustomerHistoryAction,
+  lookupCustomerByMemberCodeAction,
+  validatePosCouponAction,
+  verifyMcoinsPinAction,
+  verifySalesAssociatePinAction,
+  verifyWalletBarcodeAction,
+  type FormState,
+} from "@/modules/pos/actions";
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
+import { CustomerHistoryDrawer } from "./customer-history-drawer";
 import type {
+  PosCustomerDetail,
   PosProduct,
   PosSalesAssociateOption,
   PosSettings,
+  ValidatedPosCoupon,
 } from "@/modules/pos/server";
 import {
   cartTotals,
   lineTotals,
+  presetDiscountAmount,
   round2,
   tenderTotals,
 } from "@/modules/pos/totals";
@@ -53,12 +76,61 @@ import { Panel } from "@/components/ui/panel";
 
 const initialState: FormState = {};
 const NEAR_EXPIRY_DAYS = 90;
+const SCAN_SOUND_STORAGE_KEY = "tms:pos:scan-sound";
+
+function playScanTone(kind: "ok" | "error") {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    if (kind === "ok") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    } else {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      gain.gain.setValueAtTime(0.1, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.16);
+    }
+    window.setTimeout(() => {
+      void ctx.close();
+    }, 250);
+  } catch {
+    // Ignore audio context restrictions.
+  }
+}
 const LOW_STOCK_THRESHOLD = 3;
 const QUICK_CASH = [100, 500, 2000] as const;
-const METHODS: TenderRow["method"][] = ["cash", "upi", "card"];
+const BASE_METHODS: TenderRow["method"][] = ["cash", "upi", "card"];
+const ALL_METHODS: TenderRow["method"][] = [
+  "cash",
+  "upi",
+  "card",
+  "mwallet",
+  "mcoins",
+];
+
+function tenderMethodLabel(method: TenderRow["method"]) {
+  if (method === "mwallet") return "MWallet";
+  if (method === "mcoins") return "MCoins";
+  return method.toUpperCase();
+}
 
 type TenderRow = {
-  method: "cash" | "upi" | "card";
+  method: "cash" | "upi" | "card" | "mwallet" | "mcoins";
   amount: string;
   reference: string;
 };
@@ -78,6 +150,8 @@ type CartLine = {
   qty: number;
   unitPrice: string;
   discount: string;
+  presetDiscountPercent?: number;
+  discountEdited?: boolean;
 };
 
 type HeldBill = {
@@ -194,20 +268,33 @@ function playScanBeep() {
 
 export function PosTerminal({
   locationId,
+  locationName,
+  stationName,
   products,
   associates,
   settings,
   canDiscount,
   canOverride,
   todayIst,
+  nextInvoiceNo,
+  initialExchange,
 }: {
   locationId: string;
+  locationName?: string;
+  stationName?: string | null;
   products: PosProduct[];
   associates: PosSalesAssociateOption[];
   settings: PosSettings | null;
   canDiscount: boolean;
   canOverride: boolean;
   todayIst: string;
+  nextInvoiceNo?: string | null;
+  initialExchange?: {
+    saleNo: string;
+    customerId: string | null;
+    customerName: string | null;
+    customerPhone: string | null;
+  } | null;
 }) {
   const [state, action, pending] = useActionState(
     completeSaleAction,
@@ -215,6 +302,7 @@ export function PosTerminal({
   );
   const formRef = useRef<HTMLFormElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const customerSearchRef = useRef<HTMLInputElement>(null);
   const payRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -228,14 +316,97 @@ export function PosTerminal({
   const [choices, setChoices] = useState<PosProduct[] | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState<CustomerChoice | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | undefined>();
+  const [customerHistory, setCustomerHistory] =
+    useState<PosCustomerDetail | null>(null);
+  const [walletCodeInput, setWalletCodeInput] = useState("");
+  const [walletVerifying, setWalletVerifying] = useState(false);
+  const [walletVerifyError, setWalletVerifyError] = useState<string>();
+  const [verifiedWalletToken, setVerifiedWalletToken] = useState<{
+    tokenId: string;
+    code: string;
+    expiresAt: string;
+    walletBalance: number;
+  } | null>(null);
+  const [mcoinsPinInput, setMcoinsPinInput] = useState("");
+  const [mcoinsVerifying, setMcoinsVerifying] = useState(false);
+  const [mcoinsVerifyError, setMcoinsVerifyError] = useState<string>();
+  const [verifiedMcoins, setVerifiedMcoins] = useState<{
+    verificationId: string;
+    expiresAt: string;
+    coinBalance: number;
+  } | null>(null);
+  const [mwalletUseAmount, setMwalletUseAmount] = useState("");
+  const [mcoinsUseAmount, setMcoinsUseAmount] = useState("");
+  const historyReqRef = useRef(0);
+
+  function handleCustomerChange(
+    next: CustomerChoice | null,
+    preserveWalletToken = false,
+  ) {
+    setCustomer(next);
+    if (!preserveWalletToken) {
+      setVerifiedWalletToken(null);
+      setWalletCodeInput("");
+      setWalletVerifyError(undefined);
+    }
+    setVerifiedMcoins(null);
+    setMcoinsPinInput("");
+    setMcoinsVerifyError(undefined);
+    setMwalletUseAmount("");
+    setMcoinsUseAmount("");
+    setTenders((current) =>
+      current.map((t) =>
+        t.method === "mwallet" || t.method === "mcoins"
+          ? { ...t, method: "cash" }
+          : t,
+      ),
+    );
+    const reqId = ++historyReqRef.current;
+    if (next?.kind !== "existing") {
+      setCustomerHistory(null);
+      setHistoryError(undefined);
+      setHistoryLoading(false);
+      setHistoryOpen(false);
+      return;
+    }
+    setHistoryLoading(true);
+    setHistoryError(undefined);
+    void getCustomerHistoryAction(next.id).then((res) => {
+      if (historyReqRef.current !== reqId) return;
+      setHistoryLoading(false);
+      if (res.ok && res.customer) {
+        setCustomerHistory(res.customer);
+      } else {
+        setCustomerHistory(null);
+        setHistoryError(res.error ?? "Could not load history.");
+      }
+    });
+  }
   const [salesAssociateId, setSalesAssociateId] = useState("");
+  const [pinSwitchOpen, setPinSwitchOpen] = useState(false);
+  const [staffPin, setStaffPin] = useState("");
+  const [pinPending, setPinPending] = useState(false);
+  const [pinError, setPinError] = useState<string | undefined>();
+  const [pinNotice, setPinNotice] = useState<string | undefined>();
   const [billDiscountType, setBillDiscountType] = useState<
     "none" | "amount" | "percent"
   >("none");
   const [billDiscountValue, setBillDiscountValue] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<ValidatedPosCoupon | null>(
+    null,
+  );
+  const [couponError, setCouponError] = useState<string | undefined>();
+  const [couponPending, setCouponPending] = useState(false);
   const [extraChargeAmount, setExtraChargeAmount] = useState("");
   const [extraChargeLabel, setExtraChargeLabel] = useState("");
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(
+    initialExchange ? `Exchange for ${initialExchange.saleNo}` : "",
+  );
+  const [draftHydrated, setDraftHydrated] = useState(false);
   const [cashReceived, setCashReceived] = useState("");
   const [tenders, setTenders] = useState<TenderRow[]>([
     { method: "cash", amount: "", reference: "" },
@@ -244,20 +415,101 @@ export function PosTerminal({
   const [heldOpen, setHeldOpen] = useState(false);
   const [printFormat, setPrintFormat] =
     useState<PrintFormat>(DEFAULT_PRINT_FORMAT);
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
-  // Hydrate location-scoped held bills and print preference safely after mount.
+  // Hydrate location-scoped held bills, active draft, exchange context, and print preference safely after mount.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setHeldBills(loadHeldBills(locationId));
       try {
         const saved = window.localStorage.getItem(PRINT_FORMAT_STORAGE_KEY);
         if (saved) setPrintFormat(parsePrintFormat(saved));
+        const savedSound = window.localStorage.getItem(SCAN_SOUND_STORAGE_KEY);
+        if (savedSound === "0") setSoundEnabled(false);
+
+        if (initialExchange?.customerId && initialExchange.customerName) {
+          handleCustomerChange({
+            kind: "existing",
+            id: initialExchange.customerId,
+            name: initialExchange.customerName,
+            phone: initialExchange.customerPhone ?? null,
+            gstin: null,
+            source: "pos",
+            memberCode: null,
+          });
+        } else if (!initialExchange) {
+          const rawDraft = window.localStorage.getItem(
+            `tms:pos:active-draft:${locationId}`,
+          );
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft) as {
+              cart?: CartLine[];
+              notes?: string;
+              salesAssociateId?: string;
+              billDiscountType?: "none" | "amount" | "percent";
+              billDiscountValue?: string;
+              extraChargeAmount?: string;
+              extraChargeLabel?: string;
+            };
+            if (Array.isArray(parsed.cart) && parsed.cart.length > 0) {
+              setCart(parsed.cart);
+              if (parsed.notes) setNotes(parsed.notes);
+              if (parsed.salesAssociateId)
+                setSalesAssociateId(parsed.salesAssociateId);
+              if (parsed.billDiscountType)
+                setBillDiscountType(parsed.billDiscountType);
+              if (parsed.billDiscountValue)
+                setBillDiscountValue(parsed.billDiscountValue);
+              if (parsed.extraChargeAmount)
+                setExtraChargeAmount(parsed.extraChargeAmount);
+              if (parsed.extraChargeLabel)
+                setExtraChargeLabel(parsed.extraChargeLabel);
+            }
+          }
+        }
       } catch {
         // Ignore storage failures in private browsing.
       }
+      setDraftHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationId]);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    try {
+      const key = `tms:pos:active-draft:${locationId}`;
+      if (cart.length === 0) {
+        window.localStorage.removeItem(key);
+      } else {
+        window.localStorage.setItem(
+          key,
+          JSON.stringify({
+            cart,
+            notes,
+            salesAssociateId,
+            billDiscountType,
+            billDiscountValue,
+            extraChargeAmount,
+            extraChargeLabel,
+          }),
+        );
+      }
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [
+    draftHydrated,
+    locationId,
+    cart,
+    notes,
+    salesAssociateId,
+    billDiscountType,
+    billDiscountValue,
+    extraChargeAmount,
+    extraChargeLabel,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -304,19 +556,67 @@ export function PosTerminal({
 
   const priced = useMemo(
     () =>
-      cart.map((line) => ({
-        ...line,
-        qty: line.qty,
-        unitPrice: Number(line.unitPrice) || 0,
-        discount: canDiscount ? Number(line.discount) || 0 : 0,
-      })),
+      cart.map((line) => {
+        const unitPrice = Number(line.unitPrice) || 0;
+        const presetPercent = line.presetDiscountPercent ?? 0;
+        const edited = line.discountEdited ?? true;
+        const autoDiscount = presetDiscountAmount(
+          line.qty,
+          unitPrice,
+          presetPercent,
+        );
+        const discount =
+          !canDiscount || !edited ? autoDiscount : Number(line.discount) || 0;
+        const discountInput = !canDiscount
+          ? autoDiscount > 0
+            ? autoDiscount.toFixed(2)
+            : "0"
+          : edited
+            ? line.discount
+            : autoDiscount > 0
+              ? autoDiscount.toFixed(2)
+              : line.discount;
+        return {
+          ...line,
+          qty: line.qty,
+          unitPrice,
+          discount,
+          discountInput,
+        };
+      }),
     [canDiscount, cart],
   );
 
-  const effectiveBillDiscountType =
-    canDiscount && billDiscountType !== "none" ? billDiscountType : "none";
-  const effectiveBillDiscountValue =
-    effectiveBillDiscountType !== "none"
+  const baseSubtotal = useMemo(
+    () =>
+      cartTotals(priced, {
+        billDiscount: { type: "none", value: 0 },
+        extraCharge: 0,
+      }).total,
+    [priced],
+  );
+
+  const couponDiscountAmount = useMemo(() => {
+    if (!appliedCoupon) return 0;
+    const raw =
+      appliedCoupon.discountType === "percent"
+        ? round2((baseSubtotal * appliedCoupon.discountValue) / 100)
+        : appliedCoupon.discountValue;
+    const capped =
+      appliedCoupon.maxDiscountAmount != null
+        ? Math.min(raw, appliedCoupon.maxDiscountAmount)
+        : raw;
+    return Math.min(baseSubtotal, capped);
+  }, [appliedCoupon, baseSubtotal]);
+
+  const effectiveBillDiscountType = appliedCoupon
+    ? "amount"
+    : canDiscount && billDiscountType !== "none"
+      ? billDiscountType
+      : "none";
+  const effectiveBillDiscountValue = appliedCoupon
+    ? couponDiscountAmount
+    : effectiveBillDiscountType !== "none"
       ? Math.max(0, Number(billDiscountValue) || 0)
       : 0;
   const effectiveExtraCharge = Math.max(0, Number(extraChargeAmount) || 0);
@@ -351,21 +651,212 @@ export function PosTerminal({
   );
   const billDiscountInvalid = totals.billDiscountInvalid;
 
+  const mwalletUseNum = round2(Math.max(0, Number(mwalletUseAmount) || 0));
+  const mcoinsUseNum = Math.max(0, Number(mcoinsUseAmount) || 0);
+
+  const displayChannelRef = useRef<ReturnType<
+    ReturnType<typeof createClient>["channel"]
+  > | null>(null);
+  const displayBcRef = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase.channel(posDisplayChannelName(locationId));
+    channel.subscribe();
+    displayChannelRef.current = channel;
+
+    const bc =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel(POS_DISPLAY_BROADCAST)
+        : null;
+    displayBcRef.current = bc;
+
+    return () => {
+      bc?.close();
+      displayBcRef.current = null;
+      displayChannelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [locationId]);
+
+  useEffect(() => {
+    const payableTotal = round2(
+      Math.max(0, totals.total - mwalletUseNum - mcoinsUseNum),
+    );
+    const isSingleUpi = tenders.length === 1 && tenders[0].method === "upi";
+    const isSplit = tenders.length > 1;
+    const showUpiQr = (isSingleUpi || isSplit) && payableTotal > 0;
+
+    const methodLabels: Record<string, string> = {
+      cash: "Cash",
+      upi: "UPI",
+      card: "Card",
+      mwallet: "MWallet",
+      mcoins: "MCoins",
+    };
+
+    const paymentParts: { method: string; amount: number }[] = [];
+    if (mwalletUseNum > 0) {
+      paymentParts.push({ method: "MWallet", amount: mwalletUseNum });
+    }
+    if (mcoinsUseNum > 0) {
+      paymentParts.push({ method: "MCoins", amount: mcoinsUseNum });
+    }
+    if (payableTotal > 0) {
+      if (tenders.length === 1) {
+        paymentParts.push({
+          method:
+            methodLabels[tenders[0].method] ?? tenders[0].method.toUpperCase(),
+          amount: payableTotal,
+        });
+      } else {
+        for (const t of tenders) {
+          paymentParts.push({
+            method: methodLabels[t.method] ?? t.method.toUpperCase(),
+            amount: round2(Math.max(0, Number(t.amount) || 0)),
+          });
+        }
+      }
+    }
+
+    const loyaltyOnly =
+      payableTotal === 0 && (mwalletUseNum > 0 || mcoinsUseNum > 0);
+    const paymentModeLabel = loyaltyOnly
+      ? paymentParts.map((p) => p.method).join(" + ")
+      : paymentParts.length > 1
+        ? "Split payment"
+        : (paymentParts[0]?.method ??
+          methodLabels[tenders[0].method] ??
+          tenders[0].method.toUpperCase());
+    const splitBreakdown = paymentParts.length > 1 ? paymentParts : undefined;
+
+    let upiAmount = payableTotal;
+    if (isSplit) {
+      const upiRows = tenders.filter((t) => t.method === "upi");
+      const upiEntered = round2(
+        upiRows.reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0),
+      );
+      if (upiEntered > 0) {
+        upiAmount = upiEntered;
+      } else {
+        const nonUpiEntered = round2(
+          tenders
+            .filter((t) => t.method !== "upi")
+            .reduce((s, t) => s + Math.max(0, Number(t.amount) || 0), 0),
+        );
+        const rem = round2(Math.max(0, payableTotal - nonUpiEntered));
+        upiAmount = rem > 0 ? rem : payableTotal;
+      }
+    }
+
+    const payload: PosDisplayState = {
+      locationId,
+      locationName: locationName ?? settings?.receiptHeader ?? "Store",
+      stationName: stationName ?? null,
+      customerName: customer?.name ?? null,
+      status: priced.length === 0 ? "idle" : "cart",
+      items: priced.map((l) => {
+        const lt = lineTotals(l);
+        return {
+          name: l.productName,
+          sku: l.sku,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          lineTotal: lt.gross,
+        };
+      }),
+      subtotal: baseSubtotal,
+      discountTotal: totals.discount,
+      extraCharge: effectiveExtraCharge,
+      walletUsed: mwalletUseNum,
+      coinsUsed: mcoinsUseNum,
+      verifiedWalletBalance: verifiedWalletToken
+        ? verifiedWalletToken.walletBalance
+        : null,
+      verifiedCoinsBalance: verifiedMcoins ? verifiedMcoins.coinBalance : null,
+      grandTotal: totals.total,
+      payableTotal,
+      paymentModeLabel,
+      splitBreakdown,
+      showUpiQr,
+      upiAmount,
+      invoiceNo: nextInvoiceNo ?? null,
+      upiId: settings?.upiId ?? null,
+      upiPayeeName: settings?.upiPayeeName ?? null,
+      updatedAt: Date.now(),
+    };
+
+    displayBcRef.current?.postMessage(payload);
+    void displayChannelRef.current?.send({
+      type: "broadcast",
+      event: "state",
+      payload,
+    });
+  }, [
+    locationId,
+    locationName,
+    stationName,
+    priced,
+    baseSubtotal,
+    totals,
+    effectiveExtraCharge,
+    mwalletUseNum,
+    mcoinsUseNum,
+    verifiedWalletToken,
+    verifiedMcoins,
+    tenders,
+    customer?.name,
+    nextInvoiceNo,
+    settings?.receiptHeader,
+    settings?.upiId,
+    settings?.upiPayeeName,
+  ]);
+  const mwalletInvalid =
+    mwalletUseNum > 0 &&
+    (!verifiedWalletToken ||
+      mwalletUseNum > verifiedWalletToken.walletBalance + 0.001);
+  const mcoinsInvalid =
+    mcoinsUseNum > 0 &&
+    (!verifiedMcoins ||
+      !Number.isInteger(mcoinsUseNum) ||
+      mcoinsUseNum > verifiedMcoins.coinBalance);
+  const loyaltyUsedTotal = round2(mwalletUseNum + mcoinsUseNum);
+  const loyaltyExceedsTotal = loyaltyUsedTotal - totals.total > 0.001;
+  const remainingAfterLoyalty = round2(
+    Math.max(0, totals.total - loyaltyUsedTotal),
+  );
+
   const singleTender = tenders.length === 1;
   const isSingleCash = singleTender && tenders[0].method === "cash";
-  const payment = tenderTotals(tenders, totals.total);
-  const tenderTotal = payment.paid;
-  const dueTotal = payment.due;
-  const tenderOverpaid = payment.overpaid;
+  const payment = tenderTotals(tenders, remainingAfterLoyalty);
+  const tenderTotal = round2(loyaltyUsedTotal + payment.paid);
+  const dueTotal = round2(Math.max(0, totals.total - tenderTotal));
+  const tenderOverpaid = payment.overpaid || loyaltyExceedsTotal;
   const needsCustomer = dueTotal > 0.001 && customer === null;
+  const usesMwallet =
+    mwalletUseNum > 0 ||
+    tenders.some(
+      (t, index) => t.method === "mwallet" && (payment.amounts[index] ?? 0) > 0,
+    );
+  const usesMcoins =
+    mcoinsUseNum > 0 ||
+    tenders.some(
+      (t, index) => t.method === "mcoins" && (payment.amounts[index] ?? 0) > 0,
+    );
+  const missingWalletVerify = usesMwallet && !verifiedWalletToken;
+  const missingMcoinsVerify = usesMcoins && !verifiedMcoins;
 
   const canSubmit =
     !pending &&
     cart.length > 0 &&
     !invalidLine &&
     !billDiscountInvalid &&
+    !mwalletInvalid &&
+    !mcoinsInvalid &&
     !tenderOverpaid &&
     !needsCustomer &&
+    !missingWalletVerify &&
+    !missingMcoinsVerify &&
     totals.total > 0;
 
   const cashReceivedNum = Number(cashReceived);
@@ -382,6 +873,7 @@ export function PosTerminal({
     const price = product.price;
     if (price === null) {
       setScanError(`${product.sku} has no selling price or MRP.`);
+      if (soundEnabled) playScanTone("error");
       return;
     }
     setScanError(undefined);
@@ -389,6 +881,7 @@ export function PosTerminal({
     const key = PosProductKey(product);
     const shade = distinctVariant(product);
     setScanNotice(`Added ${product.productName}${shade ? ` · ${shade}` : ""}`);
+    if (soundEnabled) playScanTone("ok");
 
     setCart((current) => {
       const existing = current.find((line) => line.key === key);
@@ -421,6 +914,8 @@ export function PosTerminal({
           qty: 1,
           unitPrice: price.toFixed(2),
           discount: "",
+          presetDiscountPercent: product.presetDiscountPercent,
+          discountEdited: false,
         },
       ];
     });
@@ -468,6 +963,7 @@ export function PosTerminal({
               available: target.available,
               qty: nextQty,
               unitPrice: targetPrice.toFixed(2),
+              presetDiscountPercent: target.presetDiscountPercent,
             }
           : line,
       );
@@ -483,8 +979,157 @@ export function PosTerminal({
     }
   }
 
+  async function handleVerifyWalletBarcode(rawCode?: string) {
+    const clean = (rawCode ?? walletCodeInput).trim().toUpperCase();
+    if (!clean || walletVerifying) return;
+    setWalletVerifying(true);
+    setWalletVerifyError(undefined);
+    const res = await verifyWalletBarcodeAction(clean);
+    setWalletVerifying(false);
+    if (
+      !res.ok ||
+      !res.customer ||
+      !res.tokenId ||
+      !res.code ||
+      !res.expiresAt
+    ) {
+      const msg = res.error ?? "Invalid or expired wallet barcode.";
+      setWalletVerifyError(msg);
+      setScanError(msg);
+      if (soundEnabled) playScanTone("error");
+      return;
+    }
+    setVerifiedWalletToken({
+      tokenId: res.tokenId,
+      code: res.code,
+      expiresAt: res.expiresAt,
+      walletBalance: Number(res.walletBalance ?? 0),
+    });
+    setWalletCodeInput(res.code);
+    handleCustomerChange(
+      {
+        kind: "existing",
+        id: res.customer.id,
+        name: res.customer.name,
+        phone: res.customer.phone,
+        memberCode: res.customer.memberCode,
+        gstin: res.customer.gstin,
+        source: res.customer.source,
+      },
+      true,
+    );
+    setScanError(undefined);
+    setScanNotice(
+      `MWallet verified for ${res.customer.name} (₹${Number(res.walletBalance ?? 0).toFixed(2)})`,
+    );
+    if (soundEnabled) playScanTone("ok");
+  }
+
+  async function handleVerifyMcoinsPin() {
+    if (customer?.kind !== "existing" || mcoinsVerifying) return;
+    const cleanPin = mcoinsPinInput.trim();
+    if (!/^[0-9]{4}$/.test(cleanPin)) {
+      setMcoinsVerifyError("Enter the 4-digit MCoins PIN.");
+      return;
+    }
+    setMcoinsVerifying(true);
+    setMcoinsVerifyError(undefined);
+    const res = await verifyMcoinsPinAction({
+      customerId: customer.id,
+      pin: cleanPin,
+    });
+    setMcoinsVerifying(false);
+    if (!res.ok || !res.verificationId || !res.expiresAt) {
+      setMcoinsVerifyError(res.error ?? "Invalid MCoins PIN.");
+      return;
+    }
+    setVerifiedMcoins({
+      verificationId: res.verificationId,
+      expiresAt: res.expiresAt,
+      coinBalance: Number(res.coinBalance ?? 0),
+    });
+    setMcoinsPinInput("");
+  }
+
+  async function handleLookupMemberCode(rawCode: string) {
+    const clean = rawCode.trim().toUpperCase();
+    if (!clean) return;
+    const res = await lookupCustomerByMemberCodeAction(clean);
+    if (!res.ok || !res.customer) {
+      setScanNotice(undefined);
+      setScanError(res.error ?? `Member ID ${clean} not found.`);
+      if (soundEnabled) playScanTone("error");
+      return;
+    }
+    handleCustomerChange({
+      kind: "existing",
+      id: res.customer.id,
+      name: res.customer.name,
+      phone: res.customer.phone,
+      memberCode: res.customer.memberCode,
+      gstin: res.customer.gstin,
+      source: res.customer.source,
+    });
+    setScanError(undefined);
+    setScanNotice(
+      `Selected ${res.customer.name}${res.customer.memberCode ? ` (${res.customer.memberCode})` : ""}`,
+    );
+    if (soundEnabled) playScanTone("ok");
+  }
+
+  async function handleSwitchAssociateByPin() {
+    const cleanPin = staffPin.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setPinError("Enter a 4-digit PIN.");
+      return;
+    }
+    setPinPending(true);
+    setPinError(undefined);
+    setPinNotice(undefined);
+    try {
+      const res = await verifySalesAssociatePinAction({
+        locationId,
+        pin: cleanPin,
+      });
+      if ("error" in res && res.error) {
+        setPinError(res.error);
+        return;
+      }
+      if ("associate" in res && res.associate) {
+        setSalesAssociateId(res.associate.id);
+        setStaffPin("");
+        setPinSwitchOpen(false);
+        setPinNotice(`Active: ${res.associate.name}`);
+        playScanBeep();
+      }
+    } finally {
+      setPinPending(false);
+    }
+  }
+
   function addFromSearch(raw?: string) {
     const query = (raw ?? search).trim();
+    const matchedBadge = associates.find(
+      (a) => a.badgeCode && a.badgeCode.toUpperCase() === query.toUpperCase(),
+    );
+    if (matchedBadge) {
+      setSalesAssociateId(matchedBadge.id);
+      setPinError(undefined);
+      setPinNotice(`Active: ${matchedBadge.name} (${matchedBadge.badgeCode})`);
+      playScanBeep();
+      if (!raw) setSearch("");
+      return;
+    }
+    if (/^MW-[A-Z0-9-]+$/i.test(query)) {
+      if (!raw) setSearch("");
+      void handleVerifyWalletBarcode(query);
+      return;
+    }
+    if (/^TMS-[0-9]{4,}$/i.test(query)) {
+      if (!raw) setSearch("");
+      void handleLookupMemberCode(query);
+      return;
+    }
     const q = query.toLowerCase();
     if (!q) return;
 
@@ -512,6 +1157,7 @@ export function PosTerminal({
     if (!product) {
       setScanNotice(undefined);
       setScanError(`No sellable product matches “${query}”.`);
+      if (soundEnabled) playScanTone("error");
       return;
     }
     addProduct(product);
@@ -604,6 +1250,10 @@ export function PosTerminal({
         event.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
+      } else if (event.key === "F3") {
+        event.preventDefault();
+        customerSearchRef.current?.focus();
+        customerSearchRef.current?.select();
       } else if (event.key === "F4") {
         event.preventDefault();
         payRef.current?.focus();
@@ -642,6 +1292,9 @@ export function PosTerminal({
     setSalesAssociateId("");
     setBillDiscountType("none");
     setBillDiscountValue("");
+    setCouponInput("");
+    setAppliedCoupon(null);
+    setCouponError(undefined);
     setExtraChargeAmount("");
     setExtraChargeLabel("");
     setNotes("");
@@ -649,6 +1302,11 @@ export function PosTerminal({
     setTenders([{ method: "cash", amount: "", reference: "" }]);
     setScanError(undefined);
     setScanNotice(undefined);
+    try {
+      window.localStorage.removeItem(`tms:pos:active-draft:${locationId}`);
+    } catch {
+      // Ignore storage errors.
+    }
   }
 
   function clearCartWithConfirm() {
@@ -665,7 +1323,7 @@ export function PosTerminal({
   function holdCurrentBill() {
     if (cart.length === 0) return;
     const nextBill: HeldBill = {
-      id: `hold-${Date.now()}`,
+      id: `hold-${crypto.randomUUID()}`,
       savedAt: new Date().toLocaleTimeString("en-IN", {
         timeZone: "Asia/Kolkata",
         hour: "2-digit",
@@ -756,11 +1414,11 @@ export function PosTerminal({
       ...(line.batchId ? { batchId: line.batchId } : {}),
       qty: line.qty,
       unitPrice: line.unitPrice,
-      discount: line.discount,
+      ...(canDiscount ? { discount: line.discount } : {}),
     })),
   );
-  const tenderPayload = JSON.stringify(
-    tenders
+  const tenderPayload = JSON.stringify([
+    ...tenders
       .map((tender, index) => ({
         method: tender.method,
         amount: payment.amounts[index] ?? 0,
@@ -769,7 +1427,11 @@ export function PosTerminal({
           : {}),
       }))
       .filter((tender) => tender.amount > 0),
-  );
+    ...(mwalletUseNum > 0
+      ? [{ method: "mwallet", amount: mwalletUseNum }]
+      : []),
+    ...(mcoinsUseNum > 0 ? [{ method: "mcoins", amount: mcoinsUseNum }] : []),
+  ]);
 
   return (
     <form
@@ -801,50 +1463,159 @@ export function PosTerminal({
         name="extraChargeLabel"
         value={extraChargeLabel.trim()}
       />
+      <input
+        type="hidden"
+        name="couponCode"
+        value={appliedCoupon?.code ?? ""}
+      />
+      <input
+        type="hidden"
+        name="walletTokenId"
+        value={verifiedWalletToken?.tokenId ?? ""}
+      />
+      <input
+        type="hidden"
+        name="mcoinsVerificationId"
+        value={verifiedMcoins?.verificationId ?? ""}
+      />
 
-      {/* Top billbook strip: Customer · Associate · Notes */}
-      <Panel>
+      {/* Top billbook strip: Customer (full row) + Associate · Notes */}
+      <Panel className="divide-border divide-y overflow-visible">
         <div
-          className={`grid grid-cols-1 gap-2.5 px-3 py-2.5 ${
-            associates.length > 0
-              ? "sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]"
-              : "sm:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]"
-          }`}
+          className={`px-3 py-2.5 ${needsCustomer ? "bg-warning-soft/40" : ""}`}
         >
-          <div
-            className={`min-w-0 rounded-md ${
-              needsCustomer
-                ? "border-warning bg-warning-soft/50 border p-1.5"
-                : ""
-            }`}
-          >
+          <div className="mb-1 flex items-center justify-between gap-2">
             <span className={compactLabelClass}>
               Customer{needsCustomer ? " (required for due)" : ""}
             </span>
-            <div className="mt-1">
-              <CustomerPicker
-                locationId={locationId}
-                value={customer}
-                onChange={setCustomer}
-              />
-            </div>
+            {customerHistory && customerHistory.readyPickupOrders.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="border-info/30 bg-info-soft text-info rounded border px-2 py-0.5 text-[11px] font-semibold hover:underline"
+              >
+                {customerHistory.readyPickupOrders.length} online pickup order
+                {customerHistory.readyPickupOrders.length === 1 ? "" : "s"}{" "}
+                ready · View
+              </button>
+            ) : null}
           </div>
+          <CustomerPicker
+            locationId={locationId}
+            value={customer}
+            onChange={handleCustomerChange}
+            inputRef={customerSearchRef}
+            onScanWalletBarcode={(code) => void handleVerifyWalletBarcode(code)}
+            extraActions={
+              customer?.kind === "existing" ? (
+                <>
+                  {verifiedWalletToken ? (
+                    <span className="border-border bg-surface rounded border px-2 py-1 text-[11px] font-medium tabular-nums">
+                      MWallet: {formatMoney(verifiedWalletToken.walletBalance)}
+                    </span>
+                  ) : null}
+                  {verifiedMcoins ? (
+                    <span className="border-border bg-surface rounded border px-2 py-1 text-[11px] font-medium tabular-nums">
+                      MCoins:{" "}
+                      {verifiedMcoins.coinBalance.toLocaleString("en-IN")}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen(true)}
+                    title="View store & online purchase history"
+                    className="border-border bg-surface hover:bg-surface-muted flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors"
+                  >
+                    <History className="size-3.5" aria-hidden />
+                    <span>History</span>
+                  </button>
+                </>
+              ) : null
+            }
+          />
+        </div>
 
+        <div
+          className={`grid grid-cols-1 gap-2.5 px-3 py-2 ${
+            associates.length > 0 ? "sm:grid-cols-2" : ""
+          }`}
+        >
           {associates.length > 0 ? (
             <BillField label="Sales associate" htmlFor="bill-sales-associate">
-              <select
-                id="bill-sales-associate"
-                value={salesAssociateId}
-                onChange={(event) => setSalesAssociateId(event.target.value)}
-                className={selectClass}
-              >
-                <option value="">None / unassigned</option>
-                {associates.map((associate) => (
-                  <option key={associate.id} value={associate.id}>
-                    {associate.name}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <select
+                    id="bill-sales-associate"
+                    value={salesAssociateId}
+                    onChange={(event) => {
+                      setSalesAssociateId(event.target.value);
+                      setPinNotice(undefined);
+                      setPinError(undefined);
+                    }}
+                    className={`${selectClass} flex-1`}
+                  >
+                    <option value="">None / unassigned</option>
+                    {associates.map((associate) => (
+                      <option key={associate.id} value={associate.id}>
+                        {associate.name}
+                        {associate.badgeCode ? ` (${associate.badgeCode})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPinSwitchOpen((open) => !open);
+                      setPinError(undefined);
+                    }}
+                    title="Switch staff using 4-digit Quick PIN"
+                    className="border-border bg-surface hover:bg-surface-muted inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors"
+                  >
+                    <KeyRound className="size-3.5" aria-hidden />
+                    <span>PIN</span>
+                  </button>
+                </div>
+                {pinSwitchOpen ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={staffPin}
+                      onChange={(e) => {
+                        setStaffPin(
+                          e.target.value.replace(/\D/g, "").slice(0, 4),
+                        );
+                        setPinError(undefined);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleSwitchAssociateByPin();
+                        }
+                      }}
+                      placeholder="4-digit PIN"
+                      autoComplete="off"
+                      className={`${inputClass} w-28 font-mono tracking-widest`}
+                    />
+                    <button
+                      type="button"
+                      disabled={pinPending || staffPin.length !== 4}
+                      onClick={() => void handleSwitchAssociateByPin()}
+                      className="bg-primary text-primary-foreground h-9 rounded-md px-3 text-[11.5px] font-medium disabled:opacity-50"
+                    >
+                      {pinPending ? "…" : "Switch"}
+                    </button>
+                  </div>
+                ) : null}
+                {pinError ? (
+                  <p className="text-danger text-[11px]">{pinError}</p>
+                ) : pinNotice ? (
+                  <p className="text-success text-[11px] font-medium">
+                    {pinNotice}
+                  </p>
+                ) : null}
+              </div>
             </BillField>
           ) : null}
 
@@ -863,8 +1634,8 @@ export function PosTerminal({
         </div>
       </Panel>
 
-      {/* Main split: Items table (left) + Payment & Adjustments (right) */}
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_370px]">
+      {/* Main stack: Items table (top, full width) + Payment & Adjustments (bottom) */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <Panel className="flex min-h-0 flex-col">
           {/* Omni search/scan bar + Hold / Clear */}
           <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -1081,6 +1852,31 @@ export function PosTerminal({
               </span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                try {
+                  window.localStorage.setItem(
+                    SCAN_SOUND_STORAGE_KEY,
+                    next ? "1" : "0",
+                  );
+                } catch {
+                  // Ignore storage failures.
+                }
+              }}
+              aria-label={soundEnabled ? "Mute scan beep" : "Enable scan beep"}
+              title={soundEnabled ? "Scan beep on" : "Scan beep off"}
+              className={`${secondaryButtonClass} shrink-0 px-2.5`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="size-4" aria-hidden />
+              ) : (
+                <VolumeX className="text-muted-foreground size-4" aria-hidden />
+              )}
+            </button>
+
             <div className="flex shrink-0 items-center gap-1">
               {heldBills.length > 0 ? (
                 <button
@@ -1200,7 +1996,7 @@ export function PosTerminal({
                   {settings?.receiptHeader
                     ? `${settings.receiptHeader} · `
                     : ""}
-                  F2 Search · F4 Pay · F8 Complete
+                  F2 Search · F3 Customer · F4 Pay · F8 Complete
                 </p>
               </div>
             </div>
@@ -1273,6 +2069,9 @@ export function PosTerminal({
                               </span>
                             ) : null}
                             {` · GST ${line.gstRate}% · ${line.available} avail`}
+                            {line.presetDiscountPercent
+                              ? ` · Preset ${line.presetDiscountPercent}%`
+                              : ""}
                           </p>
                           {hasMultiplePrices ? (
                             <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -1427,11 +2226,12 @@ export function PosTerminal({
                             min={0}
                             step="0.01"
                             inputMode="decimal"
-                            value={line.discount}
+                            value={line.discountInput}
                             disabled={!canDiscount}
                             onChange={(event) =>
                               updateLine(line.key, {
                                 discount: event.target.value,
+                                discountEdited: true,
                               })
                             }
                             placeholder="0"
@@ -1461,9 +2261,18 @@ export function PosTerminal({
         </Panel>
 
         {/* Payment, adjustments & totals panel */}
-        <Panel className="flex min-h-0 flex-col">
+        <Panel className="flex flex-col">
           <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2">
-            <h2 className="text-[13px] font-semibold">Payment</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-[13px] font-semibold">
+                Discounts, Payment &amp; Checkout
+              </h2>
+              {nextInvoiceNo ? (
+                <span className="border-border bg-surface-muted rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+                  {nextInvoiceNo}
+                </span>
+              ) : null}
+            </div>
             {singleTender ? (
               <button
                 type="button"
@@ -1475,15 +2284,94 @@ export function PosTerminal({
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-            {/* Bill discount & Extra charge */}
-            <div className="border-border space-y-2.5 border-b pb-3">
+          <div className="divide-border grid grid-cols-1 divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+            {/* Column 1: Bill discount, coupon & extra charge */}
+            <div className="space-y-2.5 p-3">
+              <div className="space-y-1">
+                <span className={compactLabelClass}>Coupon code</span>
+                {appliedCoupon ? (
+                  <div className="border-success/40 bg-success-soft/40 flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[12px]">
+                    <span className="min-w-0 truncate">
+                      <span className="font-mono font-semibold">
+                        {appliedCoupon.code}
+                      </span>
+                      <span className="text-muted-foreground ml-1.5 tabular-nums">
+                        −{formatMoney(couponDiscountAmount)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedCoupon(null);
+                        setCouponInput("");
+                        setCouponError(undefined);
+                      }}
+                      aria-label="Remove coupon"
+                      className="text-muted-foreground hover:text-foreground rounded p-0.5"
+                    >
+                      <X className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        aria-label="Coupon code"
+                        type="text"
+                        value={couponInput}
+                        onChange={(event) => {
+                          setCouponInput(event.target.value.toUpperCase());
+                          if (couponError) setCouponError(undefined);
+                        }}
+                        placeholder="WELCOME10"
+                        className={`${inputClass} h-8 flex-1 font-mono text-[12px] uppercase`}
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          couponPending ||
+                          !couponInput.trim() ||
+                          cart.length === 0
+                        }
+                        onClick={async () => {
+                          setCouponError(undefined);
+                          setCouponPending(true);
+                          const res = await validatePosCouponAction({
+                            locationId,
+                            code: couponInput.trim(),
+                            subtotal: baseSubtotal,
+                          });
+                          setCouponPending(false);
+                          if (res.ok) {
+                            setAppliedCoupon(res.coupon);
+                          } else {
+                            setCouponError(res.error);
+                          }
+                        }}
+                        className={`${secondaryButtonClass} h-8 px-2.5 text-[12px]`}
+                      >
+                        {couponPending ? "…" : "Apply"}
+                      </button>
+                    </div>
+                    {couponError ? (
+                      <p role="alert" className="text-danger text-[11px]">
+                        {couponError}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className={compactLabelClass}>
                     Bill discount (prorated)
                   </span>
-                  {canDiscount ? (
+                  {appliedCoupon ? (
+                    <span className="text-muted-foreground text-[11px]">
+                      Coupon applied
+                    </span>
+                  ) : canDiscount ? (
                     <div className="border-border bg-surface-muted inline-flex rounded border p-0.5 text-[10.5px]">
                       {(
                         [
@@ -1515,7 +2403,9 @@ export function PosTerminal({
                     </span>
                   )}
                 </div>
-                {canDiscount && billDiscountType !== "none" ? (
+                {!appliedCoupon &&
+                canDiscount &&
+                billDiscountType !== "none" ? (
                   <div className="flex items-center gap-2">
                     <input
                       aria-label="Bill discount value"
@@ -1581,372 +2471,697 @@ export function PosTerminal({
                   />
                 </div>
               </div>
-            </div>
 
-            {singleTender ? (
-              <>
-                <div
-                  role="group"
-                  aria-label="Payment method"
-                  className="grid grid-cols-3 gap-2"
-                >
-                  {METHODS.map((method) => {
-                    const active = tenders[0].method === method;
-                    return (
-                      <button
-                        key={method}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          updateTender(0, {
-                            method,
-                            reference:
-                              method === "cash" ? "" : tenders[0].reference,
-                          });
-                          if (method !== "cash") setCashReceived("");
-                        }}
-                        className={`h-9 rounded-md border text-[12.5px] font-medium transition-colors ${
-                          active
-                            ? "border-accent bg-accent-soft text-accent-foreground"
-                            : "border-border bg-surface hover:bg-surface-muted"
-                        }`}
-                      >
-                        {method.toUpperCase()}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <BillField label="Amount received" htmlFor="bill-tender-amount">
-                  <input
-                    ref={payRef}
-                    id="bill-tender-amount"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    inputMode="decimal"
-                    value={tenders[0].amount}
-                    onChange={(event) =>
-                      updateTender(0, { amount: event.target.value })
-                    }
-                    placeholder={totals.total.toFixed(2)}
-                    className={`${inputClass} tabular-nums`}
-                  />
-                  <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-[12px]">
-                    <input
-                      type="checkbox"
-                      checked={
-                        totals.total > 0 &&
-                        tenders[0].amount.trim() !== "" &&
-                        Math.abs(
-                          (Number(tenders[0].amount) || 0) - totals.total,
-                        ) < 0.005
-                      }
-                      disabled={totals.total <= 0}
-                      onChange={(event) =>
-                        updateTender(0, {
-                          amount:
-                            event.target.checked && totals.total > 0
-                              ? totals.total.toFixed(2)
-                              : "",
-                        })
-                      }
-                      className="border-border accent-accent size-4 rounded disabled:opacity-50"
-                    />
-                    <span className="font-medium">
-                      Mark as fully paid
-                      {totals.total > 0 ? (
-                        <span className="text-muted-foreground font-normal tabular-nums">
-                          {" "}
-                          ({formatMoney(totals.total)})
-                        </span>
-                      ) : null}
+              {customerHistory?.externalCustomerId || verifiedWalletToken ? (
+                <div className="border-border bg-surface-muted/40 space-y-2.5 rounded-md border p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={compactLabelClass}>
+                      MWallet &amp; MCoins
                     </span>
-                  </label>
-                  <p className="text-muted-foreground mt-1 text-[11px]">
-                    Leave blank for full total, or enter less to keep a balance
-                    unpaid.
-                  </p>
-                </BillField>
-
-                {tenders[0].method !== "cash" ? (
-                  <BillField
-                    label="Reference (optional)"
-                    htmlFor="bill-tender-reference"
-                  >
-                    <input
-                      id="bill-tender-reference"
-                      value={tenders[0].reference}
-                      onChange={(event) =>
-                        updateTender(0, { reference: event.target.value })
-                      }
-                      maxLength={80}
-                      placeholder="UPI / card reference"
-                      className={inputClass}
-                    />
-                  </BillField>
-                ) : null}
-
-                {/* Cash change calculator (display helper only) */}
-                {isSingleCash && totals.total > 0 && dueTotal <= 0.001 ? (
-                  <div className="border-border bg-surface-muted/50 space-y-1.5 rounded-md border px-2.5 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground text-[10.5px] font-medium">
-                        Change helper
+                    {loyaltyUsedTotal > 0 ? (
+                      <span className="text-accent text-[11px] font-semibold tabular-nums">
+                        Using {formatMoney(loyaltyUsedTotal)} · Rem{" "}
+                        {formatMoney(remainingAfterLoyalty)}
                       </span>
-                      <div className="flex items-center gap-1">
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium">MWallet</span>
+                      {verifiedWalletToken ? (
+                        <span className="text-success font-medium tabular-nums">
+                          Avail {formatMoney(verifiedWalletToken.walletBalance)}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          Locked (scan barcode)
+                        </span>
+                      )}
+                    </div>
+                    {verifiedWalletToken ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          aria-label="MWallet amount to use"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          max={verifiedWalletToken.walletBalance}
+                          disabled={verifiedWalletToken.walletBalance <= 0}
+                          value={mwalletUseAmount}
+                          onChange={(e) => setMwalletUseAmount(e.target.value)}
+                          placeholder="0.00"
+                          className={`${inputClass} h-8 text-right text-[12px] tabular-nums`}
+                        />
                         <button
                           type="button"
-                          onClick={() =>
-                            setCashReceived(totals.total.toFixed(2))
+                          disabled={
+                            verifiedWalletToken.walletBalance <= 0 ||
+                            totals.total <= 0
                           }
-                          className="border-border bg-surface hover:bg-surface-muted rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                          onClick={() => {
+                            const avail = verifiedWalletToken.walletBalance;
+                            const cap = round2(
+                              Math.max(0, totals.total - mcoinsUseNum),
+                            );
+                            const amt = round2(Math.min(avail, cap));
+                            setMwalletUseAmount(amt > 0 ? String(amt) : "");
+                          }}
+                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
                         >
-                          Exact
+                          Max
                         </button>
-                        {QUICK_CASH.map((amt) => (
-                          <button
-                            key={amt}
-                            type="button"
-                            onClick={() => setCashReceived(String(amt))}
-                            className="border-border bg-surface hover:bg-surface-muted rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
-                          >
-                            ₹{amt}
-                          </button>
-                        ))}
                       </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <input
-                        aria-label="Cash received"
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={cashReceived}
-                        onChange={(event) =>
-                          setCashReceived(event.target.value)
-                        }
-                        placeholder="Cash given"
-                        className={`${inputClass} h-7 w-28 text-[12px] tabular-nums`}
-                      />
-                      <p className="text-[12px] tabular-nums">
-                        {changeDue !== null ? (
-                          <>
-                            <span className="text-muted-foreground">
-                              Change:{" "}
-                            </span>
-                            <span className="text-success font-semibold">
-                              {formatMoney(changeDue)}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="text-muted-foreground text-[11px]">
-                            Enter cash given
-                          </span>
-                        )}
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={walletCodeInput}
+                          onChange={(e) => setWalletCodeInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleVerifyWalletBarcode();
+                            }
+                          }}
+                          placeholder="MW-XXXXXXXX"
+                          className={`${inputClass} h-8 font-mono text-[12px] uppercase`}
+                        />
+                        <button
+                          type="button"
+                          disabled={walletVerifying || !walletCodeInput.trim()}
+                          onClick={() => void handleVerifyWalletBarcode()}
+                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                        >
+                          {walletVerifying ? "…" : "Verify"}
+                        </button>
+                      </div>
+                    )}
+                    {walletVerifyError ? (
+                      <p className="text-danger text-[10.5px]">
+                        {walletVerifyError}
                       </p>
-                    </div>
+                    ) : null}
+                    {mwalletInvalid ? (
+                      <p className="text-danger text-[10.5px]">
+                        Exceeds MWallet balance
+                      </p>
+                    ) : null}
                   </div>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <ul className="space-y-2">
-                  {tenders.map((tender, index) => (
-                    <li
-                      key={index}
-                      className="grid grid-cols-[76px_78px_minmax(0,1fr)_auto] items-center gap-1.5"
-                    >
-                      <select
-                        aria-label={`Payment ${index + 1} method`}
-                        value={tender.method}
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium">MCoins (₹1/coin)</span>
+                      {verifiedMcoins ? (
+                        <span className="text-success font-medium tabular-nums">
+                          Avail{" "}
+                          {verifiedMcoins.coinBalance.toLocaleString("en-IN")}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          Locked (enter PIN)
+                        </span>
+                      )}
+                    </div>
+                    {verifiedMcoins ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          aria-label="MCoins to redeem"
+                          type="number"
+                          min="0"
+                          step="1"
+                          max={verifiedMcoins.coinBalance}
+                          disabled={verifiedMcoins.coinBalance <= 0}
+                          value={mcoinsUseAmount}
+                          onChange={(e) =>
+                            setMcoinsUseAmount(
+                              e.target.value.replace(/\D/g, ""),
+                            )
+                          }
+                          placeholder="0"
+                          className={`${inputClass} h-8 text-right text-[12px] tabular-nums`}
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            verifiedMcoins.coinBalance <= 0 || totals.total <= 0
+                          }
+                          onClick={() => {
+                            const avail = verifiedMcoins.coinBalance;
+                            const cap = Math.floor(
+                              Math.max(0, totals.total - mwalletUseNum),
+                            );
+                            const amt = Math.floor(Math.min(avail, cap));
+                            setMcoinsUseAmount(amt > 0 ? String(amt) : "");
+                          }}
+                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                        >
+                          Max
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={mcoinsPinInput}
+                          onChange={(e) =>
+                            setMcoinsPinInput(
+                              e.target.value.replace(/\D/g, "").slice(0, 4),
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleVerifyMcoinsPin();
+                            }
+                          }}
+                          placeholder="4-digit PIN"
+                          className={`${inputClass} h-8 font-mono text-[12px] tracking-[0.25em]`}
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            mcoinsVerifying ||
+                            mcoinsPinInput.trim().length !== 4
+                          }
+                          onClick={() => void handleVerifyMcoinsPin()}
+                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                        >
+                          {mcoinsVerifying ? "…" : "Verify"}
+                        </button>
+                      </div>
+                    )}
+                    {mcoinsVerifyError ? (
+                      <p className="text-danger text-[10.5px]">
+                        {mcoinsVerifyError}
+                      </p>
+                    ) : null}
+                    {mcoinsInvalid ? (
+                      <p className="text-danger text-[10.5px]">
+                        Whole coins up to available balance
+                      </p>
+                    ) : null}
+                  </div>
+                  {loyaltyExceedsTotal ? (
+                    <p className="text-danger text-[11px]">
+                      MWallet + MCoins cannot exceed bill total.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Column 2: Payment method, tenders & verification */}
+            <div className="space-y-3 p-3">
+              {singleTender ? (
+                <>
+                  <div
+                    role="group"
+                    aria-label="Payment method"
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {BASE_METHODS.map((method) => {
+                      const active = tenders[0].method === method;
+                      return (
+                        <button
+                          key={method}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            updateTender(0, {
+                              method,
+                              reference:
+                                method === "cash" ? "" : tenders[0].reference,
+                            });
+                            if (method !== "cash") setCashReceived("");
+                          }}
+                          className={`h-9 rounded-md border text-[12.5px] font-medium transition-colors ${
+                            active
+                              ? "border-accent bg-accent-soft text-accent-foreground"
+                              : "border-border bg-surface hover:bg-surface-muted"
+                          }`}
+                        >
+                          {tenderMethodLabel(method)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <BillField
+                    label={
+                      loyaltyUsedTotal > 0
+                        ? `Remaining to pay (${formatMoney(remainingAfterLoyalty)})`
+                        : "Amount received"
+                    }
+                    htmlFor="bill-tender-amount"
+                  >
+                    <input
+                      ref={payRef}
+                      id="bill-tender-amount"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      inputMode="decimal"
+                      value={tenders[0].amount}
+                      onChange={(event) =>
+                        updateTender(0, { amount: event.target.value })
+                      }
+                      placeholder={remainingAfterLoyalty.toFixed(2)}
+                      className={`${inputClass} tabular-nums`}
+                    />
+                    <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-[12px]">
+                      <input
+                        type="checkbox"
+                        checked={
+                          remainingAfterLoyalty > 0 &&
+                          tenders[0].amount.trim() !== "" &&
+                          Math.abs(
+                            (Number(tenders[0].amount) || 0) -
+                              remainingAfterLoyalty,
+                          ) < 0.005
+                        }
+                        disabled={remainingAfterLoyalty <= 0}
                         onChange={(event) =>
-                          updateTender(index, {
-                            method: event.target.value as TenderRow["method"],
+                          updateTender(0, {
+                            amount:
+                              event.target.checked && remainingAfterLoyalty > 0
+                                ? remainingAfterLoyalty.toFixed(2)
+                                : "",
                           })
                         }
-                        className={selectClass}
-                      >
-                        {METHODS.map((method) => (
-                          <option key={method} value={method}>
-                            {method.toUpperCase()}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        ref={index === 0 ? payRef : undefined}
-                        aria-label={`Payment ${index + 1} amount`}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        inputMode="decimal"
-                        placeholder="Amount"
-                        value={tender.amount}
-                        onChange={(event) =>
-                          updateTender(index, { amount: event.target.value })
-                        }
-                        className={`${inputClass} text-right tabular-nums`}
+                        className="border-border accent-accent size-4 rounded disabled:opacity-50"
                       />
+                      <span className="font-medium">
+                        Mark remaining as paid
+                        {remainingAfterLoyalty > 0 ? (
+                          <span className="text-muted-foreground font-normal tabular-nums">
+                            {" "}
+                            ({formatMoney(remainingAfterLoyalty)})
+                          </span>
+                        ) : null}
+                      </span>
+                    </label>
+                    <p className="text-muted-foreground mt-1 text-[11px]">
+                      Leave blank for full total, or enter less to keep a
+                      balance unpaid.
+                    </p>
+                  </BillField>
+
+                  {tenders[0].method !== "cash" ? (
+                    <BillField
+                      label="Reference (optional)"
+                      htmlFor="bill-tender-reference"
+                    >
                       <input
-                        aria-label={`Payment ${index + 1} reference`}
-                        value={tender.reference}
+                        id="bill-tender-reference"
+                        value={tenders[0].reference}
                         onChange={(event) =>
-                          updateTender(index, { reference: event.target.value })
+                          updateTender(0, { reference: event.target.value })
                         }
                         maxLength={80}
-                        placeholder="Ref"
+                        placeholder="UPI / card reference"
                         className={inputClass}
+                      />
+                    </BillField>
+                  ) : null}
+
+                  {/* Cash change calculator (display helper only) */}
+                  {isSingleCash && totals.total > 0 && dueTotal <= 0.001 ? (
+                    <div className="border-border bg-surface-muted/50 space-y-1.5 rounded-md border px-2.5 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground text-[10.5px] font-medium">
+                          Change helper
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCashReceived(totals.total.toFixed(2))
+                            }
+                            className="border-border bg-surface hover:bg-surface-muted rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                          >
+                            Exact
+                          </button>
+                          {QUICK_CASH.map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => setCashReceived(String(amt))}
+                              className="border-border bg-surface hover:bg-surface-muted rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
+                            >
+                              ₹{amt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          aria-label="Cash received"
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={cashReceived}
+                          onChange={(event) =>
+                            setCashReceived(event.target.value)
+                          }
+                          placeholder="Cash given"
+                          className={`${inputClass} h-7 w-28 text-[12px] tabular-nums`}
+                        />
+                        <p className="text-[12px] tabular-nums">
+                          {changeDue !== null ? (
+                            <>
+                              <span className="text-muted-foreground">
+                                Change:{" "}
+                              </span>
+                              <span className="text-success font-semibold">
+                                {formatMoney(changeDue)}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground text-[11px]">
+                              Enter cash given
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <ul className="space-y-2">
+                    {tenders.map((tender, index) => (
+                      <li
+                        key={index}
+                        className="grid grid-cols-[76px_78px_minmax(0,1fr)_auto] items-center gap-1.5"
+                      >
+                        <select
+                          aria-label={`Payment ${index + 1} method`}
+                          value={tender.method}
+                          onChange={(event) =>
+                            updateTender(index, {
+                              method: event.target.value as TenderRow["method"],
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          {(customerHistory?.externalCustomerId ||
+                          verifiedWalletToken
+                            ? ALL_METHODS
+                            : BASE_METHODS
+                          ).map((method) => (
+                            <option key={method} value={method}>
+                              {tenderMethodLabel(method)}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          ref={index === 0 ? payRef : undefined}
+                          aria-label={`Payment ${index + 1} amount`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          placeholder="Amount"
+                          value={tender.amount}
+                          onChange={(event) =>
+                            updateTender(index, { amount: event.target.value })
+                          }
+                          className={`${inputClass} text-right tabular-nums`}
+                        />
+                        <input
+                          aria-label={`Payment ${index + 1} reference`}
+                          value={tender.reference}
+                          onChange={(event) =>
+                            updateTender(index, {
+                              reference: event.target.value,
+                            })
+                          }
+                          maxLength={80}
+                          placeholder="Ref"
+                          className={inputClass}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove payment"
+                          onClick={() => removeTender(index)}
+                          className="text-muted-foreground hover:text-danger rounded p-1"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={addSplit}
+                    className="text-accent text-[11.5px] font-medium hover:underline"
+                  >
+                    + Add payment
+                  </button>
+                  {tenderOverpaid ? (
+                    <p role="alert" className="text-danger text-[11.5px]">
+                      Payments total {formatMoney(tenderTotal)} but the bill is{" "}
+                      {formatMoney(totals.total)}. Reduce the payment.
+                    </p>
+                  ) : null}
+                </>
+              )}
+
+              {usesMwallet ? (
+                <div className="border-border bg-surface-muted/60 space-y-1.5 rounded-md border p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold">
+                      MWallet Barcode Verification
+                    </span>
+                    {verifiedWalletToken ? (
+                      <span className="bg-success-soft text-success rounded px-1.5 py-0.5 text-[10px] font-semibold">
+                        Verified ({verifiedWalletToken.code})
+                      </span>
+                    ) : (
+                      <span className="text-warning text-[10.5px] font-medium">
+                        Required
+                      </span>
+                    )}
+                  </div>
+                  {!verifiedWalletToken ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={walletCodeInput}
+                        onChange={(e) => setWalletCodeInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleVerifyWalletBarcode();
+                          }
+                        }}
+                        placeholder="Scan or enter MW-XXXXXXXX"
+                        className={`${inputClass} h-8 font-mono text-[12px] uppercase`}
                       />
                       <button
                         type="button"
-                        aria-label="Remove payment"
-                        onClick={() => removeTender(index)}
-                        className="text-muted-foreground hover:text-danger rounded p-1"
+                        disabled={walletVerifying || !walletCodeInput.trim()}
+                        onClick={() => void handleVerifyWalletBarcode()}
+                        className={`${secondaryButtonClass} h-8 shrink-0 px-2.5 text-[11.5px]`}
                       >
-                        <Trash2 className="size-3.5" aria-hidden />
+                        {walletVerifying ? "Checking…" : "Verify"}
                       </button>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  onClick={addSplit}
-                  className="text-accent text-[11.5px] font-medium hover:underline"
-                >
-                  + Add payment
-                </button>
-                {tenderOverpaid ? (
-                  <p role="alert" className="text-danger text-[11.5px]">
-                    Payments total {formatMoney(tenderTotal)} but the bill is{" "}
-                    {formatMoney(totals.total)}. Reduce the payment.
-                  </p>
-                ) : null}
-              </>
-            )}
-          </div>
+                    </div>
+                  ) : null}
+                  {walletVerifyError ? (
+                    <p role="alert" className="text-danger text-[11px]">
+                      {walletVerifyError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
 
-          <div className="border-border space-y-2 border-t px-3 py-3">
-            <div className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] tabular-nums">
-              <span>Taxable {formatMoney(totals.taxable)}</span>
-              <span>GST {formatMoney(totals.gst)}</span>
-              {totals.discount > 0 ? (
-                <span>Disc −{formatMoney(totals.discount)}</span>
+              {usesMcoins ? (
+                <div className="border-border bg-surface-muted/60 space-y-1.5 rounded-md border p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold">
+                      MCoins 4-Digit PIN
+                    </span>
+                    {verifiedMcoins ? (
+                      <span className="bg-success-soft text-success rounded px-1.5 py-0.5 text-[10px] font-semibold">
+                        PIN verified
+                      </span>
+                    ) : (
+                      <span className="text-warning text-[10.5px] font-medium">
+                        Required
+                      </span>
+                    )}
+                  </div>
+                  {!verifiedMcoins ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={mcoinsPinInput}
+                        onChange={(e) =>
+                          setMcoinsPinInput(
+                            e.target.value.replace(/\D/g, "").slice(0, 4),
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleVerifyMcoinsPin();
+                          }
+                        }}
+                        placeholder="4-digit PIN"
+                        className={`${inputClass} h-8 font-mono text-[12px] tracking-[0.25em]`}
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          mcoinsVerifying || mcoinsPinInput.trim().length !== 4
+                        }
+                        onClick={() => void handleVerifyMcoinsPin()}
+                        className={`${secondaryButtonClass} h-8 shrink-0 px-2.5 text-[11.5px]`}
+                      >
+                        {mcoinsVerifying ? "Checking…" : "Verify PIN"}
+                      </button>
+                    </div>
+                  ) : null}
+                  {mcoinsVerifyError ? (
+                    <p role="alert" className="text-danger text-[11px]">
+                      {mcoinsVerifyError}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </div>
-            {totals.billDiscountAmount > 0 ? (
-              <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
-                <span>
-                  Bill discount (
-                  {effectiveBillDiscountType === "percent"
-                    ? `${effectiveBillDiscountValue}%`
-                    : "flat"}
-                  )
-                </span>
-                <span>−{formatMoney(totals.billDiscountAmount)}</span>
-              </div>
-            ) : null}
-            {totals.extraChargeAmount > 0 ? (
-              <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
-                <span>
-                  {extraChargeLabel.trim() || "Extra charge"} (non-GST)
-                </span>
-                <span>+{formatMoney(totals.extraChargeAmount)}</span>
-              </div>
-            ) : null}
-            <div className="flex items-end justify-between gap-2 pt-0.5">
-              <span className={compactLabelClass}>Total</span>
-              <span className="text-[22px] leading-none font-semibold tabular-nums">
-                {formatMoney(totals.total)}
-              </span>
-            </div>
-            <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
-              <span>Paid</span>
-              <span>{formatMoney(tenderTotal)}</span>
-            </div>
-            {dueTotal > 0 ? (
-              <div className="text-warning flex justify-between text-[12px] font-medium tabular-nums">
-                <span>Due</span>
-                <span>{formatMoney(dueTotal)}</span>
-              </div>
-            ) : null}
 
-            <FormError
-              error={state.error}
-              correlationId={state.correlationId}
-            />
+            {/* Column 3: Totals & Complete sale */}
+            <div className="flex flex-col justify-between space-y-3 p-3">
+              <div className="space-y-2">
+                <div className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] tabular-nums">
+                  <span>Taxable {formatMoney(totals.taxable)}</span>
+                  <span>GST {formatMoney(totals.gst)}</span>
+                  {totals.discount > 0 ? (
+                    <span>Disc −{formatMoney(totals.discount)}</span>
+                  ) : null}
+                </div>
+                {totals.billDiscountAmount > 0 ? (
+                  <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
+                    <span>
+                      Bill discount (
+                      {effectiveBillDiscountType === "percent"
+                        ? `${effectiveBillDiscountValue}%`
+                        : "flat"}
+                      )
+                    </span>
+                    <span>−{formatMoney(totals.billDiscountAmount)}</span>
+                  </div>
+                ) : null}
+                {totals.extraChargeAmount > 0 ? (
+                  <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
+                    <span>
+                      {extraChargeLabel.trim() || "Extra charge"} (non-GST)
+                    </span>
+                    <span>+{formatMoney(totals.extraChargeAmount)}</span>
+                  </div>
+                ) : null}
+                <div className="flex items-end justify-between gap-2 pt-0.5">
+                  <span className={compactLabelClass}>Total</span>
+                  <span className="text-[22px] leading-none font-semibold tabular-nums">
+                    {formatMoney(totals.total)}
+                  </span>
+                </div>
+                <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
+                  <span>Paid</span>
+                  <span>{formatMoney(tenderTotal)}</span>
+                </div>
+                {dueTotal > 0 ? (
+                  <div className="text-warning flex justify-between text-[12px] font-medium tabular-nums">
+                    <span>Due</span>
+                    <span>{formatMoney(dueTotal)}</span>
+                  </div>
+                ) : null}
 
-            <div className="space-y-2">
-              <button
-                type="submit"
-                name="afterComplete"
-                value="view"
-                disabled={!canSubmit}
-                className={`${primaryButtonClass} w-full`}
-              >
-                {pending
-                  ? "Completing…"
-                  : dueTotal > 0.001
-                    ? `Complete sale · ${formatMoney(dueTotal)} due`
-                    : `Complete sale · ${formatMoney(totals.total)}`}
-              </button>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="submit"
-                  name="afterComplete"
-                  value="print"
-                  disabled={!canSubmit}
-                  className={`${secondaryButtonClass} flex-1 gap-1.5`}
-                >
-                  <Printer className="size-3.5" aria-hidden />
-                  {pending ? "Saving…" : "Complete & print"}
-                </button>
-                <label htmlFor="pos-print-format" className="sr-only">
-                  Print format
-                </label>
-                <select
-                  id="pos-print-format"
-                  name="printFormat"
-                  value={printFormat}
-                  onChange={(event) => {
-                    const next = parsePrintFormat(event.target.value);
-                    setPrintFormat(next);
-                    try {
-                      window.localStorage.setItem(
-                        PRINT_FORMAT_STORAGE_KEY,
-                        next,
-                      );
-                    } catch {
-                      // Ignore storage failures in private browsing.
-                    }
-                  }}
-                  className="border-border bg-surface h-9 rounded-md border px-2 text-[12px] font-medium"
-                >
-                  {PRINT_FORMATS.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.shortLabel}
-                    </option>
-                  ))}
-                </select>
+                <FormError
+                  error={state.error}
+                  correlationId={state.correlationId}
+                />
+
+                <div className="space-y-2">
+                  <button
+                    type="submit"
+                    name="afterComplete"
+                    value="view"
+                    disabled={!canSubmit}
+                    className={`${primaryButtonClass} w-full`}
+                  >
+                    {pending
+                      ? "Completing…"
+                      : dueTotal > 0.001
+                        ? `Complete sale · ${formatMoney(dueTotal)} due`
+                        : `Complete sale · ${formatMoney(totals.total)}`}
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="submit"
+                      name="afterComplete"
+                      value="print"
+                      disabled={!canSubmit}
+                      className={`${secondaryButtonClass} flex-1 gap-1.5`}
+                    >
+                      <Printer className="size-3.5" aria-hidden />
+                      {pending ? "Saving…" : "Complete & print"}
+                    </button>
+                    <label htmlFor="pos-print-format" className="sr-only">
+                      Print format
+                    </label>
+                    <select
+                      id="pos-print-format"
+                      name="printFormat"
+                      value={printFormat}
+                      onChange={(event) => {
+                        const next = parsePrintFormat(event.target.value);
+                        setPrintFormat(next);
+                        try {
+                          window.localStorage.setItem(
+                            PRINT_FORMAT_STORAGE_KEY,
+                            next,
+                          );
+                        } catch {
+                          // Ignore storage failures in private browsing.
+                        }
+                      }}
+                      className="border-border bg-surface h-9 rounded-md border px-2 text-[12px] font-medium"
+                    >
+                      {PRINT_FORMATS.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.shortLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {needsCustomer ? (
+                  <p role="alert" className="text-danger text-[11.5px]">
+                    Attach a customer to keep {formatMoney(dueTotal)} unpaid.
+                  </p>
+                ) : null}
+                {invalidLine ? (
+                  <p role="alert" className="text-danger text-[11.5px]">
+                    A discount cannot exceed its line total, and prices cannot
+                    be negative.
+                  </p>
+                ) : null}
+                {billDiscountInvalid ? (
+                  <p role="alert" className="text-danger text-[11.5px]">
+                    {billDiscountType === "percent"
+                      ? "Bill discount percentage cannot exceed 100%."
+                      : "Bill discount cannot exceed the cart subtotal."}
+                  </p>
+                ) : null}
               </div>
             </div>
-            {needsCustomer ? (
-              <p role="alert" className="text-danger text-[11.5px]">
-                Attach a customer to keep {formatMoney(dueTotal)} unpaid.
-              </p>
-            ) : null}
-            {invalidLine ? (
-              <p role="alert" className="text-danger text-[11.5px]">
-                A discount cannot exceed its line total, and prices cannot be
-                negative.
-              </p>
-            ) : null}
-            {billDiscountInvalid ? (
-              <p role="alert" className="text-danger text-[11.5px]">
-                {billDiscountType === "percent"
-                  ? "Bill discount percentage cannot exceed 100%."
-                  : "Bill discount cannot exceed the cart subtotal."}
-              </p>
-            ) : null}
           </div>
         </Panel>
       </div>
@@ -1970,6 +3185,19 @@ export function PosTerminal({
           {pending ? "Saving…" : "Complete sale"}
         </button>
       </div>
+
+      <CustomerHistoryDrawer
+        open={historyOpen}
+        loading={historyLoading}
+        error={historyError}
+        detail={customerHistory}
+        products={products}
+        onClose={() => setHistoryOpen(false)}
+        onAddProduct={(product) => {
+          addProduct(product);
+          setHistoryOpen(false);
+        }}
+      />
     </form>
   );
 }

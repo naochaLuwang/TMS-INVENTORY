@@ -2,24 +2,43 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { requireCapability } from "@/lib/auth/viewer";
+import { requireAdmin } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
 import { firstIssue } from "@/lib/validation/common";
 import { toActionError } from "@/lib/errors/app-error";
 import { parsePrintFormat } from "@/lib/pos-print";
+import { safePushOnlineStock } from "@/modules/integrations/online-stock-sync";
 import {
   closePosShift,
   completeSale,
+  createAdminPosCoupon,
   createAdminPosStation,
   createAdminSalesAssociate,
+  createPosCustomer,
   createSaleReturn,
+  findPosCustomerByMemberCode,
+  getPosCustomerDetail,
   lockPosStation,
+  mergePosCustomers,
   openPosShift,
   recordCashMovement,
   savePosSettings,
   searchPosCustomers,
+  syncOnlineCustomersToPos,
   unlockPosStation,
+  updateAdminPosCoupon,
   updateAdminPosStation,
   updateAdminSalesAssociate,
+  updatePosCustomer,
+  validatePosCoupon,
+  verifyPosMcoinsPin,
+  verifyPosWalletBarcode,
+  verifySalesAssociatePin,
   voidSale,
+  type PosCustomer,
+  type PosCustomerDetail,
+  type ValidatedPosCoupon,
 } from "./server";
 import {
   clearPosStationCookie,
@@ -30,6 +49,7 @@ import {
   cashMovementSchema,
   closeShiftSchema,
   completeSaleSchema,
+  createPosCouponSchema,
   createSalesAssociateSchema,
   createStationSchema,
   customerSearchSchema,
@@ -37,12 +57,19 @@ import {
   posSettingsSchema,
   returnSaleSchema,
   unlockStationSchema,
+  updatePosCouponSchema,
   updateSalesAssociateSchema,
   updateStationSchema,
+  validatePosCouponSchema,
+  verifySalesAssociatePinSchema,
   voidSaleSchema,
 } from "./schemas";
 
-export type FormState = { error?: string; correlationId?: string };
+export type FormState = {
+  ok?: boolean;
+  error?: string;
+  correlationId?: string;
+};
 
 export async function searchCustomersAction(input: {
   locationId: string;
@@ -205,6 +232,78 @@ export async function updateSalesAssociateAction(
   redirect("/admin/associates");
 }
 
+export async function verifySalesAssociatePinAction(input: {
+  locationId: string;
+  pin: string;
+}) {
+  await requireCapability("pos.read");
+  const parsed = verifySalesAssociatePinSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  try {
+    const associate = await verifySalesAssociatePin(parsed.data);
+    return { associate };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function createPosCouponAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = createPosCouponSchema.safeParse(parse(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  try {
+    await createAdminPosCoupon(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/admin/coupons");
+  revalidatePath("/pos", "layout");
+  redirect("/admin/coupons");
+}
+
+export async function updatePosCouponAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = updatePosCouponSchema.safeParse(parse(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+
+  try {
+    await updateAdminPosCoupon(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/admin/coupons");
+  revalidatePath("/pos", "layout");
+  redirect("/admin/coupons");
+}
+
+export async function validatePosCouponAction(input: {
+  locationId: string;
+  code: string;
+  subtotal: number;
+}): Promise<
+  { ok: true; coupon: ValidatedPosCoupon } | { ok: false; error: string }
+> {
+  const parsed = validatePosCouponSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: firstIssue(parsed.error) };
+  }
+  try {
+    const coupon = await validatePosCoupon(parsed.data);
+    return { ok: true, coupon };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Invalid coupon." };
+  }
+}
+
 export async function openShiftAction(
   _previous: FormState,
   formData: FormData,
@@ -273,6 +372,8 @@ export async function completeSaleAction(
     return toActionError(error);
   }
 
+  await safePushOnlineStock(parsed.data.lines.map((l) => l.variantId));
+
   revalidatePath("/pos");
   revalidatePath("/pos/sales");
   revalidatePath("/pos/shift");
@@ -283,9 +384,9 @@ export async function completeSaleAction(
         ? (formData.get("printFormat") as string)
         : undefined,
     );
-    redirect(`/pos/sales/${saleId}?autoprint=${format}`);
+    redirect(`/pos/sales/${saleId}?paid=1&autoprint=${format}`);
   }
-  redirect(`/pos/sales/${saleId}`);
+  redirect(`/pos/sales/${saleId}?paid=1`);
 }
 
 export async function voidSaleAction(
@@ -300,6 +401,8 @@ export async function voidSaleAction(
   } catch (error) {
     return toActionError(error);
   }
+
+  await safePushOnlineStock();
 
   revalidatePath("/pos");
   revalidatePath("/pos/sales");
@@ -320,6 +423,8 @@ export async function returnSaleAction(
   } catch (error) {
     return toActionError(error);
   }
+
+  await safePushOnlineStock();
 
   revalidatePath("/pos");
   revalidatePath("/pos/sales");
@@ -343,5 +448,228 @@ export async function savePosSettingsAction(
 
   revalidatePath("/pos");
   revalidatePath("/pos/settings");
-  return {};
+  return { ok: true };
+}
+
+export async function syncOnlineCustomersAction(): Promise<{
+  ok: boolean;
+  inserted?: number;
+  updated?: number;
+  error?: string;
+}> {
+  try {
+    const result = await syncOnlineCustomersToPos();
+    revalidatePath("/pos/customers");
+    revalidatePath("/pos");
+    return { ok: true, ...result };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Sync failed." };
+  }
+}
+
+export async function getCustomerHistoryAction(customerId: string): Promise<{
+  ok: boolean;
+  customer?: PosCustomerDetail;
+  error?: string;
+}> {
+  try {
+    await requireCapability("pos.read");
+    const customer = await getPosCustomerDetail(customerId);
+    if (!customer) {
+      return { ok: false, error: "Customer not found." };
+    }
+    // Never expose MWallet or MCoins balances before barcode/PIN verification.
+    return {
+      ok: true,
+      customer: {
+        ...customer,
+        loyaltyWallet: null,
+      },
+    };
+  } catch (error) {
+    const err = toActionError(error);
+    return {
+      ok: false,
+      error: err.error ?? "Could not load customer history.",
+    };
+  }
+}
+
+export async function createPosCustomerAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState & { customerId?: string }> {
+  const name = String(formData.get("name") ?? "").trim();
+  const phone = String(formData.get("phone") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim();
+  const gstin = String(formData.get("gstin") ?? "").trim();
+
+  if (!name) {
+    return { error: "Customer name is required." };
+  }
+
+  try {
+    const created = await createPosCustomer({ name, phone, email, gstin });
+    revalidatePath("/pos/customers");
+    revalidatePath("/pos");
+    return { ok: true, customerId: created.id };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function verifyWalletBarcodeAction(code: string): Promise<{
+  ok: boolean;
+  customer?: PosCustomer;
+  tokenId?: string;
+  code?: string;
+  expiresAt?: string;
+  walletBalance?: number;
+  error?: string;
+}> {
+  try {
+    await requireCapability("pos.sell");
+    const result = await verifyPosWalletBarcode(code);
+    return {
+      ok: true,
+      customer: result.customer,
+      tokenId: result.tokenId,
+      code: result.code,
+      expiresAt: result.expiresAt,
+      walletBalance: result.loyaltyWallet.walletBalance,
+    };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Invalid wallet barcode." };
+  }
+}
+
+export async function verifyMcoinsPinAction(input: {
+  customerId: string;
+  pin: string;
+}): Promise<{
+  ok: boolean;
+  verificationId?: string;
+  expiresAt?: string;
+  coinBalance?: number;
+  error?: string;
+}> {
+  try {
+    await requireCapability("pos.sell");
+    const result = await verifyPosMcoinsPin(input.customerId, input.pin);
+    return { ok: true, ...result };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Invalid MCoins PIN." };
+  }
+}
+
+export async function updatePosCustomerAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const customerId = String(formData.get("customerId") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const phone = String(formData.get("phone") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim();
+  const gstin = String(formData.get("gstin") ?? "").trim();
+
+  if (!customerId || !name) {
+    return { error: "Customer name is required." };
+  }
+
+  try {
+    await updatePosCustomer({ customerId, name, phone, email, gstin });
+    revalidatePath(`/pos/customers/${customerId}`);
+    revalidatePath("/pos/customers");
+    revalidatePath("/pos");
+    return { ok: true };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function mergePosCustomersAction(input: {
+  primaryId: string;
+  duplicateId: string;
+}): Promise<{ ok: boolean; movedSales?: number; error?: string }> {
+  try {
+    const result = await mergePosCustomers(input);
+    revalidatePath("/pos/customers");
+    revalidatePath(`/pos/customers/${input.primaryId}`);
+    revalidatePath("/pos");
+    return { ok: true, movedSales: result.movedSales };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Could not merge customers." };
+  }
+}
+
+export async function lookupCustomerByMemberCodeAction(code: string): Promise<{
+  ok: boolean;
+  customer?: PosCustomer;
+  error?: string;
+}> {
+  try {
+    await requireCapability("pos.read");
+    const customer = await findPosCustomerByMemberCode(code);
+    if (!customer) {
+      return {
+        ok: false,
+        error: `No customer found with Member ID ${code.trim().toUpperCase()}.`,
+      };
+    }
+    return { ok: true, customer };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Lookup failed." };
+  }
+}
+
+export async function adminUpdateSaleAction(input: {
+  saleId: string;
+  salesAssociateId: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerGstin: string;
+  notes: string;
+  tenders?: {
+    method: "cash" | "upi" | "card";
+    amount: number;
+    reference: string;
+  }[];
+  reason: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await requireAdmin();
+    if (!input.reason || input.reason.trim().length < 3) {
+      return { ok: false, error: "Give an edit reason (min 3 characters)." };
+    }
+    const supabase = await createClient();
+    const { error } = await supabase.rpc(
+      "admin_update_sale" as never,
+      {
+        p_sale_id: input.saleId,
+        p_sales_associate_id: input.salesAssociateId || null,
+        p_customer_name: input.customerName.trim() || null,
+        p_customer_phone: input.customerPhone.trim() || null,
+        p_customer_gstin: input.customerGstin.trim().toUpperCase() || null,
+        p_notes: input.notes.trim() || null,
+        p_tenders: input.tenders ?? null,
+        p_reason: input.reason.trim(),
+      } as never,
+    );
+    if (error) {
+      const err = toActionError(error);
+      return { ok: false, error: err.error ?? "Could not update sale." };
+    }
+    revalidatePath(`/pos/sales/${input.saleId}`);
+    revalidatePath("/pos/sales");
+    revalidatePath("/pos/shift");
+    return { ok: true };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Could not update sale." };
+  }
 }

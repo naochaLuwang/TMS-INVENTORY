@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { listBalances, listMovementFlow } from "@/modules/inventory/server";
+import {
+  getStockSummary,
+  listBalances,
+  listMovementFlow,
+} from "@/modules/inventory/server";
+import { listReplenishmentSuggestions } from "@/modules/replenishment/server";
 import {
   listAwaitingApproval,
   listTransfers,
@@ -43,6 +48,7 @@ export async function OverviewTab({
   canUseTransfers,
   canApproveAdjustments,
   canApproveCounts,
+  canReplenish,
 }: {
   window: ReportWindow;
   locationId: string | null;
@@ -51,6 +57,7 @@ export async function OverviewTab({
   canUseTransfers: boolean;
   canApproveAdjustments: boolean;
   canApproveCounts: boolean;
+  canReplenish: boolean;
 }) {
   const dateRangeCompat: DateRange = {
     key: (window.mode === "preset" ? window.rangeKey : "30d") as RangeKey,
@@ -66,6 +73,7 @@ export async function OverviewTab({
   const renderedAt = new Date();
 
   const [
+    stockSummary,
     balanceSnapshot,
     flow,
     transfers,
@@ -76,7 +84,9 @@ export async function OverviewTab({
     onlineDashboard,
     pendingAdjustmentsCount,
     pendingCountsCount,
+    replenishSuggestions,
   ] = await Promise.all([
+    getStockSummary(locationId),
     listBalances(locationId),
     listMovementFlow(window.fromIso, window.toIso, 2000, locationId),
     canUseTransfers ? listTransfers() : Promise.resolve([]),
@@ -118,6 +128,9 @@ export async function OverviewTab({
           return count ?? 0;
         })
       : Promise.resolve(0),
+    canReplenish && locationId
+      ? listReplenishmentSuggestions(locationId)
+      : Promise.resolve([]),
   ]);
 
   const balances = balanceSnapshot.rows;
@@ -130,17 +143,20 @@ export async function OverviewTab({
     (row) => row.locationCode === IN_TRANSIT_LOCATION_CODE,
   );
 
-  const unitsOnHand = atLocations.reduce((sum, row) => sum + row.onHand, 0);
-  const unitsReserved = atLocations.reduce((sum, row) => sum + row.reserved, 0);
-  const unitsAvailable = unitsOnHand - unitsReserved;
-  const unitsInTransit = inTransitRows.reduce(
-    (sum, row) => sum + row.onHand,
-    0,
-  );
-  const stockValue = owned.reduce(
-    (sum, row) => sum + row.onHand * row.avgUnitCost,
-    0,
-  );
+  const unitsOnHand =
+    stockSummary?.unitsOnHand ??
+    atLocations.reduce((sum, row) => sum + row.onHand, 0);
+  const unitsReserved =
+    stockSummary?.unitsReserved ??
+    atLocations.reduce((sum, row) => sum + row.reserved, 0);
+  const unitsAvailable =
+    stockSummary?.unitsAvailable ?? unitsOnHand - unitsReserved;
+  const unitsInTransit =
+    stockSummary?.unitsInTransit ??
+    inTransitRows.reduce((sum, row) => sum + row.onHand, 0);
+  const stockValue =
+    stockSummary?.stockValue ??
+    owned.reduce((sum, row) => sum + row.onHand * row.avgUnitCost, 0);
 
   const expiryRows = atLocations
     .filter((row) => row.expiryDate && row.onHand > 0)
@@ -154,8 +170,14 @@ export async function OverviewTab({
   const expiring = [...expiredRows, ...within90]
     .sort((a, b) => a.days - b.days)
     .slice(0, 6);
-  const expiryValue90 = within90.reduce((sum, row) => sum + row.value, 0);
-  const expiredValue = expiredRows.reduce((sum, row) => sum + row.value, 0);
+  const expiredCount = stockSummary?.expiredCount ?? expiredRows.length;
+  const expiredValue =
+    stockSummary?.expiredValue ??
+    expiredRows.reduce((sum, row) => sum + row.value, 0);
+  const expiring90Count = stockSummary?.expiring90Count ?? within90.length;
+  const expiryValue90 =
+    stockSummary?.expiryValue90 ??
+    within90.reduce((sum, row) => sum + row.value, 0);
 
   const perBucket = buckets.map((bucket) => ({
     key: bucket.key,
@@ -233,24 +255,34 @@ export async function OverviewTab({
     approvals.length + pendingAdjustmentsCount + pendingCountsCount;
 
   const insights: Insight[] = [];
-  if (expiredRows.length > 0) {
+  if (expiredCount > 0) {
     insights.push({
       key: "expired",
       tone: "danger",
-      title: `${qty(expiredRows.length)} expired batch${expiredRows.length === 1 ? "" : "es"} still marked sellable`,
+      title: `${qty(expiredCount)} expired batch${expiredCount === 1 ? "" : "es"} still marked sellable`,
       detail: `${formatMoney(expiredValue)} at cost should be quarantined or written off.`,
       href: "/stock/expiry",
       hrefLabel: "Open expiry",
     });
   }
-  if (within90.length > 0) {
+  if (expiring90Count > 0) {
     insights.push({
       key: "expiring",
       tone: "warning",
-      title: `${qty(within90.length)} batch${within90.length === 1 ? "" : "es"} expiring within 90 days`,
+      title: `${qty(expiring90Count)} batch${expiring90Count === 1 ? "" : "es"} expiring within 90 days`,
       detail: `${formatMoney(expiryValue90)} at cost — prioritise FEFO or transfer.`,
       href: "/stock/expiry",
       hrefLabel: "Expiry watch",
+    });
+  }
+  if (replenishSuggestions.length > 0 && locationId) {
+    insights.push({
+      key: "replenish",
+      tone: "warning",
+      title: `${qty(replenishSuggestions.length)} product${replenishSuggestions.length === 1 ? "" : "s"} below reorder point`,
+      detail: "Raise a replenishment transfer or purchase order.",
+      href: `/stock/replenishment?loc=${locationId}`,
+      hrefLabel: "Replenishment",
     });
   }
   if (posDues && posDues.count > 0) {
@@ -368,16 +400,16 @@ export async function OverviewTab({
         ) : null}
         <Stat
           label="Expiring (90d)"
-          value={`${qty(within90.length + expiredRows.length)}`}
+          value={`${qty(expiring90Count + expiredCount)}`}
           hint={
-            expiredRows.length > 0
-              ? `${expiredRows.length} already expired`
+            expiredCount > 0
+              ? `${expiredCount} already expired`
               : `${formatMoney(expiryValue90)} at cost`
           }
           tone={
-            expiredRows.length > 0
+            expiredCount > 0
               ? "danger"
-              : within90.length > 0
+              : expiring90Count > 0
                 ? "warning"
                 : "default"
           }

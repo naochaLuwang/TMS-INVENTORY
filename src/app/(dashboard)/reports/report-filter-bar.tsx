@@ -1,7 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { RANGE_OPTIONS, type RangeKey } from "@/lib/date-range";
+import {
+  REPORT_RANGE_OPTIONS,
+  resolveReportWindow,
+  type ReportRangeKey,
+} from "@/lib/date-range";
 import {
   inputClass,
   primaryButtonClass,
@@ -21,7 +25,7 @@ export function ReportFilterBar({
 }: {
   action: string;
   idPrefix: string;
-  rangeKey: RangeKey | "custom";
+  rangeKey: ReportRangeKey | "custom";
   startDay: string;
   endDay: string;
   reversed?: boolean;
@@ -29,7 +33,7 @@ export function ReportFilterBar({
   locationId?: string;
   extra?: ReactNode;
 }) {
-  const [selectedRange, setSelectedRange] = useState<RangeKey | "custom">(
+  const [selectedRange, setSelectedRange] = useState<ReportRangeKey | "custom">(
     rangeKey,
   );
   const [from, setFrom] = useState(startDay);
@@ -42,7 +46,7 @@ export function ReportFilterBar({
         method="get"
         className="flex flex-wrap items-end gap-2.5 px-4 py-3 sm:px-5"
       >
-        <div className="w-32 space-y-1">
+        <div className="w-36 space-y-1">
           <label
             htmlFor={`${idPrefix}-range`}
             className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -54,12 +58,17 @@ export function ReportFilterBar({
             name="range"
             value={selectedRange}
             onChange={(event) => {
-              const next = event.target.value as RangeKey | "custom";
+              const next = event.target.value as ReportRangeKey | "custom";
               setSelectedRange(next);
+              if (next !== "custom") {
+                const resolved = resolveReportWindow({ range: next });
+                setFrom(resolved.startDay);
+                setTo(resolved.endDay);
+              }
             }}
             className={selectClass}
           >
-            {RANGE_OPTIONS.map((option) => (
+            {REPORT_RANGE_OPTIONS.map((option) => (
               <option key={option.key} value={option.key}>
                 {option.label}
               </option>

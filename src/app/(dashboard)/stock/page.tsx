@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import { can, canAny, requireCapability } from "@/lib/auth/viewer";
 import { listBalances, listMovementsPage } from "@/modules/inventory/server";
 import type { BalanceRow, MovementRow } from "@/modules/inventory/server";
@@ -10,8 +11,10 @@ import {
   pageOf,
   rowMatches,
   searchTerm,
+  sortStockProducts,
   STOCK_PAGE_SIZE,
   type StockProductRow,
+  type StockSort,
 } from "@/lib/stock-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -57,11 +60,21 @@ function stockHref(params: {
   loc: string;
   page: number;
   multi?: boolean;
+  cls?: string;
+  stock?: string;
+  sort?: StockSort;
 }) {
   const search = new URLSearchParams({ view: params.view });
   if (params.q) search.set("q", params.q);
   if (params.loc) search.set("loc", params.loc);
   if (params.view === "batches" && params.multi) search.set("multi", "1");
+  if (params.view === "batches" && params.cls) search.set("cls", params.cls);
+  if (params.view === "batches" && params.stock && params.stock !== "all") {
+    search.set("stock", params.stock);
+  }
+  if (params.view !== "movements" && params.sort && params.sort !== "value") {
+    search.set("sort", params.sort);
+  }
   if (params.page > 1) search.set("page", String(params.page));
   return `/stock?${search.toString()}`;
 }
@@ -199,6 +212,17 @@ function getBatchColumns(canEditBatchPrice: boolean): Column<BalanceRow>[] {
       ),
     },
     {
+      key: "avgCost",
+      header: "Avg cost",
+      align: "right",
+      hideOnMobile: true,
+      cell: (row) => (
+        <span className="text-muted-foreground tabular-nums">
+          {row.avgUnitCost > 0 ? formatMoney(row.avgUnitCost) : "—"}
+        </span>
+      ),
+    },
+    {
       key: "salesPrice",
       header: "Sales price",
       align: "right",
@@ -327,6 +351,26 @@ export default async function StockPage({
   const q = (firstParam(params.q) ?? "").trim();
   const locParam = firstParam(params.loc) ?? "";
   const multiOnly = view === "batches" && firstParam(params.multi) === "1";
+  const rawCls = firstParam(params.cls) ?? "";
+  const clsFilter =
+    rawCls === "sellable" ||
+    rawCls === "quarantined" ||
+    rawCls === "damaged" ||
+    rawCls === "expired" ||
+    rawCls === "tester"
+      ? rawCls
+      : "";
+  const rawStock = firstParam(params.stock) ?? "";
+  const stockFilter =
+    rawStock === "in_stock" || rawStock === "zero" ? rawStock : "all";
+  const rawSort = firstParam(params.sort);
+  const sort: StockSort =
+    rawSort === "available_desc" ||
+    rawSort === "available_asc" ||
+    rawSort === "expiry" ||
+    rawSort === "name"
+      ? rawSort
+      : "value";
   const pageParam = Number.parseInt(firstParam(params.page) ?? "1", 10);
   const requestedPage =
     Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
@@ -376,7 +420,10 @@ export default async function StockPage({
   const term = searchTerm(q);
 
   const products = pageOf(
-    groupByProduct(sellable.filter((row) => rowMatches(row, term))),
+    sortStockProducts(
+      groupByProduct(sellable.filter((row) => rowMatches(row, term))),
+      sort,
+    ),
     requestedPage,
   );
 
@@ -399,18 +446,37 @@ export default async function StockPage({
 
   const batches = pageOf(
     scoped
-      .filter(
-        (row) =>
-          rowMatches(row, term) &&
-          (!multiOnly || multiPriceVariantIds.has(row.variantId)),
-      )
-      .sort(
-        (a, b) =>
+      .filter((row) => {
+        if (!rowMatches(row, term)) return false;
+        if (multiOnly && !multiPriceVariantIds.has(row.variantId)) return false;
+        if (clsFilter && row.classification !== clsFilter) return false;
+        if (stockFilter === "in_stock" && row.onHand <= 0) return false;
+        if (stockFilter === "zero" && row.onHand > 0) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        if (sort === "value") {
+          const diff = b.onHand * b.avgUnitCost - a.onHand * a.avgUnitCost;
+          if (diff !== 0) return diff;
+        } else if (sort === "available_desc") {
+          const diff = b.onHand - b.reserved - (a.onHand - a.reserved);
+          if (diff !== 0) return diff;
+        } else if (sort === "available_asc") {
+          const diff = a.onHand - a.reserved - (b.onHand - b.reserved);
+          if (diff !== 0) return diff;
+        } else if (sort === "expiry") {
+          const diff = (a.expiryDate ?? "9999").localeCompare(
+            b.expiryDate ?? "9999",
+          );
+          if (diff !== 0) return diff;
+        }
+        return (
           a.productName.localeCompare(b.productName) ||
           a.sku.localeCompare(b.sku) ||
           (a.expiryDate ?? "9999").localeCompare(b.expiryDate ?? "9999") ||
-          a.locationCode.localeCompare(b.locationCode),
-      ),
+          a.locationCode.localeCompare(b.locationCode)
+        );
+      }),
     requestedPage,
   );
 
@@ -430,7 +496,13 @@ export default async function StockPage({
   );
   const movementPage = Math.min(requestedPage, movementPageCount);
 
-  const hasFilters = q !== "" || locationId !== "" || multiOnly;
+  const hasFilters =
+    q !== "" ||
+    locationId !== "" ||
+    multiOnly ||
+    clsFilter !== "" ||
+    stockFilter !== "all" ||
+    sort !== "value";
   const resetHref = stockHref({ view, q: "", loc: "", page: 1 });
 
   const tabs = (["products", "batches", "movements"] as StockView[]).map(
@@ -448,7 +520,25 @@ export default async function StockPage({
       loc: locationId,
       page: next,
       multi: multiOnly,
+      cls: clsFilter,
+      stock: stockFilter,
+      sort,
     });
+
+  const secondaryHeaderActions = [
+    can(viewer, "inventory.opening_balance")
+      ? { href: "/stock/opening", label: "Opening stock" }
+      : null,
+    canAny(viewer, ["inventory.convert", "inventory.convert.approve"])
+      ? { href: "/stock/conversions", label: "Conversions" }
+      : null,
+    can(viewer, "inventory.replenish")
+      ? { href: "/stock/replenishment", label: "Replenishment" }
+      : null,
+    can(viewer, "inventory.quarantine")
+      ? { href: "/stock/quarantine", label: "Quarantine" }
+      : null,
+  ].filter((item): item is { href: string; label: string } => item !== null);
 
   return (
     <div className="space-y-6 sm:space-y-7">
@@ -466,11 +556,6 @@ export default async function StockPage({
         }
         actions={
           <>
-            {can(viewer, "inventory.opening_balance") ? (
-              <Link href="/stock/opening" className={secondaryLinkClass}>
-                Opening stock
-              </Link>
-            ) : null}
             {canAny(viewer, [
               "inventory.adjust",
               "inventory.adjust.approve",
@@ -484,26 +569,29 @@ export default async function StockPage({
                 Counts
               </Link>
             ) : null}
-            {canAny(viewer, [
-              "inventory.convert",
-              "inventory.convert.approve",
-            ]) ? (
-              <Link href="/stock/conversions" className={secondaryLinkClass}>
-                Conversions
-              </Link>
-            ) : null}
             <Link href="/stock/expiry" className={secondaryLinkClass}>
               Expiry
             </Link>
-            {can(viewer, "inventory.replenish") ? (
-              <Link href="/stock/replenishment" className={secondaryLinkClass}>
-                Replenishment
-              </Link>
-            ) : null}
-            {can(viewer, "inventory.quarantine") ? (
-              <Link href="/stock/quarantine" className={secondaryLinkClass}>
-                Quarantine
-              </Link>
+            {secondaryHeaderActions.length > 0 ? (
+              <details className="relative">
+                <summary
+                  className={`${secondaryLinkClass} cursor-pointer list-none gap-1 [&::-webkit-details-marker]:hidden`}
+                >
+                  More
+                  <ChevronDown className="size-3.5" aria-hidden />
+                </summary>
+                <div className="border-border bg-surface shadow-raised absolute right-0 z-30 mt-1.5 w-44 rounded-md border py-1">
+                  {secondaryHeaderActions.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className="hover:bg-surface-muted block px-3 py-1.5 text-[12.5px]"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              </details>
             ) : null}
             {can(viewer, "inventory.receive") ? (
               <Link href="/stock/receipt" className={buttonLinkClass}>
@@ -564,11 +652,15 @@ export default async function StockPage({
               name="q"
               type="search"
               defaultValue={q}
-              placeholder="SKU, product or shade"
+              placeholder={
+                view === "batches"
+                  ? "SKU, product, shade or batch"
+                  : "SKU, product or shade"
+              }
               className={inputClass}
             />
           </div>
-          <div className="w-full space-y-1.5 sm:w-56">
+          <div className="w-full space-y-1.5 sm:w-48">
             <label
               htmlFor="stock-location"
               className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
@@ -589,6 +681,71 @@ export default async function StockPage({
               ))}
             </select>
           </div>
+          {view === "batches" ? (
+            <>
+              <div className="w-full space-y-1.5 sm:w-36">
+                <label
+                  htmlFor="stock-cls"
+                  className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+                >
+                  Class
+                </label>
+                <select
+                  id="stock-cls"
+                  name="cls"
+                  defaultValue={clsFilter}
+                  className={selectClass}
+                >
+                  <option value="">All classes</option>
+                  <option value="sellable">Sellable</option>
+                  <option value="quarantined">Quarantined</option>
+                  <option value="damaged">Damaged</option>
+                  <option value="expired">Expired</option>
+                  <option value="tester">Tester</option>
+                </select>
+              </div>
+              <div className="w-full space-y-1.5 sm:w-36">
+                <label
+                  htmlFor="stock-qty"
+                  className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+                >
+                  Stock
+                </label>
+                <select
+                  id="stock-qty"
+                  name="stock"
+                  defaultValue={stockFilter}
+                  className={selectClass}
+                >
+                  <option value="all">All rows</option>
+                  <option value="in_stock">In stock (&gt; 0)</option>
+                  <option value="zero">Zero stock (0)</option>
+                </select>
+              </div>
+            </>
+          ) : null}
+          {view !== "movements" ? (
+            <div className="w-full space-y-1.5 sm:w-40">
+              <label
+                htmlFor="stock-sort"
+                className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+              >
+                Sort
+              </label>
+              <select
+                id="stock-sort"
+                name="sort"
+                defaultValue={sort}
+                className={selectClass}
+              >
+                <option value="value">Value (high → low)</option>
+                <option value="available_desc">Available (high → low)</option>
+                <option value="available_asc">Available (low → high)</option>
+                <option value="expiry">Earliest expiry</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+            </div>
+          ) : null}
           <div className="flex items-center gap-2">
             <button type="submit" className={primaryButtonClass}>
               Apply
@@ -634,34 +791,68 @@ export default async function StockPage({
           }
           actions={
             view === "batches" ? (
-              <SegmentedLinks
-                label="Batch price filter"
-                items={[
-                  {
-                    label: "All batches",
-                    href: stockHref({
-                      view: "batches",
-                      q,
-                      loc: locationId,
-                      page: 1,
-                      multi: false,
-                    }),
-                    active: !multiOnly,
-                  },
-                  {
-                    label: `Multiple prices (${multiPriceCount})`,
-                    href: stockHref({
-                      view: "batches",
-                      q,
-                      loc: locationId,
-                      page: 1,
-                      multi: true,
-                    }),
-                    active: multiOnly,
-                  },
-                ]}
-              />
-            ) : undefined
+              <div className="flex flex-wrap items-center gap-2">
+                <SegmentedLinks
+                  label="Batch price filter"
+                  items={[
+                    {
+                      label: "All batches",
+                      href: stockHref({
+                        view: "batches",
+                        q,
+                        loc: locationId,
+                        page: 1,
+                        multi: false,
+                        cls: clsFilter,
+                        stock: stockFilter,
+                        sort,
+                      }),
+                      active: !multiOnly,
+                    },
+                    {
+                      label: `Multiple prices (${multiPriceCount})`,
+                      href: stockHref({
+                        view: "batches",
+                        q,
+                        loc: locationId,
+                        page: 1,
+                        multi: true,
+                        cls: clsFilter,
+                        stock: stockFilter,
+                        sort,
+                      }),
+                      active: multiOnly,
+                    },
+                  ]}
+                />
+                <Link
+                  href={
+                    locationId
+                      ? `/reports/stock?loc=${locationId}`
+                      : "/reports/stock"
+                  }
+                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                >
+                  Valuation report <ArrowRight className="size-3" aria-hidden />
+                </Link>
+              </div>
+            ) : (
+              <Link
+                href={
+                  view === "movements"
+                    ? locationId
+                      ? `/reports/movements?loc=${locationId}`
+                      : "/reports/movements"
+                    : locationId
+                      ? `/reports/stock?loc=${locationId}`
+                      : "/reports/stock"
+                }
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+              >
+                {view === "movements" ? "Movement report" : "Valuation report"}{" "}
+                <ArrowRight className="size-3" aria-hidden />
+              </Link>
+            )
           }
         />
 

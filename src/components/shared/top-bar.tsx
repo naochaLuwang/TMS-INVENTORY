@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { CommandPalette } from "./command-palette";
 import { BrandLockup } from "./brand";
+import { ManagerUnlockControl } from "./manager-unlock-control";
 import { ThemeToggle } from "./theme-toggle";
 import type { Capability } from "@/lib/auth/viewer";
 
@@ -12,11 +13,17 @@ export function TopBar({
   accountLabel,
   accountSlot,
   permissions,
+  managerElevation = { active: false, expiresAt: null },
 }: {
   accountLabel: string;
   accountSlot: ReactNode;
   permissions: Capability[];
+  managerElevation?: { active: boolean; expiresAt: string | null };
 }) {
+  const alreadyHasManagerAccess =
+    permissions.includes("admin.roles") ||
+    (permissions.includes("pos.void") &&
+      permissions.includes("inventory.adjust.approve"));
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
@@ -63,6 +70,11 @@ export function TopBar({
           </button>
 
           <div className="ml-auto flex min-w-0 items-center gap-2.5">
+            <ManagerUnlockControl
+              active={managerElevation.active}
+              expiresAt={managerElevation.expiresAt}
+              alreadyHasManagerAccess={alreadyHasManagerAccess}
+            />
             <span className="text-muted-foreground hidden max-w-[220px] truncate text-[12px] sm:inline">
               @{accountLabel}
             </span>

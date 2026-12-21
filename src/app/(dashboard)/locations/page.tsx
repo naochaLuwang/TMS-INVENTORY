@@ -1,13 +1,19 @@
 import Link from "next/link";
 import { can, requireCapability } from "@/lib/auth/viewer";
-import { listLocations } from "@/modules/locations/server";
+import {
+  listLocationPickupFlags,
+  listLocations,
+} from "@/modules/locations/server";
+import { toggleLocationPickupAction } from "@/modules/locations/actions";
 import { buttonLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
 
-type LocationRow = Awaited<ReturnType<typeof listLocations>>[number];
+type LocationRow = Awaited<ReturnType<typeof listLocations>>[number] & {
+  pickup_enabled: boolean;
+};
 
 const columns: Column<LocationRow>[] = [
   {
@@ -51,7 +57,55 @@ const columns: Column<LocationRow>[] = [
 
 export default async function LocationsPage() {
   const viewer = await requireCapability("locations.read");
-  const locations = await listLocations();
+  const canWrite = can(viewer, "locations.write");
+  const [rawLocations, pickupFlags] = await Promise.all([
+    listLocations(),
+    listLocationPickupFlags(),
+  ]);
+  const locations: LocationRow[] = rawLocations.map((row) => ({
+    ...row,
+    pickup_enabled: pickupFlags.get(row.id) ?? false,
+  }));
+
+  const tableColumns: Column<LocationRow>[] = [
+    ...columns,
+    {
+      key: "pickup",
+      header: "Store pickup",
+      cell: (row) => {
+        if (row.type !== "branch" || !row.is_active) {
+          return <span className="text-muted-foreground">—</span>;
+        }
+        if (!canWrite) {
+          return (
+            <span className="text-muted-foreground text-[12px]">
+              {row.pickup_enabled ? "Enabled" : "Off"}
+            </span>
+          );
+        }
+        return (
+          <form action={toggleLocationPickupAction}>
+            <input type="hidden" name="locationId" value={row.id} />
+            <input
+              type="hidden"
+              name="enabled"
+              value={row.pickup_enabled ? "false" : "true"}
+            />
+            <button
+              type="submit"
+              className={`rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                row.pickup_enabled
+                  ? "border-success/40 bg-success-soft text-success hover:opacity-80"
+                  : "border-border bg-surface text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {row.pickup_enabled ? "Enabled" : "Disabled"}
+            </button>
+          </form>
+        );
+      },
+    },
+  ];
 
   return (
     <div className="space-y-5">
@@ -74,7 +128,7 @@ export default async function LocationsPage() {
           description={`${locations.length} location${locations.length === 1 ? "" : "s"} visible to you.`}
         />
         <DataTable
-          columns={columns}
+          columns={tableColumns}
           rows={locations}
           getKey={(row) => row.id}
           caption="Locations"

@@ -27,7 +27,14 @@ const columns: Column<SupplierRow>[] = [
   {
     key: "name",
     header: "Name",
-    cell: (row) => row.name,
+    cell: (row) => (
+      <Link
+        href={`/procurement/suppliers/${row.id}`}
+        className="font-medium hover:underline"
+      >
+        {row.name}
+      </Link>
+    ),
   },
   {
     key: "status",

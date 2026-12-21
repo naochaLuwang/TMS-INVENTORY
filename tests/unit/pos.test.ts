@@ -3,6 +3,8 @@ import {
   cartTotals,
   defaultPrice,
   lineTotals,
+  presetDiscountAmount,
+  resolvePresetDiscountPercent,
   tenderTotals,
 } from "@/modules/pos/totals";
 import {
@@ -10,6 +12,29 @@ import {
   customerSearchSchema,
   stationPasscodeSchema,
 } from "@/modules/pos/schemas";
+
+describe("POS preset discounts", () => {
+  it("computes a rounded percentage of the line gross", () => {
+    expect(presetDiscountAmount(3, 99.99, 12.5)).toBe(37.5);
+    expect(presetDiscountAmount(2, 100, 10)).toBe(20);
+    expect(presetDiscountAmount(2, 100, 0)).toBe(0);
+  });
+
+  it("resolves variant -> product -> category -> brand and keeps explicit zero", () => {
+    expect(resolvePresetDiscountPercent([null, undefined, 10, 20])).toBe(10);
+    expect(resolvePresetDiscountPercent([null, 0, 10, 20])).toBe(0);
+    expect(resolvePresetDiscountPercent([null, null, null, 15])).toBe(15);
+    expect(resolvePresetDiscountPercent([null, null, null, null])).toBe(0);
+  });
+
+  it("stacks an automatic line preset with a bill discount", () => {
+    expect(
+      cartTotals([{ qty: 2, unitPrice: 100, discount: 20, gstRate: 0 }], {
+        billDiscount: { type: "percent", value: 10 },
+      }),
+    ).toMatchObject({ discount: 38, billDiscountAmount: 18, total: 162 });
+  });
+});
 
 describe("POS GST-inclusive totals", () => {
   it("splits a taxed line into taxable value and GST", () => {

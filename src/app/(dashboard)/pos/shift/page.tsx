@@ -8,6 +8,7 @@ import {
   listLocationStations,
   listPosLocations,
   listRecentShifts,
+  listShiftLoyaltyActivity,
   type PosShiftHistoryRow,
 } from "@/modules/pos/server";
 import { getPosStationSession } from "@/modules/pos/station-session";
@@ -203,8 +204,13 @@ export default async function PosShiftPage({
     getOpenShift(location.id),
     listRecentShifts(location.id),
   ]);
-  const summary = openShift ? await getShiftSummary(openShift.id) : null;
-  const movements = openShift ? await listCashMovements(openShift.id) : [];
+  const [summary, movements, loyaltyActivity] = openShift
+    ? await Promise.all([
+        getShiftSummary(openShift.id),
+        listCashMovements(openShift.id),
+        listShiftLoyaltyActivity(openShift.id),
+      ])
+    : [null, [], []];
 
   const cashBreakdown = summary
     ? [
@@ -237,6 +243,18 @@ export default async function PosShiftPage({
           barClass: "bg-accent",
         },
         {
+          key: "mwallet",
+          label: "MWallet",
+          value: summary.salesMwallet,
+          barClass: "bg-success",
+        },
+        {
+          key: "mcoins",
+          label: "MCoins",
+          value: summary.salesMcoins,
+          barClass: "bg-primary/60",
+        },
+        {
           key: "due",
           label: "Unpaid",
           value: summary.salesDue,
@@ -250,6 +268,7 @@ export default async function PosShiftPage({
         { label: "Cash", value: summary.refundsCash },
         { label: "UPI", value: summary.refundsUpi },
         { label: "Card", value: summary.refundsCard },
+        { label: "MWallet", value: summary.refundsMwallet },
       ]
     : [];
 
@@ -349,7 +368,14 @@ export default async function PosShiftPage({
                           className="flex items-start justify-between gap-4 px-4 py-3 text-[12.5px] sm:px-5"
                         >
                           <div className="min-w-0">
-                            <p className="font-medium">{movement.reason}</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-medium">{movement.reason}</p>
+                              {movement.category ? (
+                                <span className="bg-surface-sunken text-muted-foreground rounded px-1.5 py-0.5 text-[10px] font-medium">
+                                  {movement.category}
+                                </span>
+                              ) : null}
+                            </div>
                             <p className="text-muted-foreground mt-0.5 text-[11px]">
                               {formatDateTime(movement.createdAt)}
                             </p>
@@ -378,6 +404,109 @@ export default async function PosShiftPage({
                 ) : null}
               </Panel>
             ) : null}
+
+            <Panel>
+              <PanelHeader
+                title="Wallet & loyalty"
+                actions={
+                  <span className="text-muted-foreground text-[11px]">
+                    Non-cash settlement
+                  </span>
+                }
+              />
+              <div className="px-4 py-4 sm:px-5">
+                <dl className="border-border bg-border grid grid-cols-2 gap-px overflow-hidden rounded-md border sm:grid-cols-4">
+                  {[
+                    { label: "MWallet redeemed", value: summary.salesMwallet },
+                    {
+                      label: "MWallet refunded",
+                      value: summary.refundsMwallet,
+                    },
+                    {
+                      label: "Net MWallet",
+                      value: summary.salesMwallet - summary.refundsMwallet,
+                    },
+                    { label: "MCoins redeemed", value: summary.salesMcoins },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="bg-surface-muted px-3 py-3"
+                    >
+                      <dt className="text-muted-foreground text-[10.5px] font-medium tracking-[0.06em] uppercase">
+                        {item.label}
+                      </dt>
+                      <dd className="mt-1 text-[13px] font-semibold tabular-nums">
+                        {formatMoney(item.value)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="text-muted-foreground mt-2.5 text-[11.5px]">
+                  MWallet and MCoins settlements do not affect expected cash in
+                  the drawer.
+                </p>
+              </div>
+              {loyaltyActivity.length > 0 ? (
+                <details className="group border-border border-t">
+                  <summary className="hover:bg-surface-muted flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-[12px] font-medium transition-colors select-none sm:px-5 [&::-webkit-details-marker]:hidden">
+                    <span>Wallet &amp; Coin activity</span>
+                    <span className="text-muted-foreground inline-flex items-center gap-1.5 text-[11.5px] font-normal">
+                      {loyaltyActivity.length}{" "}
+                      {loyaltyActivity.length === 1 ? "entry" : "entries"}
+                      <ChevronDown
+                        className="size-3.5 transition-transform group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </summary>
+                  <ul className="divide-border border-border divide-y border-t">
+                    {loyaltyActivity.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="flex items-start justify-between gap-4 px-4 py-2.5 text-[12.5px] sm:px-5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              href={`/pos/sales/${entry.saleId}`}
+                              className="font-mono text-[12px] font-medium hover:underline"
+                            >
+                              {entry.docNo}
+                            </Link>
+                            <span className="bg-surface-sunken text-muted-foreground rounded px-1.5 py-0.5 text-[10px] font-medium uppercase">
+                              {entry.method === "mcoins" ? "MCoins" : "MWallet"}
+                            </span>
+                            <span className="text-muted-foreground text-[11px]">
+                              {entry.kind === "return"
+                                ? "Refunded to wallet"
+                                : "Redeemed"}
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground mt-0.5 truncate text-[11px]">
+                            {entry.customerName || "Walk-in"}
+                            {entry.customerPhone
+                              ? ` · ${entry.customerPhone}`
+                              : ""}
+                            {" · "}
+                            {formatDateTime(entry.createdAt)}
+                          </p>
+                        </div>
+                        <p
+                          className={`shrink-0 font-medium tabular-nums ${
+                            entry.kind === "return"
+                              ? "text-success"
+                              : "text-foreground"
+                          }`}
+                        >
+                          {entry.kind === "return" ? "+" : "−"}{" "}
+                          {formatMoney(entry.amount)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </Panel>
           </div>
 
           <div className="grid gap-4">
@@ -465,7 +594,7 @@ export default async function PosShiftPage({
                       {formatMoney(summary.refundsTotal)}
                     </p>
                   </div>
-                  <dl className="mt-3 grid grid-cols-3 gap-2 text-[12px]">
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4">
                     {refundBreakdown.map((item) => (
                       <div key={item.label}>
                         <dt className="text-muted-foreground">{item.label}</dt>

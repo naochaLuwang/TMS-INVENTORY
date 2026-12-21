@@ -12,13 +12,19 @@ type ReportExportKey =
   | "tenders"
   | "shifts"
   | "returns"
-  | "purchases";
+  | "purchases"
+  | "loyalty"
+  | "associates"
+  | "dues"
+  | "transfers"
+  | "conversions";
 
 type ReportItem = {
   href: string;
   title: string;
   hint: string;
   exportKey?: ReportExportKey;
+  snapshotExport?: boolean;
 };
 
 function ReportRow({ item }: { item: ReportItem }) {
@@ -35,13 +41,13 @@ function ReportRow({ item }: { item: ReportItem }) {
               href={`/api/v1/reports/${item.exportKey}?format=csv`}
               className="border-border bg-surface hover:bg-surface-muted rounded border px-2 py-1 text-[11px] font-medium transition-colors"
             >
-              CSV
+              {item.snapshotExport ? "CSV" : "30d CSV"}
             </a>
             <a
               href={`/api/v1/reports/${item.exportKey}?format=xlsx`}
               className="border-border bg-surface hover:bg-surface-muted rounded border px-2 py-1 text-[11px] font-medium transition-colors"
             >
-              XLSX
+              {item.snapshotExport ? "XLSX" : "30d XLSX"}
             </a>
           </>
         ) : (
@@ -65,6 +71,10 @@ export default async function ReportsPage() {
     "transfer.request",
     "transfer.approve",
   ]);
+  const canReadConversions = canAny(viewer, [
+    "inventory.convert",
+    "inventory.convert.approve",
+  ]);
   const canReadProcurement = can(viewer, "procurement.read");
 
   const salesReports: ReportItem[] = canReadSales
@@ -78,7 +88,7 @@ export default async function ReportsPage() {
         {
           href: "/reports/item-sales",
           title: "Item sales",
-          hint: "Units, revenue & margin ex-GST by SKU",
+          hint: "Units sold by SKU and location",
           exportKey: "item-sales",
         },
         {
@@ -105,6 +115,25 @@ export default async function ReportsPage() {
           hint: "Refunded returns & voided bills log",
           exportKey: "returns",
         },
+        {
+          href: "/reports/loyalty",
+          title: "Wallet & loyalty",
+          hint: "MWallet & MCoins redemptions and wallet refunds",
+          exportKey: "loyalty",
+        },
+        {
+          href: "/reports/associates",
+          title: "Associates & coupons",
+          hint: "Sales, units, discounts & promo code usage",
+          exportKey: "associates",
+        },
+        {
+          href: "/reports/dues",
+          title: "Customer dues & aging",
+          hint: "Open partial / unpaid POS bills by age",
+          exportKey: "dues",
+          snapshotExport: true,
+        },
       ]
     : [];
 
@@ -123,8 +152,9 @@ export default async function ReportsPage() {
     {
       href: "/reports/stock",
       title: "Stock valuation",
-      hint: "On-hand, reserved & moving-average value",
+      hint: "On-hand, category rollups & 90-day dead stock",
       exportKey: "stock",
+      snapshotExport: true,
     },
     {
       href: "/reports/movements",
@@ -132,6 +162,26 @@ export default async function ReportsPage() {
       hint: "Signed ledger entries by date & type",
       exportKey: "movements",
     },
+    ...(canReadTransfers
+      ? [
+          {
+            href: "/reports/transfers",
+            title: "Inter-branch transfers",
+            hint: "Dispatched, received & discrepancy summary",
+            exportKey: "transfers" as const,
+          },
+        ]
+      : []),
+    ...(canReadConversions
+      ? [
+          {
+            href: "/reports/conversions",
+            title: "Product conversions",
+            hint: "Sellable units converted to tester, GWP or sample",
+            exportKey: "conversions" as const,
+          },
+        ]
+      : []),
     {
       href: "/stock/expiry",
       title: "Expiry & ageing",

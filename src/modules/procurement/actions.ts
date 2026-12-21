@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { safePushOnlineStock } from "@/modules/integrations/online-stock-sync";
 import { firstIssue } from "@/lib/validation/common";
 import { toActionError } from "@/lib/errors/app-error";
 import {
@@ -176,6 +177,7 @@ export async function postGoodsReceiptAction(
 ): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await postGoodsReceipt(id, crypto.randomUUID());
+  await safePushOnlineStock();
   revalidatePath("/procurement/goods-receipts");
   revalidatePath(`/procurement/goods-receipts/${id}`);
   revalidatePath("/stock");
@@ -221,6 +223,7 @@ export async function createPurchaseInvoiceAction(
   if (intent === "post") {
     try {
       await postPurchaseInvoice(invoiceId, postKey);
+      await safePushOnlineStock();
       revalidatePath(`/procurement/purchase-invoices/${invoiceId}`);
       revalidatePath("/stock");
     } catch (error) {
@@ -240,6 +243,7 @@ export async function postPurchaseInvoiceAction(
 ): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await postPurchaseInvoice(id, crypto.randomUUID());
+  await safePushOnlineStock();
   revalidatePath("/procurement/purchase-invoices");
   revalidatePath(`/procurement/purchase-invoices/${id}`);
   revalidatePath("/procurement");
@@ -278,6 +282,7 @@ export async function postPurchaseReturnAction(
 ): Promise<void> {
   const id = String(formData.get("id") ?? "");
   await postPurchaseReturn(id, crypto.randomUUID());
+  await safePushOnlineStock();
   revalidatePath("/procurement/returns");
   revalidatePath("/stock");
 }

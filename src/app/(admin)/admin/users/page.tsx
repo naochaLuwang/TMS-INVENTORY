@@ -1,10 +1,13 @@
 import { requireAdmin } from "@/lib/auth/session";
 import Link from "next/link";
+import { listLocations } from "@/modules/locations/server";
 import {
+  getManagerPasscodes,
   isAdminStaff,
   isConsoleManaged,
   listStaff,
 } from "@/modules/staff/server";
+import { ManagerPasscodeCard } from "./manager-passcode-card";
 import { buttonLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -80,7 +83,14 @@ const columns: Column<StaffRow>[] = [
 
 export default async function AdminUsersPage() {
   await requireAdmin();
-  const staff = await listStaff();
+  const [staff, allLocations, passcodes] = await Promise.all([
+    listStaff(),
+    listLocations(),
+    getManagerPasscodes(),
+  ]);
+  const locations = allLocations.filter(
+    (l) => !l.is_system && l.type !== "in_transit",
+  );
   const active = staff.filter((row) => row.isActive).length;
 
   return (
@@ -119,6 +129,21 @@ export default async function AdminUsersPage() {
               Add staff
             </Link>
           }
+        />
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title="1-hour Manager Unlock Passcode"
+          description="Allows counter staff to unlock Branch Manager permissions for 1 hour without signing out. Does not grant Admin console access."
+        />
+        <ManagerPasscodeCard
+          locations={locations.map((l) => ({
+            id: l.id,
+            code: l.code,
+            name: l.name,
+          }))}
+          passcodes={passcodes}
         />
       </Panel>
     </div>

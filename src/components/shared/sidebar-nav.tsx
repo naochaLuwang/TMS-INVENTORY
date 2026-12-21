@@ -17,6 +17,7 @@ import {
   Settings,
   Shield,
   ShoppingCart,
+  Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Capability } from "@/lib/auth/viewer";
@@ -48,6 +49,7 @@ const baseGroups: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/pos", label: "Terminal", icon: ScanLine },
       { href: "/pos/sales", label: "POS sales", icon: ReceiptText },
+      { href: "/pos/customers", label: "Customers", icon: Users },
       { href: "/pos/shift", label: "POS shift", icon: Clock },
       { href: "/pos/settings", label: "Receipt settings", icon: Settings },
     ],
@@ -71,22 +73,36 @@ const baseGroups: { label: string; items: NavItem[] }[] = [
 ];
 
 function isActive(pathname: string, href: string) {
+  if (href === "/pos") return pathname === "/pos";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+const KIOSK_HREFS = new Set([
+  "/pos",
+  "/pos/sales",
+  "/pos/customers",
+  "/pos/shift",
+]);
 
 export function SidebarNav({
   permissions,
   collapsed = false,
+  posKiosk = false,
+  unreadNotifications = 0,
 }: {
   permissions: Capability[];
   collapsed?: boolean;
+  posKiosk?: boolean;
+  unreadNotifications?: number;
 }) {
   const pathname = usePathname();
   const groups = baseGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) =>
-        canAccessModule(permissions, item.href),
+      items: group.items.filter(
+        (item) =>
+          canAccessModule(permissions, item.href) &&
+          (!posKiosk || KIOSK_HREFS.has(item.href)),
       ),
     }))
     .filter((group) => group.items.length > 0);
@@ -133,9 +149,24 @@ export function SidebarNav({
                       }`}
                       aria-hidden
                     />
-                    <span className={collapsed ? "sr-only" : undefined}>
+                    <span className={collapsed ? "sr-only" : "flex-1"}>
                       {item.label}
                     </span>
+                    {item.href === "/notifications" &&
+                    unreadNotifications > 0 ? (
+                      collapsed ? (
+                        <span
+                          aria-label={`${unreadNotifications} unread notifications`}
+                          className="bg-accent absolute top-1.5 right-2 size-2 rounded-full"
+                        />
+                      ) : (
+                        <span className="bg-accent text-accent-foreground rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                          {unreadNotifications > 99
+                            ? "99+"
+                            : unreadNotifications}
+                        </span>
+                      )
+                    ) : null}
                   </Link>
                 </li>
               );

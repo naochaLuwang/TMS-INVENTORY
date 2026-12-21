@@ -5,8 +5,10 @@ import { fromDbError } from "@/lib/errors/app-error";
 import { runOperation } from "@/lib/errors/run-operation";
 import type {
   AdjustmentInput,
+  MultiAdjustmentInput,
   AdjustmentTransitionInput,
   ConversionInput,
+  MultiConversionInput,
   ConversionTransitionInput,
   CountApproveInput,
   CountCancelInput,
@@ -245,6 +247,56 @@ export async function listBalances(
   }
 
   return { rows, truncated: rows.length >= BALANCE_READ_LIMIT };
+}
+
+export type StockSummary = {
+  unitsOnHand: number;
+  unitsReserved: number;
+  unitsAvailable: number;
+  unitsInTransit: number;
+  stockValue: number;
+  productCount: number;
+  expiredCount: number;
+  expiredValue: number;
+  expiring90Count: number;
+  expiryValue90: number;
+};
+
+/**
+ * Exact SQL summary for sellable stock KPIs. Falls back to `null` if the
+ * migration has not yet been applied in the target database.
+ */
+export async function getStockSummary(
+  locationId?: string | null,
+): Promise<StockSummary | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_stock_summary", {
+    p_location_id: (locationId ?? null) as unknown as string,
+  });
+
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") {
+      return null;
+    }
+    throw fromDbError(error);
+  }
+
+  const row = (data && typeof data === "object" ? data : {}) as Record<
+    string,
+    unknown
+  >;
+  return {
+    unitsOnHand: Number(row.units_on_hand ?? 0),
+    unitsReserved: Number(row.units_reserved ?? 0),
+    unitsAvailable: Number(row.units_available ?? 0),
+    unitsInTransit: Number(row.units_in_transit ?? 0),
+    stockValue: Number(row.stock_value ?? 0),
+    productCount: Number(row.product_count ?? 0),
+    expiredCount: Number(row.expired_count ?? 0),
+    expiredValue: Number(row.expired_value ?? 0),
+    expiring90Count: Number(row.expiring_90_count ?? 0),
+    expiryValue90: Number(row.expiry_value_90 ?? 0),
+  };
 }
 
 const expirySelect =
@@ -533,6 +585,8 @@ export type AdjustmentRow = {
   approvedAt: string | null;
   rejectedAt: string | null;
   rejectedReason: string | null;
+  lineCount: number;
+  netDelta: number;
 };
 
 export type AdjustmentLine = {
@@ -549,7 +603,7 @@ export type AdjustmentLine = {
 export type AdjustmentDetail = AdjustmentRow & { lines: AdjustmentLine[] };
 
 const adjustmentSelect =
-  "id, adjustment_no, status, location_id, reason, reference_no, submitted_at, approved_at, rejected_at, rejected_reason, locations(name, code), requested_by_profile:profiles!stock_adjustments_requested_by_fkey(full_name, email)";
+  "id, adjustment_no, status, location_id, reason, reference_no, submitted_at, approved_at, rejected_at, rejected_reason, locations(name, code), requested_by_profile:profiles!stock_adjustments_requested_by_fkey(full_name, email), lines:stock_adjustment_items(qty_delta)";
 
 type AdjustmentDbRow = {
   id: string;
@@ -567,11 +621,14 @@ type AdjustmentDbRow = {
     full_name: string | null;
     email: string | null;
   }>;
+  lines?: { qty_delta: number }[] | null;
 };
 
 function mapAdjustment(row: AdjustmentDbRow): AdjustmentRow {
   const location = one(row.locations);
   const profile = one(row.requested_by_profile);
+  const lines = Array.isArray(row.lines) ? row.lines : [];
+  const netDelta = lines.reduce((sum, l) => sum + Number(l.qty_delta ?? 0), 0);
 
   return {
     id: row.id,
@@ -587,6 +644,8 @@ function mapAdjustment(row: AdjustmentDbRow): AdjustmentRow {
     approvedAt: row.approved_at,
     rejectedAt: row.rejected_at,
     rejectedReason: row.rejected_reason,
+    lineCount: lines.length,
+    netDelta,
   };
 }
 
@@ -651,21 +710,31 @@ export async function getAdjustment(
 }
 
 export async function createAdjustment(
-  input: AdjustmentInput,
+  input: AdjustmentInput | MultiAdjustmentInput,
   idempotencyKey: string,
 ) {
   return runOperation("inventory.adjustment.create", async () => {
     const supabase = await createClient();
+    const lines =
+      "lines" in input
+        ? input.lines.map((line) => ({
+            variant_id: line.variantId,
+            batch_id: line.batchId ?? null,
+            classification: "sellable",
+            qty_delta: line.qtyDelta,
+          }))
+        : [
+            {
+              variant_id: input.variantId,
+              batch_id: input.batchId ?? null,
+              classification: "sellable",
+              qty_delta: input.qtyDelta,
+            },
+          ];
+
     const { data, error } = await supabase.rpc("create_stock_adjustment", {
       p_location_id: input.locationId,
-      p_lines: [
-        {
-          variant_id: input.variantId,
-          batch_id: input.batchId ?? null,
-          classification: "sellable",
-          qty_delta: input.qtyDelta,
-        },
-      ],
+      p_lines: lines,
       p_reason: input.reason,
       p_reference_no: (input.referenceNo ?? null) as unknown as string,
       p_idempotency_key: idempotencyKey,
@@ -829,21 +898,31 @@ export async function getConversion(
 }
 
 export async function createConversion(
-  input: ConversionInput,
+  input: ConversionInput | MultiConversionInput,
   idempotencyKey: string,
 ) {
   return runOperation("inventory.conversion.create", async () => {
     const supabase = await createClient();
+    const lines =
+      "lines" in input
+        ? input.lines.map((line) => ({
+            variant_id: line.variantId,
+            batch_id: line.batchId ?? null,
+            to_classification: line.toClassification,
+            qty: line.qty,
+          }))
+        : [
+            {
+              variant_id: input.variantId,
+              batch_id: input.batchId ?? null,
+              to_classification: input.toClassification,
+              qty: input.qty,
+            },
+          ];
+
     const { data, error } = await supabase.rpc("create_stock_conversion", {
       p_location_id: input.locationId,
-      p_lines: [
-        {
-          variant_id: input.variantId,
-          batch_id: input.batchId ?? null,
-          to_classification: input.toClassification,
-          qty: input.qty,
-        },
-      ],
+      p_lines: lines,
       p_reason: input.reason,
       p_idempotency_key: idempotencyKey,
     });

@@ -222,6 +222,22 @@ export function CatalogItemForm() {
                       className={inputClass}
                     />
                   </Field>
+                  <Field
+                    label="Product preset discount % (optional)"
+                    htmlFor="presetDiscountPercent"
+                  >
+                    <input
+                      id="presetDiscountPercent"
+                      name="presetDiscountPercent"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="Inherit"
+                      className={inputClass}
+                    />
+                  </Field>
                 </div>
               ) : null}
 
@@ -257,6 +273,26 @@ export function CatalogItemForm() {
                       className={inputClass}
                     />
                   </Field>
+                  <Field
+                    label="SKU preset discount % (optional)"
+                    htmlFor="variantPresetDiscountPercent"
+                  >
+                    <input
+                      id="variantPresetDiscountPercent"
+                      name="variantPresetDiscountPercent"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="Inherit"
+                      className={inputClass}
+                    />
+                  </Field>
+                  <p className="text-muted-foreground text-[12px] sm:col-span-2">
+                    Preset discounts apply automatically at POS. Leave blank to
+                    inherit product, category or brand; enter 0 to disable.
+                  </p>
                 </div>
               ) : null}
 

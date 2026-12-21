@@ -145,6 +145,40 @@ export function ProductForm({
           />
         </Field>
         <Field
+          label="Product preset discount %"
+          htmlFor="product-presetDiscountPercent"
+        >
+          <input
+            id="product-presetDiscountPercent"
+            name="presetDiscountPercent"
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            inputMode="decimal"
+            placeholder="Inherit"
+            defaultValue={product.presetDiscountPercent ?? ""}
+            className={inputClass}
+          />
+        </Field>
+        <Field
+          label="SKU preset discount %"
+          htmlFor="product-variantPresetDiscountPercent"
+        >
+          <input
+            id="product-variantPresetDiscountPercent"
+            name="variantPresetDiscountPercent"
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            inputMode="decimal"
+            placeholder="Inherit"
+            defaultValue={variant.presetDiscountPercent ?? ""}
+            className={inputClass}
+          />
+        </Field>
+        <Field
           label="Min shelf life days (optional)"
           htmlFor="product-minShelfLifeDays"
         >
@@ -159,6 +193,11 @@ export function ProductForm({
           />
         </Field>
       </div>
+
+      <p className="text-muted-foreground text-[12px]">
+        Preset discounts apply automatically at POS. Leave blank to inherit the
+        next scope (SKU → product → category → brand); enter 0 to disable.
+      </p>
 
       <Field label="Description (optional)" htmlFor="product-description">
         <textarea

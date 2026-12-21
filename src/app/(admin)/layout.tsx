@@ -5,6 +5,7 @@ import {
   LogOut,
   MapPin,
   ScanLine,
+  TicketPercent,
   Users,
 } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
@@ -50,6 +51,13 @@ export default async function AdminLayout({
           >
             <BadgeCheck className="size-4" aria-hidden />
             Sales associates
+          </Link>
+          <Link
+            href="/admin/coupons"
+            className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
+          >
+            <TicketPercent className="size-4" aria-hidden />
+            POS coupons
           </Link>
           <Link
             href="/locations"

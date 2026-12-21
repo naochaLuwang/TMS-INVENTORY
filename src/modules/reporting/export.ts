@@ -50,3 +50,28 @@ export function toXlsx(
   const output = XLSX.write(book, { type: "array", bookType: "xlsx" });
   return new Uint8Array(output as ArrayBuffer);
 }
+
+export function toMultiSheetXlsx(
+  sheets: readonly {
+    name: string;
+    columns: ExportColumn[];
+    rows: readonly ExportRow[];
+  }[],
+): Uint8Array {
+  const book = XLSX.utils.book_new();
+  for (const s of sheets) {
+    const data = [
+      s.columns.map((column) => column.header),
+      ...s.rows.map((row) =>
+        s.columns.map((column) => {
+          const value = row[column.key];
+          return value === null || value === undefined ? "" : value;
+        }),
+      ),
+    ];
+    const sheet = XLSX.utils.aoa_to_sheet(data);
+    XLSX.utils.book_append_sheet(book, sheet, s.name.slice(0, 31));
+  }
+  const output = XLSX.write(book, { type: "array", bookType: "xlsx" });
+  return new Uint8Array(output as ArrayBuffer);
+}

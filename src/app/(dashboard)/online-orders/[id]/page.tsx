@@ -1,14 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireCapability } from "@/lib/auth/viewer";
+import { can, requireCapability } from "@/lib/auth/viewer";
 import {
   getOnlineOrder,
   onlineOrderStatusLabel,
 } from "@/modules/integrations/online-orders";
+import {
+  listLocationPickupFlags,
+  listLocations,
+} from "@/modules/locations/server";
+import {
+  getDeliveryFulfillment,
+  getPickupFulfillment,
+} from "@/modules/pos/pickup";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { DeliveryFulfillmentPanel } from "./delivery-panel";
+import { PickupFulfillmentPanel } from "./pickup-panel";
 
 function shortId(id: string) {
   return id.slice(0, 8).toUpperCase();
@@ -19,10 +29,27 @@ export default async function OnlineOrderInvoicePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireCapability("pos.read");
+  const viewer = await requireCapability("pos.read");
   const { id } = await params;
-  const order = await getOnlineOrder(id);
+  const [order, allLocations, pickupFlags] = await Promise.all([
+    getOnlineOrder(id),
+    listLocations(),
+    listLocationPickupFlags(),
+  ]);
   if (!order) notFound();
+
+  const pickupBranches = allLocations.filter(
+    (l) => l.type === "branch" && l.is_active && pickupFlags.get(l.id),
+  );
+  const labelLower = (order.shippingLabel ?? "").toLowerCase();
+  const matchedBranch =
+    pickupBranches.find((b) =>
+      labelLower.includes(b.name.toLowerCase().split(" ")[0] ?? ""),
+    ) ?? pickupBranches[0];
+  const [fulfillment, deliveryFulfillment] =
+    order.orderType === "pickup"
+      ? [await getPickupFulfillment(order.id), null]
+      : [null, await getDeliveryFulfillment(order.id)];
 
   const address = [
     order.address.street,
@@ -310,6 +337,28 @@ export default async function OnlineOrderInvoicePage({
           </dl>
         ) : null}
       </article>
+
+      {order.orderType === "pickup" && can(viewer, "pos.sell") ? (
+        <PickupFulfillmentPanel
+          externalOrderId={order.id}
+          orderStatus={order.status}
+          paymentStatus={order.paymentStatus}
+          orderTotal={order.total}
+          items={order.items}
+          branches={pickupBranches}
+          defaultBranchId={matchedBranch?.id ?? ""}
+          fulfillment={fulfillment}
+        />
+      ) : null}
+
+      {order.orderType !== "pickup" &&
+      deliveryFulfillment &&
+      can(viewer, "pos.sell") ? (
+        <DeliveryFulfillmentPanel
+          externalOrderId={order.id}
+          fulfillment={deliveryFulfillment}
+        />
+      ) : null}
     </div>
   );
 }

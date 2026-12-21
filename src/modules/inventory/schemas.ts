@@ -41,6 +41,22 @@ export const adjustmentSchema = z.object({
   referenceNo: optionalText(80),
 });
 
+export const adjustmentLineSchema = z.object({
+  variantId: uuid,
+  batchId,
+  qtyDelta: z.coerce
+    .number()
+    .int("Whole units only.")
+    .refine((value) => value !== 0, "Change cannot be zero."),
+});
+
+export const multiAdjustmentSchema = z.object({
+  locationId: uuid,
+  reason: z.string().trim().min(3, "Give a reason.").max(300),
+  referenceNo: optionalText(80),
+  lines: z.array(adjustmentLineSchema).min(1, "Add at least one item."),
+});
+
 export const adjustmentTransitionSchema = z
   .object({
     id: uuid,
@@ -59,6 +75,19 @@ export const conversionSchema = z.object({
   toClassification: z.enum(["tester", "gwp", "sample"]),
   qty: quantity,
   reason: z.string().trim().min(3, "Give a reason.").max(300),
+});
+
+export const conversionLineSchema = z.object({
+  variantId: uuid,
+  batchId,
+  toClassification: z.enum(["tester", "gwp", "sample"]),
+  qty: quantity,
+});
+
+export const multiConversionSchema = z.object({
+  locationId: uuid,
+  reason: z.string().trim().min(3, "Give a reason.").max(300),
+  lines: z.array(conversionLineSchema).min(1, "Add at least one item."),
 });
 
 export const conversionTransitionSchema = z
@@ -139,10 +168,12 @@ export const quarantineResolveSchema = z.object({
 export type OpeningInput = z.infer<typeof openingSchema>;
 export type ReceiptInput = z.infer<typeof receiptSchema>;
 export type AdjustmentInput = z.infer<typeof adjustmentSchema>;
+export type MultiAdjustmentInput = z.infer<typeof multiAdjustmentSchema>;
 export type AdjustmentTransitionInput = z.infer<
   typeof adjustmentTransitionSchema
 >;
 export type ConversionInput = z.infer<typeof conversionSchema>;
+export type MultiConversionInput = z.infer<typeof multiConversionSchema>;
 export type ConversionTransitionInput = z.infer<
   typeof conversionTransitionSchema
 >;

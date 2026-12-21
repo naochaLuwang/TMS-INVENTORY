@@ -61,6 +61,33 @@ describe("productSchema", () => {
     const result = productSchema.safeParse({ name: "" });
     expect(result.success).toBe(false);
   });
+
+  it("accepts a blank or two-decimal preset discount and rejects invalid values", () => {
+    expect(
+      productSchema.safeParse({
+        name: "Lipstick",
+        presetDiscountPercent: "",
+      }).success,
+    ).toBe(true);
+    const parsed = productSchema.safeParse({
+      name: "Lipstick",
+      presetDiscountPercent: "12.5",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.presetDiscountPercent).toBe(12.5);
+    expect(
+      productSchema.safeParse({
+        name: "Lipstick",
+        presetDiscountPercent: "100.01",
+      }).success,
+    ).toBe(false);
+    expect(
+      productSchema.safeParse({
+        name: "Lipstick",
+        presetDiscountPercent: "1.234",
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("variantSchema", () => {

@@ -85,6 +85,7 @@ export type Database = {
           id: string;
           is_active: boolean;
           name: string;
+          preset_discount_percent: number | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -93,6 +94,7 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           name: string;
+          preset_discount_percent?: number | null;
           updated_at?: string;
         };
         Update: {
@@ -100,6 +102,7 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           name?: string;
+          preset_discount_percent?: number | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -111,6 +114,7 @@ export type Database = {
           is_active: boolean;
           name: string;
           parent_id: string | null;
+          preset_discount_percent: number | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -120,6 +124,7 @@ export type Database = {
           is_active?: boolean;
           name: string;
           parent_id?: string | null;
+          preset_discount_percent?: number | null;
           updated_at?: string;
         };
         Update: {
@@ -128,6 +133,7 @@ export type Database = {
           is_active?: boolean;
           name?: string;
           parent_id?: string | null;
+          preset_discount_percent?: number | null;
           updated_at?: string;
         };
         Relationships: [
@@ -144,32 +150,44 @@ export type Database = {
         Row: {
           created_at: string;
           created_by: string;
+          email: string | null;
+          external_customer_id: string | null;
           gstin: string | null;
           id: string;
           location_id: string;
+          member_code: string | null;
           name: string;
           phone: string | null;
+          source: string;
           updated_at: string;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by: string;
+          email?: string | null;
+          external_customer_id?: string | null;
           gstin?: string | null;
           id?: string;
           location_id: string;
+          member_code?: string | null;
           name: string;
           phone?: string | null;
+          source?: string;
           updated_at?: string;
         };
         Update: {
           created_at?: string;
           created_by?: string;
+          email?: string | null;
+          external_customer_id?: string | null;
           gstin?: string | null;
           id?: string;
           location_id?: string;
+          member_code?: string | null;
           name?: string;
           phone?: string | null;
+          source?: string;
           updated_at?: string;
         };
         Relationships: [
@@ -185,6 +203,51 @@ export type Database = {
             columns: ["location_id"];
             isOneToOne: false;
             referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      external_product_mappings: {
+        Row: {
+          created_at: string;
+          external_barcode: string | null;
+          external_product_id: string;
+          external_variant_id: string;
+          id: string;
+          last_synced_at: string | null;
+          last_synced_stock: number | null;
+          updated_at: string;
+          variant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          external_barcode?: string | null;
+          external_product_id: string;
+          external_variant_id: string;
+          id?: string;
+          last_synced_at?: string | null;
+          last_synced_stock?: number | null;
+          updated_at?: string;
+          variant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          external_barcode?: string | null;
+          external_product_id?: string;
+          external_variant_id?: string;
+          id?: string;
+          last_synced_at?: string | null;
+          last_synced_stock?: number | null;
+          updated_at?: string;
+          variant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "external_product_mappings_variant_id_fkey";
+            columns: ["variant_id"];
+            isOneToOne: true;
+            referencedRelation: "product_variants";
             referencedColumns: ["id"];
           },
         ];
@@ -209,6 +272,7 @@ export type Database = {
           scheme_qty: number | null;
           scheme_type: string | null;
           scheme_value: number | null;
+          selling_price: number | null;
           tax_rate: number | null;
           unit_cost: number;
           updated_at: string;
@@ -234,6 +298,7 @@ export type Database = {
           scheme_qty?: number | null;
           scheme_type?: string | null;
           scheme_value?: number | null;
+          selling_price?: number | null;
           tax_rate?: number | null;
           unit_cost: number;
           updated_at?: string;
@@ -258,6 +323,7 @@ export type Database = {
           scheme_qty?: number | null;
           scheme_type?: string | null;
           scheme_value?: number | null;
+          selling_price?: number | null;
           tax_rate?: number | null;
           unit_cost?: number;
           updated_at?: string;
@@ -622,6 +688,8 @@ export type Database = {
           is_active: boolean;
           is_system: boolean;
           name: string;
+          online_fulfillment_enabled: boolean;
+          pickup_enabled: boolean;
           type: string;
           updated_at: string;
         };
@@ -635,6 +703,8 @@ export type Database = {
           is_active?: boolean;
           is_system?: boolean;
           name: string;
+          online_fulfillment_enabled?: boolean;
+          pickup_enabled?: boolean;
           type: string;
           updated_at?: string;
         };
@@ -647,6 +717,8 @@ export type Database = {
           is_active?: boolean;
           is_system?: boolean;
           name?: string;
+          online_fulfillment_enabled?: boolean;
+          pickup_enabled?: boolean;
           type?: string;
           updated_at?: string;
         };
@@ -703,6 +775,81 @@ export type Database = {
           },
         ];
       };
+      online_pickup_fulfillments: {
+        Row: {
+          collected_amount: number;
+          collected_method: string | null;
+          created_at: string;
+          external_order_id: string;
+          handed_over_by: string | null;
+          id: string;
+          location_id: string;
+          payment_status: string;
+          reserved_by: string | null;
+          shift_id: string | null;
+          status: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          collected_amount?: number;
+          collected_method?: string | null;
+          created_at?: string;
+          external_order_id: string;
+          handed_over_by?: string | null;
+          id?: string;
+          location_id: string;
+          payment_status?: string;
+          reserved_by?: string | null;
+          shift_id?: string | null;
+          status: string;
+          updated_at?: string;
+        };
+        Update: {
+          collected_amount?: number;
+          collected_method?: string | null;
+          created_at?: string;
+          external_order_id?: string;
+          handed_over_by?: string | null;
+          id?: string;
+          location_id?: string;
+          payment_status?: string;
+          reserved_by?: string | null;
+          shift_id?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "online_pickup_fulfillments_handed_over_by_fkey";
+            columns: ["handed_over_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "online_pickup_fulfillments_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "online_pickup_fulfillments_reserved_by_fkey";
+            columns: ["reserved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "online_pickup_fulfillments_shift_id_fkey";
+            columns: ["shift_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_shifts";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       permissions: {
         Row: {
           code: string;
@@ -728,6 +875,7 @@ export type Database = {
       pos_cash_movements: {
         Row: {
           amount: number;
+          category: string | null;
           created_at: string;
           created_by: string;
           id: string;
@@ -739,6 +887,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           amount: number;
+          category?: string | null;
           created_at?: string;
           created_by: string;
           id?: string;
@@ -749,6 +898,7 @@ export type Database = {
         };
         Update: {
           amount?: number;
+          category?: string | null;
           created_at?: string;
           created_by?: string;
           id?: string;
@@ -777,6 +927,111 @@ export type Database = {
             columns: ["shift_id"];
             isOneToOne: false;
             referencedRelation: "pos_shifts";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pos_coupons: {
+        Row: {
+          code: string;
+          created_at: string;
+          description: string | null;
+          discount_type: string;
+          discount_value: number;
+          ends_at: string | null;
+          id: string;
+          is_active: boolean;
+          location_id: string | null;
+          max_discount_amount: number | null;
+          max_uses: number | null;
+          min_bill_amount: number;
+          starts_at: string | null;
+          updated_at: string;
+          used_count: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          code: string;
+          created_at?: string;
+          description?: string | null;
+          discount_type: string;
+          discount_value: number;
+          ends_at?: string | null;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string | null;
+          max_discount_amount?: number | null;
+          max_uses?: number | null;
+          min_bill_amount?: number;
+          starts_at?: string | null;
+          updated_at?: string;
+          used_count?: number;
+        };
+        Update: {
+          code?: string;
+          created_at?: string;
+          description?: string | null;
+          discount_type?: string;
+          discount_value?: number;
+          ends_at?: string | null;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string | null;
+          max_discount_amount?: number | null;
+          max_uses?: number | null;
+          min_bill_amount?: number;
+          starts_at?: string | null;
+          updated_at?: string;
+          used_count?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_coupons_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pos_sales_associates: {
+        Row: {
+          badge_code: string | null;
+          created_at: string;
+          id: string;
+          is_active: boolean;
+          location_id: string;
+          name: string;
+          pin_hash: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          badge_code?: string | null;
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id: string;
+          name: string;
+          pin_hash?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          badge_code?: string | null;
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          location_id?: string;
+          name?: string;
+          pin_hash?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pos_sales_associates_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
             referencedColumns: ["id"];
           },
         ];
@@ -894,42 +1149,6 @@ export type Database = {
             columns: ["opened_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
-            referencedColumns: ["id"];
-          },
-        ];
-      };
-      pos_sales_associates: {
-        Row: {
-          created_at: string;
-          id: string;
-          is_active: boolean;
-          location_id: string;
-          name: string;
-          updated_at: string;
-        };
-        ComputedFields: never;
-        Insert: {
-          created_at?: string;
-          id?: string;
-          is_active?: boolean;
-          location_id: string;
-          name: string;
-          updated_at?: string;
-        };
-        Update: {
-          created_at?: string;
-          id?: string;
-          is_active?: boolean;
-          location_id?: string;
-          name?: string;
-          updated_at?: string;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "pos_sales_associates_location_id_fkey";
-            columns: ["location_id"];
-            isOneToOne: false;
-            referencedRelation: "locations";
             referencedColumns: ["id"];
           },
         ];
@@ -1128,6 +1347,7 @@ export type Database = {
           mrp: number | null;
           name: string;
           photo_path: string | null;
+          preset_discount_percent: number | null;
           product_id: string;
           selling_price: number | null;
           shade: string | null;
@@ -1144,6 +1364,7 @@ export type Database = {
           mrp?: number | null;
           name: string;
           photo_path?: string | null;
+          preset_discount_percent?: number | null;
           product_id: string;
           selling_price?: number | null;
           shade?: string | null;
@@ -1159,6 +1380,7 @@ export type Database = {
           mrp?: number | null;
           name?: string;
           photo_path?: string | null;
+          preset_discount_percent?: number | null;
           product_id?: string;
           selling_price?: number | null;
           shade?: string | null;
@@ -1190,6 +1412,7 @@ export type Database = {
           min_shelf_life_days: number | null;
           mrp: number | null;
           name: string;
+          preset_discount_percent: number | null;
           selling_price: number | null;
           status: string;
           track_batches: boolean;
@@ -1209,6 +1432,7 @@ export type Database = {
           min_shelf_life_days?: number | null;
           mrp?: number | null;
           name: string;
+          preset_discount_percent?: number | null;
           selling_price?: number | null;
           status?: string;
           track_batches?: boolean;
@@ -1227,6 +1451,7 @@ export type Database = {
           min_shelf_life_days?: number | null;
           mrp?: number | null;
           name?: string;
+          preset_discount_percent?: number | null;
           selling_price?: number | null;
           status?: string;
           track_batches?: boolean;
@@ -1257,6 +1482,7 @@ export type Database = {
           full_name: string | null;
           id: string;
           is_active: boolean;
+          pos_kiosk: boolean;
           updated_at: string;
           username: string;
         };
@@ -1267,6 +1493,7 @@ export type Database = {
           full_name?: string | null;
           id: string;
           is_active?: boolean;
+          pos_kiosk?: boolean;
           updated_at?: string;
           username: string;
         };
@@ -1276,6 +1503,7 @@ export type Database = {
           full_name?: string | null;
           id?: string;
           is_active?: boolean;
+          pos_kiosk?: boolean;
           updated_at?: string;
           username?: string;
         };
@@ -2271,6 +2499,8 @@ export type Database = {
           bill_discount_amount: number;
           bill_discount_type: string;
           bill_discount_value: number;
+          coupon_code: string | null;
+          coupon_id: string | null;
           created_at: string;
           customer_gstin: string | null;
           customer_id: string | null;
@@ -2303,6 +2533,8 @@ export type Database = {
           bill_discount_amount?: number;
           bill_discount_type?: string;
           bill_discount_value?: number;
+          coupon_code?: string | null;
+          coupon_id?: string | null;
           created_at?: string;
           customer_gstin?: string | null;
           customer_id?: string | null;
@@ -2334,6 +2566,8 @@ export type Database = {
           bill_discount_amount?: number;
           bill_discount_type?: string;
           bill_discount_value?: number;
+          coupon_code?: string | null;
+          coupon_id?: string | null;
           created_at?: string;
           customer_gstin?: string | null;
           customer_id?: string | null;
@@ -2363,6 +2597,13 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "sales_coupon_id_fkey";
+            columns: ["coupon_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_coupons";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "sales_customer_id_fkey";
             columns: ["customer_id"];
             isOneToOne: false;
@@ -2374,6 +2615,13 @@ export type Database = {
             columns: ["location_id"];
             isOneToOne: false;
             referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_sales_associate_id_fkey";
+            columns: ["sales_associate_id"];
+            isOneToOne: false;
+            referencedRelation: "pos_sales_associates";
             referencedColumns: ["id"];
           },
           {
@@ -3589,12 +3837,59 @@ export type Database = {
         };
         Returns: Json;
       };
+      admin_create_pos_coupon: {
+        Args: {
+          p_code: string;
+          p_description?: string;
+          p_discount_type?: string;
+          p_discount_value?: number;
+          p_ends_at?: string;
+          p_location_id?: string;
+          p_max_discount_amount?: number;
+          p_max_uses?: number;
+          p_min_bill_amount?: number;
+          p_starts_at?: string;
+        };
+        Returns: Json;
+      };
       admin_create_pos_station: {
         Args: { p_location_id: string; p_name: string; p_passcode: string };
         Returns: Json;
       };
-      admin_create_sales_associate: {
-        Args: { p_location_id: string; p_name: string };
+      admin_create_sales_associate:
+        | { Args: { p_location_id: string; p_name: string }; Returns: Json }
+        | {
+            Args: {
+              p_badge_code?: string;
+              p_location_id: string;
+              p_name: string;
+              p_pin?: string;
+            };
+            Returns: Json;
+          };
+      admin_set_location_pickup: {
+        Args: { p_location_id: string; p_pickup_enabled: boolean };
+        Returns: undefined;
+      };
+      admin_set_staff_pos_kiosk: {
+        Args: { p_pos_kiosk: boolean; p_user_id: string };
+        Returns: undefined;
+      };
+      admin_update_pos_coupon: {
+        Args: {
+          p_code: string;
+          p_description?: string;
+          p_discount_type?: string;
+          p_discount_value?: number;
+          p_ends_at?: string;
+          p_id: string;
+          p_is_active?: boolean;
+          p_location_id?: string;
+          p_max_discount_amount?: number;
+          p_max_uses?: number;
+          p_min_bill_amount?: number;
+          p_starts_at?: string;
+        };
         Returns: Json;
       };
       admin_update_pos_station: {
@@ -3607,15 +3902,28 @@ export type Database = {
         };
         Returns: Json;
       };
-      admin_update_sales_associate: {
-        Args: {
-          p_associate_id: string;
-          p_is_active: boolean;
-          p_location_id: string;
-          p_name: string;
-        };
-        Returns: Json;
-      };
+      admin_update_sales_associate:
+        | {
+            Args: {
+              p_associate_id: string;
+              p_is_active: boolean;
+              p_location_id: string;
+              p_name: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_associate_id: string;
+              p_badge_code?: string;
+              p_clear_pin?: boolean;
+              p_is_active: boolean;
+              p_location_id: string;
+              p_name: string;
+              p_pin?: string;
+            };
+            Returns: Json;
+          };
       admin_upsert_staff: {
         Args: {
           p_full_name: string;
@@ -3666,27 +3974,39 @@ export type Database = {
       };
       complete_sale: {
         Args: {
+          p_bill_discount_type?: string;
+          p_bill_discount_value?: number;
+          p_coupon_code?: string;
           p_customer_gstin: string;
           p_customer_name: string;
           p_customer_phone: string;
+          p_extra_charge_amount?: number;
+          p_extra_charge_label?: string;
           p_idempotency_key: string;
           p_lines: Json;
           p_location_id: string;
           p_notes: string;
+          p_sales_associate_id?: string;
           p_tenders: Json;
         };
         Returns: Json;
       };
       complete_sale_with_customer: {
         Args: {
+          p_bill_discount_type?: string;
+          p_bill_discount_value?: number;
+          p_coupon_code?: string;
           p_customer_gstin: string;
           p_customer_id: string;
           p_customer_name: string;
           p_customer_phone: string;
+          p_extra_charge_amount?: number;
+          p_extra_charge_label?: string;
           p_idempotency_key: string;
           p_lines: Json;
           p_location_id: string;
           p_notes: string;
+          p_sales_associate_id?: string;
           p_tenders: Json;
         };
         Returns: Json;
@@ -3698,6 +4018,16 @@ export type Database = {
       create_goods_receipt: {
         Args: { p_idempotency_key: string; p_payload: Json };
         Returns: Json;
+      };
+      create_pos_customer: {
+        Args: {
+          p_email?: string;
+          p_gstin?: string;
+          p_location_id: string;
+          p_name: string;
+          p_phone?: string;
+        };
+        Returns: string;
       };
       create_product: {
         Args: { p_idempotency_key: string; p_payload: Json };
@@ -3752,6 +4082,14 @@ export type Database = {
         Args: { p_idempotency_key: string; p_transfer_id: string };
         Returns: Json;
       };
+      get_next_pos_invoice_preview: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
+      get_online_stock_snapshot: {
+        Args: { p_variant_ids?: string[] };
+        Returns: Json;
+      };
       get_pos_dashboard: {
         Args: { p_from_day: string; p_location_id: string; p_to_day: string };
         Returns: Json;
@@ -3763,6 +4101,18 @@ export type Database = {
       };
       get_pos_shift_summary: { Args: { p_shift_id: string }; Returns: Json };
       get_pos_station_session: { Args: { p_token: string }; Returns: Json };
+      get_stock_summary: { Args: { p_location_id?: string }; Returns: Json };
+      handover_online_pickup: {
+        Args: {
+          p_collected_amount?: number;
+          p_collected_method?: string;
+          p_external_order_id: string;
+          p_idempotency_key: string;
+          p_location_id: string;
+          p_shift_id?: string;
+        };
+        Returns: Json;
+      };
       has_location_access: {
         Args: { p_location_id: string };
         Returns: boolean;
@@ -3806,6 +4156,10 @@ export type Database = {
         }[];
       };
       lock_pos_station: { Args: { p_token: string }; Returns: Json };
+      merge_pos_customers: {
+        Args: { p_duplicate_id: string; p_primary_id: string };
+        Returns: Json;
+      };
       open_pos_shift: {
         Args: {
           p_idempotency_key: string;
@@ -3828,16 +4182,17 @@ export type Database = {
         Args: {
           p_bill_discount_type?: string;
           p_bill_discount_value?: number;
+          p_coupon_code?: string;
           p_customer_gstin: string;
           p_customer_id: string;
           p_customer_name: string;
           p_customer_phone: string;
           p_extra_charge_amount?: number;
-          p_extra_charge_label?: string | null;
+          p_extra_charge_label?: string;
           p_idempotency_key: string;
           p_lines: Json;
           p_notes: string;
-          p_sales_associate_id?: string | null;
+          p_sales_associate_id?: string;
           p_station_session_token: string;
           p_tenders: Json;
         };
@@ -3865,6 +4220,7 @@ export type Database = {
       pos_record_cash_movement: {
         Args: {
           p_amount: number;
+          p_category?: string;
           p_idempotency_key: string;
           p_kind: string;
           p_reason: string;
@@ -3950,6 +4306,7 @@ export type Database = {
       record_pos_cash_movement: {
         Args: {
           p_amount: number;
+          p_category?: string;
           p_idempotency_key: string;
           p_kind: string;
           p_reason: string;
@@ -3957,12 +4314,42 @@ export type Database = {
         };
         Returns: Json;
       };
+      release_online_pickup: {
+        Args: { p_external_order_id: string; p_idempotency_key: string };
+        Returns: Json;
+      };
       release_reservation: {
         Args: { p_idempotency_key: string; p_reservation_id: string };
         Returns: Json;
       };
+      report_gst_summary: {
+        Args: { p_from: string; p_location_id?: string; p_to: string };
+        Returns: Json;
+      };
+      report_item_sales: {
+        Args: { p_from: string; p_location_id?: string; p_to: string };
+        Returns: Json;
+      };
+      report_sales_summary: {
+        Args: { p_from: string; p_location_id?: string; p_to: string };
+        Returns: Json;
+      };
+      report_tender_mix: {
+        Args: { p_from: string; p_location_id?: string; p_to: string };
+        Returns: Json;
+      };
       request_transfer: {
         Args: { p_idempotency_key: string; p_payload: Json };
+        Returns: Json;
+      };
+      reserve_online_pickup: {
+        Args: {
+          p_external_order_id: string;
+          p_idempotency_key?: string;
+          p_lines: Json;
+          p_location_id: string;
+          p_payment_status?: string;
+        };
         Returns: Json;
       };
       reserve_stock: {
@@ -4004,6 +4391,15 @@ export type Database = {
         Args: { p_items: Json; p_session_id: string };
         Returns: Json;
       };
+      set_catalog_preset_discount: {
+        Args: {
+          p_entity: string;
+          p_id: string;
+          p_idempotency_key: string;
+          p_preset_discount_percent: number;
+        };
+        Returns: Json;
+      };
       set_catalog_status: {
         Args: {
           p_entity: string;
@@ -4034,6 +4430,10 @@ export type Database = {
       };
       submit_stock_count: {
         Args: { p_idempotency_key: string; p_session_id: string };
+        Returns: Json;
+      };
+      sync_online_customers: {
+        Args: { p_customers: Json; p_location_id: string };
         Returns: Json;
       };
       transition_purchase_order: {
@@ -4085,6 +4485,14 @@ export type Database = {
         Args: { p_passcode: string; p_station_id: string };
         Returns: Json;
       };
+      update_batch_selling_price: {
+        Args: {
+          p_batch_id: string;
+          p_idempotency_key: string;
+          p_selling_price: number;
+        };
+        Returns: Json;
+      };
       update_catalog_item: {
         Args: {
           p_idempotency_key: string;
@@ -4093,6 +4501,16 @@ export type Database = {
           p_variant_id: string;
         };
         Returns: Json;
+      };
+      update_pos_customer: {
+        Args: {
+          p_customer_id: string;
+          p_email?: string;
+          p_gstin?: string;
+          p_name: string;
+          p_phone?: string;
+        };
+        Returns: string;
       };
       update_product: {
         Args: {
@@ -4108,6 +4526,14 @@ export type Database = {
           p_payload: Json;
           p_variant_id: string;
         };
+        Returns: Json;
+      };
+      validate_pos_coupon: {
+        Args: { p_code: string; p_location_id: string; p_subtotal: number };
+        Returns: Json;
+      };
+      verify_sales_associate_pin: {
+        Args: { p_location_id: string; p_pin: string };
         Returns: Json;
       };
       void_sale: {

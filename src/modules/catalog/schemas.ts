@@ -3,6 +3,7 @@ import {
   checkbox,
   optionalInt,
   optionalMoney,
+  optionalPercent,
   optionalText,
   uuid,
 } from "@/lib/validation/common";
@@ -17,6 +18,7 @@ export const productSchema = z.object({
   mrp: optionalMoney,
   defaultCost: optionalMoney,
   sellingPrice: optionalMoney,
+  presetDiscountPercent: optionalPercent,
   trackBatches: checkbox,
   trackExpiry: checkbox,
   minShelfLifeDays: optionalInt,
@@ -38,6 +40,7 @@ export const variantSchema = z.object({
   size: optionalText(80),
   mrp: optionalMoney,
   defaultCost: optionalMoney,
+  presetDiscountPercent: optionalPercent,
   barcode: optionalText(64),
   barcodeKind: z
     .enum(["manufacturer", "internal", "legacy"])
@@ -58,6 +61,13 @@ export const updateCatalogItemSchema = productSchema.extend({
   sku: variantSchema.shape.sku,
   shade: optionalText(80),
   size: optionalText(80),
+  variantPresetDiscountPercent: optionalPercent,
+});
+
+export const setCatalogPresetDiscountSchema = z.object({
+  entity: z.enum(["brand", "category"]),
+  id: uuid,
+  presetDiscountPercent: optionalPercent,
 });
 
 export const barcodeSchema = z.object({
@@ -149,6 +159,7 @@ export const catalogItemSchema = z
     mrp: optionalMoney,
     defaultCost: optionalMoney,
     sellingPrice: optionalMoney,
+    presetDiscountPercent: optionalPercent,
     trackBatches: checkbox,
     trackExpiry: checkbox,
     minShelfLifeDays: optionalInt,
@@ -161,6 +172,7 @@ export const catalogItemSchema = z
     size: optionalText(80),
     variantMrp: optionalMoney,
     variantCost: optionalMoney,
+    variantPresetDiscountPercent: optionalPercent,
     barcode: optionalText(64),
     barcodeKind: z
       .enum(["manufacturer", "internal", "legacy"])
@@ -196,6 +208,9 @@ export type CatalogItemInput = z.infer<typeof catalogItemSchema>;
 export type ImportRowInput = z.infer<typeof importRowSchema>;
 
 export type UpdateCatalogItemInput = z.infer<typeof updateCatalogItemSchema>;
+export type SetCatalogPresetDiscountInput = z.infer<
+  typeof setCatalogPresetDiscountSchema
+>;
 export type BarcodeInput = z.infer<typeof barcodeSchema>;
 export type BatchInput = z.infer<typeof batchSchema>;
 

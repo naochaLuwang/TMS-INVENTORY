@@ -5,7 +5,10 @@ import {
   getReturnsVoidsReport,
   SALES_REPORT_LIMIT,
 } from "@/modules/reporting/server";
-import type { ReturnVoidRow } from "@/modules/reporting/report-rows";
+import {
+  returnChannelLabel,
+  type ReturnVoidRow,
+} from "@/modules/reporting/report-rows";
 import { appendWindowParams, resolveReportWindow } from "@/lib/date-range";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { backLinkClass, secondaryLinkClass } from "@/components/shared/form";
@@ -81,6 +84,25 @@ const columns: Column<ReturnVoidRow>[] = [
         {row.reason}
       </span>
     ),
+  },
+  {
+    key: "channels",
+    header: "Refund channel",
+    cell: (row) =>
+      row.channels.length === 0 ? (
+        <span className="text-muted-foreground">—</span>
+      ) : (
+        <div className="flex flex-wrap gap-1">
+          {row.channels.map((channel) => (
+            <span
+              key={channel.method}
+              className="border-border rounded border px-1.5 py-0.5 text-[11px] whitespace-nowrap"
+            >
+              {returnChannelLabel(channel.method)} {formatMoney(channel.amount)}
+            </span>
+          ))}
+        </div>
+      ),
   },
   {
     key: "amount",

@@ -2,60 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { can, canAny, getViewer } from "@/lib/auth/viewer";
 import { listAdjustments } from "@/modules/inventory/server";
-import { formatDateTime } from "@/lib/format";
 import { backLinkClass, buttonLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { DataTable, type Column } from "@/components/ui/data-table";
-
-type Row = Awaited<ReturnType<typeof listAdjustments>>[number];
-
-const columns: Column<Row>[] = [
-  {
-    key: "document",
-    header: "Document",
-    primary: true,
-    cell: (row) => (
-      <Link
-        href={`/stock/adjustments/${row.id}`}
-        className="font-mono text-[12.5px] font-medium hover:underline"
-      >
-        {row.adjustmentNo}
-      </Link>
-    ),
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (row) => <StatusBadge status={row.status} />,
-  },
-  {
-    key: "location",
-    header: "Location",
-    cell: (row) => row.locationName,
-  },
-  {
-    key: "reason",
-    header: "Reason",
-    cell: (row) => row.reason,
-  },
-  {
-    key: "requested",
-    header: "Submitted by",
-    hideOnMobile: true,
-    cell: (row) => row.requestedByName,
-  },
-  {
-    key: "submitted",
-    header: "Submitted",
-    cell: (row) => (
-      <span className="text-muted-foreground">
-        {formatDateTime(row.submittedAt)}
-      </span>
-    ),
-  },
-];
+import { Stat, StatGrid } from "@/components/ui/stat";
+import { AdjustmentsWorkspace } from "./adjustments-workspace";
 
 export default async function AdjustmentsPage() {
   const viewer = await getViewer();
@@ -65,6 +16,15 @@ export default async function AdjustmentsPage() {
 
   const adjustments = await listAdjustments();
   const canCreate = can(viewer, "inventory.adjust");
+  const canApprove = can(viewer, "inventory.adjust.approve");
+
+  const pendingCount = adjustments.filter(
+    (a) => a.status === "submitted",
+  ).length;
+  const postedCount = adjustments.filter((a) => a.status === "posted").length;
+  const rejectedCount = adjustments.filter(
+    (a) => a.status === "rejected",
+  ).length;
 
   return (
     <div className="space-y-5">
@@ -88,29 +48,26 @@ export default async function AdjustmentsPage() {
         </div>
       </div>
 
+      <StatGrid>
+        <Stat label="Total documents" value={adjustments.length} />
+        <Stat
+          label="Pending approval"
+          value={pendingCount}
+          tone={pendingCount > 0 ? "warning" : "default"}
+        />
+        <Stat label="Posted" value={postedCount} />
+        <Stat label="Rejected" value={rejectedCount} />
+      </StatGrid>
+
       <Panel>
         <PanelHeader
           title="All adjustments"
           description="A submitted adjustment moves no stock until an approver at its location approves it."
         />
-        <DataTable
-          columns={columns}
+        <AdjustmentsWorkspace
           rows={adjustments}
-          getKey={(row) => row.id}
-          caption="Stock adjustments"
-          emptyTitle="No adjustments yet"
-          emptyDescription={
-            canCreate
-              ? "Record a signed correction and send it for approval."
-              : "Approved and submitted adjustments will appear here."
-          }
-          emptyAction={
-            canCreate ? (
-              <Link href="/stock/adjustment" className={buttonLinkClass}>
-                New adjustment
-              </Link>
-            ) : null
-          }
+          canCreate={canCreate}
+          canApprove={canApprove}
         />
       </Panel>
     </div>

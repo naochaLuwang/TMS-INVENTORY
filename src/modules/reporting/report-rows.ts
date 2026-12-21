@@ -656,6 +656,8 @@ function methodLabel(method: string) {
   const lower = method.trim().toLowerCase();
   if (lower === "upi") return "UPI";
   if (lower === "cod") return "COD";
+  if (lower === "mwallet") return "MWallet";
+  if (lower === "mcoins") return "MCoins";
   return lower.charAt(0).toUpperCase() + lower.slice(1).replaceAll("_", " ");
 }
 
@@ -787,6 +789,11 @@ export function shiftExportRows(
 // Returns & voids log
 // ---------------------------------------------------------------------------
 
+export type ReturnVoidChannel = {
+  method: string;
+  amount: number;
+};
+
 export type ReturnVoidRow = {
   id: string;
   kind: "return" | "void";
@@ -797,8 +804,26 @@ export type ReturnVoidRow = {
   actorName: string;
   reason: string;
   amount: number;
+  channels: ReturnVoidChannel[];
   occurredAt: string;
 };
+
+export function returnChannelLabel(method: string) {
+  switch (method) {
+    case "cash":
+      return "Cash";
+    case "upi":
+      return "UPI";
+    case "card":
+      return "Card";
+    case "mwallet":
+      return "MWallet";
+    case "mcoins":
+      return "MCoins";
+    default:
+      return method;
+  }
+}
 
 export const RETURNS_VOIDS_COLUMNS: ExportColumn[] = [
   { key: "occurredAt", header: "When (IST)" },
@@ -808,6 +833,7 @@ export const RETURNS_VOIDS_COLUMNS: ExportColumn[] = [
   { key: "locationName", header: "Location" },
   { key: "actorName", header: "By" },
   { key: "reason", header: "Reason" },
+  { key: "channels", header: "Refund channel" },
   { key: "amount", header: "Amount (INR)" },
 ];
 
@@ -822,6 +848,13 @@ export function returnVoidExportRows(
     locationName: row.locationName,
     actorName: row.actorName,
     reason: row.reason,
+    channels:
+      row.channels
+        .map(
+          (channel) =>
+            `${returnChannelLabel(channel.method)} ${channel.amount.toFixed(2)}`,
+        )
+        .join(" + ") || "—",
     amount: row.amount,
   }));
 }
@@ -882,3 +915,237 @@ export function purchaseRegisterExportRows(
     supplierInvoiceNo: row.supplierInvoiceNo ?? "",
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Wallet & Loyalty report
+// ---------------------------------------------------------------------------
+
+export type LoyaltyActivityReportRow = {
+  id: string;
+  kind: "sale" | "return";
+  docNo: string;
+  saleId: string;
+  method: "mwallet" | "mcoins";
+  methodLabel: string;
+  amount: number;
+  customerName: string;
+  customerPhone: string | null;
+  memberCode: string | null;
+  createdAt: string;
+};
+
+export type LoyaltyReportTotals = {
+  mwalletRedeemed: number;
+  mwalletRefunded: number;
+  netMwallet: number;
+  mcoinsRedeemed: number;
+  transactionsCount: number;
+};
+
+export const LOYALTY_REPORT_COLUMNS: ExportColumn[] = [
+  { key: "createdAt", header: "Date / time" },
+  { key: "docNo", header: "Document" },
+  { key: "kind", header: "Type" },
+  { key: "methodLabel", header: "Method" },
+  { key: "customerName", header: "Customer" },
+  { key: "customerPhone", header: "Phone" },
+  { key: "memberCode", header: "Member ID" },
+  { key: "amount", header: "Amount (INR)" },
+];
+
+// ---------------------------------------------------------------------------
+// Associate & Coupon performance report
+// ---------------------------------------------------------------------------
+
+export type AssociatePerformanceRow = {
+  associateName: string;
+  billsCount: number;
+  qtySold: number;
+  grossSales: number;
+  discountTotal: number;
+  avgBill: number;
+};
+
+export type CouponPerformanceRow = {
+  couponCode: string;
+  billsCount: number;
+  discountTotal: number;
+  grossSales: number;
+};
+
+export const ASSOCIATE_REPORT_COLUMNS: ExportColumn[] = [
+  { key: "associateName", header: "Sales associate" },
+  { key: "billsCount", header: "Bills" },
+  { key: "qtySold", header: "Units sold" },
+  { key: "grossSales", header: "Sales (INR)" },
+  { key: "discountTotal", header: "Discounts (INR)" },
+  { key: "avgBill", header: "Avg bill (INR)" },
+];
+
+// ---------------------------------------------------------------------------
+// Customer Due / Credit Aging report
+// ---------------------------------------------------------------------------
+
+export type DueAgingRow = {
+  saleId: string;
+  saleNo: string;
+  createdAt: string;
+  ageDays: number;
+  bucket: "0-7d" | "8-30d" | "30+d";
+  customerName: string;
+  customerPhone: string | null;
+  locationLabel: string;
+  grandTotal: number;
+  paidTotal: number;
+  dueTotal: number;
+};
+
+export type DueAgingTotals = {
+  openBills: number;
+  dueTotal: number;
+  bucket0to7: number;
+  bucket8to30: number;
+  bucket30Plus: number;
+};
+
+export const DUES_AGING_COLUMNS: ExportColumn[] = [
+  { key: "saleNo", header: "Bill no." },
+  { key: "createdAt", header: "Bill date" },
+  { key: "ageDays", header: "Age (days)" },
+  { key: "bucket", header: "Bucket" },
+  { key: "customerName", header: "Customer" },
+  { key: "customerPhone", header: "Phone" },
+  { key: "locationLabel", header: "Location" },
+  { key: "grandTotal", header: "Bill total (INR)" },
+  { key: "paidTotal", header: "Paid (INR)" },
+  { key: "dueTotal", header: "Balance due (INR)" },
+];
+
+// ---------------------------------------------------------------------------
+// Inter-branch Transfer summary report
+// ---------------------------------------------------------------------------
+
+export type TransferSummaryRow = {
+  id: string;
+  transferNo: string;
+  status: string;
+  fromLabel: string;
+  toLabel: string;
+  createdAt: string;
+  dispatchedAt: string | null;
+  receivedAt: string | null;
+  requestedQty: number;
+  dispatchedQty: number;
+  receivedQty: number;
+  discrepancyQty: number;
+  estimatedValue: number;
+};
+
+export type TransferSummaryTotals = {
+  count: number;
+  requestedQty: number;
+  dispatchedQty: number;
+  receivedQty: number;
+  discrepancyQty: number;
+  estimatedValue: number;
+};
+
+export const TRANSFER_REPORT_COLUMNS: ExportColumn[] = [
+  { key: "transferNo", header: "Transfer no." },
+  { key: "status", header: "Status" },
+  { key: "fromLabel", header: "From" },
+  { key: "toLabel", header: "To" },
+  { key: "createdAt", header: "Created" },
+  { key: "requestedQty", header: "Requested" },
+  { key: "dispatchedQty", header: "Dispatched" },
+  { key: "receivedQty", header: "Received" },
+  { key: "discrepancyQty", header: "Discrepancy" },
+  { key: "estimatedValue", header: "Est. value (INR)" },
+];
+
+// ---------------------------------------------------------------------------
+// Dead stock & Category/Brand rollup
+// ---------------------------------------------------------------------------
+
+export type CategoryValuationRow = {
+  categoryName: string;
+  skuCount: number;
+  sellableQty: number;
+  value: number;
+  sharePct: number;
+};
+
+export type DeadStockRow = {
+  sku: string;
+  productName: string;
+  locationCode: string;
+  locationName: string;
+  sellable: number;
+  value: number;
+};
+
+// ---------------------------------------------------------------------------
+// Stock conversions (Tester / GWP / Sample)
+// ---------------------------------------------------------------------------
+
+export type ConversionReportRow = {
+  id: string;
+  conversionId: string;
+  conversionNo: string;
+  status: string;
+  locationLabel: string;
+  sku: string;
+  productName: string;
+  batchNo: string;
+  toClassification: string;
+  qty: number;
+  reason: string;
+  requestedByName: string;
+  submittedAt: string;
+  approvedAt: string | null;
+};
+
+export type ConversionReportTotals = {
+  documents: number;
+  lines: number;
+  postedQty: number;
+  testerQty: number;
+  gwpQty: number;
+  sampleQty: number;
+  pendingQty: number;
+};
+
+export const CONVERSION_REPORT_COLUMNS: ExportColumn[] = [
+  { key: "conversionNo", header: "Document" },
+  { key: "status", header: "Status" },
+  { key: "locationLabel", header: "Location" },
+  { key: "sku", header: "SKU" },
+  { key: "productName", header: "Product" },
+  { key: "batchNo", header: "Batch" },
+  { key: "toClassification", header: "Converted to" },
+  { key: "qty", header: "Qty" },
+  { key: "reason", header: "Reason" },
+  { key: "requestedByName", header: "Submitted by" },
+  { key: "submittedAt", header: "Submitted at" },
+  { key: "approvedAt", header: "Approved at" },
+];
+
+// ---------------------------------------------------------------------------
+// Item quantity sold by location
+// ---------------------------------------------------------------------------
+
+export type ItemQtyLocation = {
+  id: string;
+  code: string;
+  name: string;
+  totalQty: number;
+};
+
+export type ItemQtyByLocationRow = {
+  variantId: string;
+  sku: string;
+  productName: string;
+  variantName: string;
+  totalQty: number;
+  byLocation: Record<string, number>;
+};

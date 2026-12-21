@@ -1,13 +1,24 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Check, Search, UserPlus, X } from "lucide-react";
-import { searchCustomersAction } from "@/modules/pos/actions";
+import {
+  lookupCustomerByMemberCodeAction,
+  searchCustomersAction,
+} from "@/modules/pos/actions";
 import type { PosCustomer } from "@/modules/pos/server";
 import {
   inputClass,
   primaryButtonClass,
-  secondaryButtonSmClass,
+  secondaryButtonClass,
 } from "@/components/shared/form";
 
 export type CustomerChoice =
@@ -16,7 +27,10 @@ export type CustomerChoice =
       id: string;
       name: string;
       phone: string | null;
+      email?: string | null;
+      memberCode?: string | null;
       gstin: string | null;
+      source?: "pos" | "online";
     }
   | {
       kind: "new";
@@ -32,101 +46,69 @@ export function CustomerPicker({
   locationId,
   value,
   onChange,
+  inputRef,
+  extraActions,
+  onScanWalletBarcode,
 }: {
   locationId: string;
   value: CustomerChoice | null;
   onChange: (value: CustomerChoice | null) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  extraActions?: ReactNode;
+  onScanWalletBarcode?: (code: string) => void;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"search" | "new">("search");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [newModalOpen, setNewModalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<PosCustomer[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string>();
+  const requestIdRef = useRef(0);
+
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newGstin, setNewGstin] = useState("");
   const [formError, setFormError] = useState<string>();
 
-  const displayMeta = value
-    ? [value.phone, value.gstin].filter(Boolean).join(" · ")
-    : "";
-
-  const searchSeq = useRef(0);
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-
-  useEffect(
-    () => () => {
-      searchSeq.current += 1;
-      if (searchTimer.current !== undefined) {
-        clearTimeout(searchTimer.current);
-      }
-    },
-    [],
-  );
-
-  function stopSearch() {
-    searchSeq.current += 1;
-    if (searchTimer.current !== undefined) {
-      clearTimeout(searchTimer.current);
-      searchTimer.current = undefined;
-    }
-  }
-
-  function runSearch(nextQuery: string) {
-    stopSearch();
-    const trimmed = nextQuery.trim();
-    setRows([]);
-    setSearchError(undefined);
-    if (!trimmed) {
+  async function runSearch(text: string) {
+    const clean = text.trim();
+    const requestId = ++requestIdRef.current;
+    if (!clean) {
+      setRows([]);
       setSearching(false);
+      setSearchError(undefined);
       return;
     }
-    const seq = searchSeq.current;
     setSearching(true);
-    searchTimer.current = setTimeout(async () => {
-      try {
-        const result = await searchCustomersAction({
-          locationId,
-          query: trimmed,
-        });
-        if (seq !== searchSeq.current) return;
-        setRows(result.rows);
-        setSearchError(result.error);
-      } catch {
-        if (seq !== searchSeq.current) return;
-        setRows([]);
-        setSearchError("Could not search customers. Try again.");
-      }
-      if (seq === searchSeq.current) setSearching(false);
-    }, 200);
-  }
-
-  function closePicker() {
-    stopSearch();
+    setSearchError(undefined);
+    const result = await searchCustomersAction({
+      locationId,
+      query: clean,
+    });
+    if (requestIdRef.current !== requestId) return;
     setSearching(false);
-    setOpen(false);
-    setMode("search");
-    setQuery("");
-    setRows([]);
-    setFormError(undefined);
-  }
-
-  function openPicker() {
-    if (open) {
-      closePicker();
+    if (result.error) {
+      setSearchError(result.error);
       return;
     }
-    setOpen(true);
-    setMode("search");
-    setQuery("");
-    setRows([]);
-    setSearchError(undefined);
-    setSearching(false);
+    setRows(result.rows);
   }
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [dropdownOpen]);
 
   function selectExisting(customer: PosCustomer) {
     onChange({
@@ -134,19 +116,25 @@ export function CustomerPicker({
       id: customer.id,
       name: customer.name,
       phone: customer.phone,
+      email: customer.email,
+      memberCode: customer.memberCode,
       gstin: customer.gstin,
+      source: customer.source,
     });
-    closePicker();
+    setQuery("");
+    setRows([]);
+    setDropdownOpen(false);
   }
 
-  function startNew() {
+  function openNewModal() {
     const trimmed = query.trim();
     const phoneLike = /^[+\d\s()-]+$/.test(trimmed);
     setNewName(phoneLike ? "" : trimmed);
     setNewPhone(phoneLike ? trimmed : "");
     setNewGstin("");
     setFormError(undefined);
-    setMode("new");
+    setDropdownOpen(false);
+    setNewModalOpen(true);
   }
 
   function saveNew() {
@@ -161,23 +149,42 @@ export function CustomerPicker({
       phone: newPhone.trim(),
       gstin: newGstin.trim(),
     });
-    closePicker();
+    setQuery("");
+    setRows([]);
+    setNewModalOpen(false);
   }
 
   function clear() {
     onChange(null);
-    closePicker();
+    setQuery("");
+    setRows([]);
+    setDropdownOpen(false);
   }
 
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.key === "Escape" && open) {
-      event.stopPropagation();
-      closePicker();
+    if (event.key === "Escape") {
+      if (newModalOpen) {
+        event.stopPropagation();
+        setNewModalOpen(false);
+      } else if (dropdownOpen) {
+        event.stopPropagation();
+        setDropdownOpen(false);
+      }
     }
   }
 
+  const displayMeta = value
+    ? [
+        value.phone,
+        value.kind === "existing" ? value.email : null,
+        value.gstin ? `GSTIN ${value.gstin}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
   return (
-    <div onKeyDown={handleKeyDown}>
+    <div ref={containerRef} onKeyDown={handleKeyDown} className="relative">
       <input
         type="hidden"
         name="customerId"
@@ -187,229 +194,295 @@ export function CustomerPicker({
       <input type="hidden" name="customerPhone" value={value?.phone ?? ""} />
       <input type="hidden" name="customerGstin" value={value?.gstin ?? ""} />
 
-      <div className="flex items-stretch gap-1">
-        <button
-          id={`${id}-trigger`}
-          type="button"
-          aria-expanded={open}
-          aria-controls={`${id}-panel`}
-          onClick={openPicker}
-          className={`${inputClass} flex min-w-0 items-center justify-between gap-2 text-left`}
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
+      {value ? (
+        <div className="border-border bg-surface-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="truncate text-[13.5px] font-semibold">
+                {value.name}
+              </span>
+              {value.kind === "new" ? (
+                <span className="border-border bg-surface text-muted-foreground shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium tracking-[0.06em] uppercase">
+                  New
+                </span>
+              ) : value.source === "online" ? (
+                <span className="bg-info-soft text-info shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.06em] uppercase">
+                  Online
+                </span>
+              ) : null}
+              {value.kind === "existing" && value.memberCode ? (
+                <span className="border-border bg-surface text-foreground shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold">
+                  {value.memberCode}
+                </span>
+              ) : null}
+            </div>
+            {displayMeta ? (
+              <p className="text-muted-foreground mt-0.5 truncate text-[11.5px]">
+                {displayMeta}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {extraActions}
+            <button
+              type="button"
+              onClick={clear}
+              aria-label="Change customer"
+              title="Change customer / switch to walk-in"
+              className="border-border bg-surface hover:bg-surface-muted flex h-8 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors"
+            >
+              <X className="size-3.5" aria-hidden />
+              <span>Change</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search
-              className="text-muted-foreground size-3.5 shrink-0"
+              className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
               aria-hidden
             />
-            <span
-              className={`truncate text-[12.5px] ${value ? "font-medium" : "text-muted-foreground"}`}
-            >
-              {value ? value.name : "Walk-in customer"}
-            </span>
-            {value?.kind === "new" ? (
-              <span className="border-border bg-surface-muted text-muted-foreground shrink-0 rounded border px-1 py-0.5 text-[9.5px] font-medium tracking-[0.08em] uppercase">
-                New
-              </span>
-            ) : null}
-            {displayMeta ? (
-              <span className="text-muted-foreground hidden truncate text-[11px] sm:inline">
-                {displayMeta}
-              </span>
-            ) : null}
-          </span>
-          <span className="text-muted-foreground shrink-0 text-[11px]">
-            {open ? "Close" : "Search / add"}
-          </span>
-        </button>
-        {value ? (
+            <input
+              ref={inputRef}
+              id={`${id}-search`}
+              type="search"
+              value={query}
+              onFocus={() => {
+                if (query.trim()) setDropdownOpen(true);
+              }}
+              onChange={(event) => {
+                const next = event.target.value;
+                setQuery(next);
+                setDropdownOpen(Boolean(next.trim()));
+                void runSearch(next);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                const clean = query.trim();
+                if (!clean) return;
+                event.preventDefault();
+                if (/^MW-[A-Z0-9-]+$/i.test(clean) && onScanWalletBarcode) {
+                  setQuery("");
+                  setDropdownOpen(false);
+                  onScanWalletBarcode(clean);
+                  return;
+                }
+                const exactMember = rows.find(
+                  (c) =>
+                    c.memberCode &&
+                    c.memberCode.toUpperCase() === clean.toUpperCase(),
+                );
+                if (exactMember) {
+                  selectExisting(exactMember);
+                  return;
+                }
+                if (/^TMS-[0-9]{4,}$/i.test(clean)) {
+                  void lookupCustomerByMemberCodeAction(clean).then((res) => {
+                    if (res.ok && res.customer) {
+                      selectExisting(res.customer);
+                    } else if (res.error) {
+                      setSearchError(res.error);
+                    }
+                  });
+                  return;
+                }
+                if (rows.length === 1) {
+                  selectExisting(rows[0]);
+                }
+              }}
+              placeholder="Search customer by phone, name, email, or TMS-ID… (F3)"
+              aria-label="Search customer by phone, name, email, or Member ID"
+              autoComplete="off"
+              className={`${inputClass} h-10 pr-3 pl-9 text-[13px]`}
+            />
+          </div>
           <button
             type="button"
-            onClick={clear}
-            aria-label="Use walk-in customer"
-            title="Clear customer"
-            className="border-border bg-surface hover:bg-surface-muted flex size-9 shrink-0 items-center justify-center rounded-md border transition-colors"
+            onClick={openNewModal}
+            className={`${secondaryButtonClass} h-10 shrink-0 gap-1.5 px-3`}
           >
-            <X className="size-3.5" aria-hidden />
+            <UserPlus className="size-4" aria-hidden />
+            <span>New</span>
           </button>
-        ) : null}
-      </div>
+        </div>
+      )}
 
-      {open ? (
+      {/* Floating search results */}
+      {!value && dropdownOpen && query.trim() ? (
         <div
           id={`${id}-panel`}
-          className="border-border bg-surface-muted mt-1.5 rounded-md border p-2.5"
+          className="border-border bg-surface absolute top-full right-0 left-0 z-40 mt-1 overflow-hidden rounded-lg border shadow-lg"
         >
-          {mode === "search" ? (
-            <div className="space-y-2">
-              <div className="relative">
-                <Search
-                  className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
-                  aria-hidden
-                />
-                <input
-                  id={`${id}-search`}
-                  type="search"
-                  autoFocus
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    runSearch(event.target.value);
-                  }}
-                  placeholder="Type name or phone number"
-                  aria-label="Search customers by name or phone number"
-                  autoComplete="off"
-                  className={`${inputClass} h-8 pl-8`}
-                />
-              </div>
-
-              <div className="border-border bg-surface max-h-52 overflow-y-auto rounded-md border">
-                {searching && rows.length === 0 ? (
-                  <p className="text-muted-foreground px-2.5 py-2 text-[12px]">
-                    Searching…
-                  </p>
-                ) : searchError ? (
-                  <p
-                    role="alert"
-                    className="text-danger px-2.5 py-2 text-[12px]"
-                  >
-                    {searchError}
-                  </p>
-                ) : rows.length === 0 ? (
-                  <p className="text-muted-foreground px-2.5 py-2 text-[12px]">
-                    {query.trim()
-                      ? "No customer matches that name or phone."
-                      : "Enter a name or phone number to search."}
-                  </p>
-                ) : (
-                  <ul className="divide-border divide-y">
-                    {rows.map((customer) => {
-                      const selected =
-                        value?.kind === "existing" && value.id === customer.id;
-                      return (
-                        <li key={customer.id}>
-                          <button
-                            type="button"
-                            onClick={() => selectExisting(customer)}
-                            className="hover:bg-surface-muted flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors"
-                          >
-                            <span className="min-w-0">
-                              <span className="block truncate text-[12.5px] font-medium">
-                                {customer.name}
-                              </span>
-                              <span className="text-muted-foreground block truncate text-[11px]">
-                                {[customer.phone, customer.gstin]
-                                  .filter(Boolean)
-                                  .join(" · ") || "No phone / GSTIN"}
-                              </span>
-                            </span>
-                            {selected ? (
-                              <Check
-                                className="text-accent size-3.5 shrink-0"
-                                aria-hidden
-                              />
-                            ) : null}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-muted-foreground text-[11px]">
-                  Pick a saved customer or create a new one.
+          <div className="max-h-72 overflow-y-auto">
+            {searching && rows.length === 0 ? (
+              <p className="text-muted-foreground px-3.5 py-3 text-[12.5px]">
+                Searching customers…
+              </p>
+            ) : searchError ? (
+              <p role="alert" className="text-danger px-3.5 py-3 text-[12.5px]">
+                {searchError}
+              </p>
+            ) : rows.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
+                <p className="text-muted-foreground text-[12.5px]">
+                  No customer matches “{query.trim()}”.
                 </p>
                 <button
                   type="button"
-                  onClick={startNew}
-                  className={`${secondaryButtonSmClass} shrink-0`}
+                  onClick={openNewModal}
+                  className={`${secondaryButtonClass} h-8 px-2.5 text-[12px]`}
                 >
-                  <UserPlus className="size-3.5" aria-hidden />
-                  New customer
+                  <UserPlus className="mr-1 inline size-3.5" aria-hidden />
+                  Add “{query.trim()}”
                 </button>
               </div>
+            ) : (
+              <ul className="divide-border divide-y">
+                {rows.map((customer) => (
+                  <li key={customer.id}>
+                    <button
+                      type="button"
+                      onClick={() => selectExisting(customer)}
+                      className="hover:bg-surface-muted flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-[13px] font-semibold">
+                            {customer.name}
+                          </span>
+                          {customer.source === "online" ? (
+                            <span className="bg-info-soft text-info shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-[0.06em] uppercase">
+                              Online
+                            </span>
+                          ) : null}
+                          {customer.memberCode ? (
+                            <span className="border-border bg-surface-muted shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+                              {customer.memberCode}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-muted-foreground mt-0.5 truncate text-[11.5px]">
+                          {[customer.phone, customer.email, customer.gstin]
+                            .filter(Boolean)
+                            .join(" · ") || "No phone / email"}
+                        </p>
+                      </div>
+                      <Check
+                        className="text-muted-foreground/40 size-4 shrink-0"
+                        aria-hidden
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="border-border bg-surface-muted/50 flex items-center justify-between border-t px-3.5 py-2 text-[11.5px]">
+            <span className="text-muted-foreground">
+              Or leave blank for walk-in customer
+            </span>
+            <button
+              type="button"
+              onClick={openNewModal}
+              className="text-accent font-medium hover:underline"
+            >
+              + New customer
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* New customer modal */}
+      {newModalOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="New customer"
+          onClick={() => setNewModalOpen(false)}
+        >
+          <div
+            className="border-border bg-surface w-full max-w-md rounded-lg border shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="border-border flex items-center justify-between border-b px-4 py-3">
+              <h2 className="text-[14px] font-semibold">New customer</h2>
+              <button
+                type="button"
+                onClick={() => setNewModalOpen(false)}
+                aria-label="Close"
+                className="border-border hover:bg-surface-muted flex size-8 items-center justify-center rounded-md border"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[12px] font-medium">New customer</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("search");
-                    setFormError(undefined);
-                  }}
-                  className="text-muted-foreground hover:text-foreground text-[11.5px]"
-                >
-                  ← Back to search
-                </button>
+            <div className="space-y-3 p-4">
+              <div className="space-y-1">
+                <label htmlFor={`${id}-new-name`} className={labelClass}>
+                  Customer name *
+                </label>
+                <input
+                  id={`${id}-new-name`}
+                  value={newName}
+                  onChange={(event) => setNewName(event.target.value)}
+                  maxLength={100}
+                  placeholder="Full name"
+                  className={inputClass}
+                  autoFocus
+                />
               </div>
-
-              <div className="grid gap-2 sm:grid-cols-[1.2fr_1fr_1fr]">
-                <div className="min-w-0">
-                  <label htmlFor={`${id}-new-name`} className={labelClass}>
-                    Name
-                  </label>
-                  <input
-                    id={`${id}-new-name`}
-                    autoFocus
-                    value={newName}
-                    onChange={(event) => setNewName(event.target.value)}
-                    maxLength={100}
-                    autoComplete="off"
-                    className={`${inputClass} mt-0.5 h-8`}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label htmlFor={`${id}-new-phone`} className={labelClass}>
-                    Phone
-                  </label>
-                  <input
-                    id={`${id}-new-phone`}
-                    value={newPhone}
-                    onChange={(event) => setNewPhone(event.target.value)}
-                    maxLength={20}
-                    inputMode="tel"
-                    autoComplete="off"
-                    className={`${inputClass} mt-0.5 h-8`}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label htmlFor={`${id}-new-gstin`} className={labelClass}>
-                    GSTIN
-                  </label>
-                  <input
-                    id={`${id}-new-gstin`}
-                    value={newGstin}
-                    onChange={(event) => setNewGstin(event.target.value)}
-                    maxLength={20}
-                    autoComplete="off"
-                    className={`${inputClass} mt-0.5 h-8`}
-                  />
-                </div>
+              <div className="space-y-1">
+                <label htmlFor={`${id}-new-phone`} className={labelClass}>
+                  Phone
+                </label>
+                <input
+                  id={`${id}-new-phone`}
+                  type="tel"
+                  value={newPhone}
+                  onChange={(event) => setNewPhone(event.target.value)}
+                  maxLength={20}
+                  placeholder="10-digit mobile"
+                  className={inputClass}
+                />
               </div>
-
+              <div className="space-y-1">
+                <label htmlFor={`${id}-new-gstin`} className={labelClass}>
+                  GSTIN (optional)
+                </label>
+                <input
+                  id={`${id}-new-gstin`}
+                  value={newGstin}
+                  onChange={(event) => setNewGstin(event.target.value)}
+                  maxLength={20}
+                  placeholder="Optional"
+                  className={inputClass}
+                />
+              </div>
               {formError ? (
                 <p role="alert" className="text-danger text-[11.5px]">
                   {formError}
                 </p>
               ) : null}
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-muted-foreground text-[11px]">
-                  Saved for all locations when the sale is completed.
-                </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setNewModalOpen(false)}
+                  className={secondaryButtonClass}
+                >
+                  Cancel
+                </button>
                 <button
                   type="button"
                   onClick={saveNew}
-                  className={`${primaryButtonClass} h-8 shrink-0 px-2.5 text-[12px]`}
+                  className={primaryButtonClass}
                 >
                   Use customer
                 </button>
               </div>
             </div>
-          )}
+          </div>
         </div>
       ) : null}
     </div>

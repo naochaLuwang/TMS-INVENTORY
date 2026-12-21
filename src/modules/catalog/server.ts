@@ -10,6 +10,7 @@ import type {
   BarcodeInput,
   BatchInput,
   CatalogItemInput,
+  SetCatalogPresetDiscountInput,
   UpdateBatchPriceInput,
   UpdateCatalogItemInput,
 } from "./schemas";
@@ -30,6 +31,7 @@ export type VariantRow = {
   mrp: number | null;
   defaultCost: number | null;
   sellingPrice: number | null;
+  presetDiscountPercent: number | null;
   status: string;
   barcodes: string[];
   batches: {
@@ -51,6 +53,7 @@ export type ProductDetail = {
   mrp: number | null;
   defaultCost: number | null;
   sellingPrice: number | null;
+  presetDiscountPercent: number | null;
   trackBatches: boolean;
   trackExpiry: boolean;
   minShelfLifeDays: number | null;
@@ -84,7 +87,7 @@ export async function getCatalogItem(
   const { data, error } = await supabase
     .from("product_variants")
     .select(
-      "id, sku, name, shade, size, mrp, default_cost, selling_price, status, product_barcodes(barcode), product_batches(id, batch_no, expiry_date, selling_price), products(id, name, description, hsn_code, gst_rate, mrp, default_cost, selling_price, track_batches, track_expiry, min_shelf_life_days, status, brands(name), categories(name))",
+      "id, sku, name, shade, size, mrp, default_cost, selling_price, preset_discount_percent, status, product_barcodes(barcode), product_batches(id, batch_no, expiry_date, selling_price), products(id, name, description, hsn_code, gst_rate, mrp, default_cost, selling_price, preset_discount_percent, track_batches, track_expiry, min_shelf_life_days, status, brands(name), categories(name))",
     )
     .eq("id", id)
     .maybeSingle();
@@ -102,6 +105,7 @@ export async function getCatalogItem(
       mrp: number | null;
       default_cost: number | null;
       selling_price: number | null;
+      preset_discount_percent: number | null;
       track_batches: boolean;
       track_expiry: boolean;
       min_shelf_life_days: number | null;
@@ -136,6 +140,10 @@ export async function getCatalogItem(
         product.default_cost == null ? null : Number(product.default_cost),
       sellingPrice:
         product.selling_price == null ? null : Number(product.selling_price),
+      presetDiscountPercent:
+        product.preset_discount_percent == null
+          ? null
+          : Number(product.preset_discount_percent),
       trackBatches: product.track_batches,
       trackExpiry: product.track_expiry,
       minShelfLifeDays: product.min_shelf_life_days,
@@ -152,6 +160,10 @@ export async function getCatalogItem(
       defaultCost: data.default_cost == null ? null : Number(data.default_cost),
       sellingPrice:
         data.selling_price == null ? null : Number(data.selling_price),
+      presetDiscountPercent:
+        data.preset_discount_percent == null
+          ? null
+          : Number(data.preset_discount_percent),
       status: data.status as string,
       barcodes: barcodes.map((item) => item.barcode),
       batches: batches.map((batch) => ({
@@ -182,6 +194,7 @@ export async function createCatalogItem(
           mrp: input.mrp ?? null,
           default_cost: input.defaultCost ?? null,
           selling_price: input.sellingPrice ?? null,
+          preset_discount_percent: input.presetDiscountPercent ?? null,
           track_batches: input.trackBatches,
           track_expiry: input.trackExpiry,
           min_shelf_life_days: input.minShelfLifeDays ?? null,
@@ -194,6 +207,7 @@ export async function createCatalogItem(
           mrp: input.variantMrp ?? input.mrp ?? null,
           default_cost: input.variantCost ?? input.defaultCost ?? null,
           selling_price: input.sellingPrice ?? null,
+          preset_discount_percent: input.variantPresetDiscountPercent ?? null,
         },
         barcode: input.barcode
           ? { barcode: input.barcode, kind: input.barcodeKind }
@@ -261,7 +275,7 @@ export async function listCatalogView(): Promise<CatalogViewRow[]> {
   const { data, error } = await supabase
     .from("product_variants")
     .select(
-      "id, product_id, sku, name, shade, size, mrp, status, products(name, status, track_batches, track_expiry, brands(name), categories(name)), product_barcodes(barcode), product_batches(expiry_date)",
+      "id, product_id, sku, name, shade, size, mrp, default_cost, selling_price, status, products(name, status, mrp, default_cost, selling_price, track_batches, track_expiry, brands(name), categories(name)), product_barcodes(barcode), product_batches(expiry_date)",
     )
     .order("sku");
 
@@ -272,6 +286,9 @@ export async function listCatalogView(): Promise<CatalogViewRow[]> {
       row.products as Nested<{
         name: string;
         status: string;
+        mrp: number | null;
+        default_cost: number | null;
+        selling_price: number | null;
         track_batches: boolean;
         track_expiry: boolean;
         brands: Nested<{ name: string }>;
@@ -288,6 +305,25 @@ export async function listCatalogView(): Promise<CatalogViewRow[]> {
         .filter((date): date is string => date !== null)
         .sort()[0] ?? null;
 
+    const mrp =
+      row.mrp != null
+        ? Number(row.mrp)
+        : product?.mrp != null
+          ? Number(product.mrp)
+          : null;
+    const defaultCost =
+      row.default_cost != null
+        ? Number(row.default_cost)
+        : product?.default_cost != null
+          ? Number(product.default_cost)
+          : null;
+    const sellingPrice =
+      row.selling_price != null
+        ? Number(row.selling_price)
+        : product?.selling_price != null
+          ? Number(product.selling_price)
+          : null;
+
     return {
       id: row.id as string,
       productId: row.product_id as string,
@@ -295,7 +331,9 @@ export async function listCatalogView(): Promise<CatalogViewRow[]> {
       name: row.name as string,
       shade: row.shade as string | null,
       size: row.size as string | null,
-      mrp: row.mrp == null ? null : Number(row.mrp),
+      mrp,
+      defaultCost,
+      sellingPrice,
       status: row.status as string,
       productName: product?.name ?? "",
       productStatus: product?.status ?? "active",
@@ -306,6 +344,80 @@ export async function listCatalogView(): Promise<CatalogViewRow[]> {
       barcodes: barcodes.map((item) => item.barcode),
       batchCount: batches.length,
       earliestExpiry,
+    };
+  });
+}
+
+export type CatalogPresetDiscountRow = {
+  id: string;
+  name: string;
+  presetDiscountPercent: number | null;
+};
+
+export async function listCatalogPresetDiscounts(): Promise<{
+  brands: CatalogPresetDiscountRow[];
+  categories: CatalogPresetDiscountRow[];
+}> {
+  const supabase = await createClient();
+  const [brandResult, categoryResult] = await Promise.all([
+    supabase
+      .from("brands")
+      .select("id, name, preset_discount_percent")
+      .order("name"),
+    supabase
+      .from("categories")
+      .select("id, name, preset_discount_percent")
+      .order("name"),
+  ]);
+  if (brandResult.error) throw fromDbError(brandResult.error);
+  if (categoryResult.error) throw fromDbError(categoryResult.error);
+
+  function mapRows(
+    rows:
+      | {
+          id: string;
+          name: string;
+          preset_discount_percent: number | null;
+        }[]
+      | null,
+  ): CatalogPresetDiscountRow[] {
+    return (rows ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      presetDiscountPercent:
+        row.preset_discount_percent == null
+          ? null
+          : Number(row.preset_discount_percent),
+    }));
+  }
+
+  return {
+    brands: mapRows(brandResult.data),
+    categories: mapRows(categoryResult.data),
+  };
+}
+
+export async function setCatalogPresetDiscount(
+  input: SetCatalogPresetDiscountInput,
+  idempotencyKey: string,
+): Promise<{
+  entity: "brand" | "category";
+  id: string;
+  preset_discount_percent: number | null;
+}> {
+  return runOperation(`catalog.preset_discount.${input.entity}`, async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("set_catalog_preset_discount", {
+      p_entity: input.entity,
+      p_id: input.id,
+      p_preset_discount_percent: input.presetDiscountPercent ?? null,
+      p_idempotency_key: idempotencyKey,
+    });
+    if (error) throw fromDbError(error);
+    return data as {
+      entity: "brand" | "category";
+      id: string;
+      preset_discount_percent: number | null;
     };
   });
 }
@@ -463,12 +575,15 @@ export async function updateCatalogItem(
         mrp: input.mrp ?? null,
         default_cost: input.defaultCost ?? null,
         selling_price: input.sellingPrice ?? null,
+        preset_discount_percent: input.presetDiscountPercent ?? null,
         track_batches: input.trackBatches,
         track_expiry: input.trackExpiry,
         min_shelf_life_days: input.minShelfLifeDays ?? null,
         sku: input.sku,
         shade: input.shade ?? null,
         size: input.size ?? null,
+        variant_preset_discount_percent:
+          input.variantPresetDiscountPercent ?? null,
       },
       p_idempotency_key: idempotencyKey,
     });

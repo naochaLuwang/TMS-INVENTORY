@@ -8,7 +8,12 @@ import {
   type SaleListRow,
   type SaleStageFilter,
 } from "@/modules/pos/server";
-import { isDayKey, shiftDayKey } from "@/lib/date-range";
+import {
+  getDateRangePresets,
+  isDayKey,
+  istDayKey,
+  shiftDayKey,
+} from "@/lib/date-range";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -32,6 +37,7 @@ const STAGES: readonly SaleStageFilter[] = [
   "completed",
   "due",
   "voided",
+  "returned",
 ];
 
 function firstParam(value: string | string[] | undefined) {
@@ -92,7 +98,18 @@ const columns: Column<SaleListRow>[] = [
   {
     key: "status",
     header: "Status",
-    cell: (sale) => <StatusBadge status={sale.status} />,
+    cell: (sale) => (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge status={sale.status} />
+        {sale.returnedTotal > 0 ? (
+          <span className="border-warning/30 bg-warning/15 text-warning inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold">
+            {sale.returnedTotal >= sale.grandTotal - 0.01
+              ? "Returned"
+              : "Partial return"}
+          </span>
+        ) : null}
+      </div>
+    ),
   },
   {
     key: "total",
@@ -104,6 +121,11 @@ const columns: Column<SaleListRow>[] = [
         <p className="text-muted-foreground text-[11px]">
           {sale.itemCount} unit{sale.itemCount === 1 ? "" : "s"}
         </p>
+        {sale.returnedTotal > 0 ? (
+          <p className="text-warning text-[11px] font-medium tabular-nums">
+            −{formatMoney(sale.returnedTotal)} returned
+          </p>
+        ) : null}
       </div>
     ),
   },
@@ -156,8 +178,19 @@ export default async function PosSalesPage({
   const search = (firstParam(params.q) ?? "").trim();
   const rawFrom = firstParam(params.from);
   const rawTo = firstParam(params.to);
-  const validFrom = isDayKey(rawFrom) ? rawFrom : undefined;
-  const validTo = isDayKey(rawTo) ? rawTo : undefined;
+  const datesMode = firstParam(params.dates);
+  const todayIst = istDayKey();
+  const useDefaultToday = !rawFrom && !rawTo && datesMode !== "all";
+  const validFrom = useDefaultToday
+    ? todayIst
+    : isDayKey(rawFrom)
+      ? rawFrom
+      : undefined;
+  const validTo = useDefaultToday
+    ? todayIst
+    : isDayKey(rawTo)
+      ? rawTo
+      : undefined;
   const reversed = Boolean(validFrom && validTo && validFrom > validTo);
   const fromDay = reversed ? validTo : validFrom;
   const toDay = reversed ? validFrom : validTo;
@@ -183,7 +216,14 @@ export default async function PosSalesPage({
 
   const canSell = can(viewer, "pos.sell");
   const canReports = can(viewer, "inventory.read");
-  const hasFilters = Boolean(search || stage !== "all" || fromDay || toDay);
+  const datePresets = getDateRangePresets();
+  const hasFilters = Boolean(
+    search ||
+    stage !== "all" ||
+    datesMode === "all" ||
+    (fromDay && fromDay !== todayIst) ||
+    (toDay && toDay !== todayIst),
+  );
   const pageCount = Math.max(1, Math.ceil(salesPage.total / PAGE_SIZE));
 
   function buildHref(overrides: {
@@ -191,17 +231,24 @@ export default async function PosSalesPage({
     q?: string | null;
     from?: string | null;
     to?: string | null;
+    dates?: "all" | null;
     page?: number;
   }) {
     const query = new URLSearchParams({ loc: location.id });
     const nextStage = overrides.stage ?? stage;
     const nextQ = overrides.q === undefined ? search : (overrides.q ?? "");
+    const nextDates =
+      overrides.dates === undefined ? datesMode : overrides.dates;
     const nextFrom = overrides.from === undefined ? fromDay : overrides.from;
     const nextTo = overrides.to === undefined ? toDay : overrides.to;
     if (nextStage !== "all") query.set("stage", nextStage);
     if (nextQ) query.set("q", nextQ);
-    if (nextFrom) query.set("from", nextFrom);
-    if (nextTo) query.set("to", nextTo);
+    if (nextDates === "all" && !nextFrom && !nextTo) {
+      query.set("dates", "all");
+    } else {
+      if (nextFrom) query.set("from", nextFrom);
+      if (nextTo) query.set("to", nextTo);
+    }
     if (overrides.page && overrides.page > 1) {
       query.set("page", String(overrides.page));
     }
@@ -245,6 +292,9 @@ export default async function PosSalesPage({
           >
             Shift
           </Link>
+          <Link href="/pos/customers" className={secondaryLinkClass}>
+            Customers
+          </Link>
           {canReports ? (
             <Link
               href={`/reports/sales?loc=${location.id}`}
@@ -282,6 +332,7 @@ export default async function PosSalesPage({
           label="Refunded today"
           value={formatMoney(metrics.todayRefundTotal)}
           hint={`${metrics.todayRefundCount} return${metrics.todayRefundCount === 1 ? "" : "s"}`}
+          href={buildHref({ stage: "returned", page: 1 })}
           tone={metrics.todayRefundTotal > 0 ? "warning" : "default"}
         />
       </StatGrid>
@@ -310,6 +361,18 @@ export default async function PosSalesPage({
                   value: metrics.todayCard,
                   formatted: formatMoney(metrics.todayCard),
                 },
+                {
+                  key: "mwallet",
+                  label: "MWallet",
+                  value: breakdowns.todayMwallet,
+                  formatted: formatMoney(breakdowns.todayMwallet),
+                },
+                {
+                  key: "mcoins",
+                  label: "MCoins",
+                  value: breakdowns.todayMcoins,
+                  formatted: formatMoney(breakdowns.todayMcoins),
+                },
               ]}
               emptyLabel="No sales collected today."
               barClassName="bg-accent/40"
@@ -320,8 +383,11 @@ export default async function PosSalesPage({
             <PanelHeader title="Today by associate" />
             <BarList
               items={breakdowns.todayByAssociate.map((row) => ({
-                ...row,
+                key: row.key,
+                label: row.label,
+                value: row.value,
                 formatted: formatMoney(row.value),
+                hint: `${row.billCount} ${row.billCount === 1 ? "bill" : "bills"} · ${row.qtySold.toLocaleString("en-IN")} ${row.qtySold === 1 ? "unit" : "units"}`,
               }))}
               emptyLabel="No completed sales today."
               barClassName="bg-primary/25"
@@ -359,6 +425,12 @@ export default async function PosSalesPage({
                     label: "Voided",
                     href: buildHref({ stage: "voided", page: 1 }),
                     active: stage === "voided",
+                  },
+                  {
+                    label: "Returned",
+                    href: buildHref({ stage: "returned", page: 1 }),
+                    active: stage === "returned",
+                    tone: "warning",
                   },
                 ]}
               />
@@ -431,6 +503,39 @@ export default async function PosSalesPage({
                 Apply
               </button>
             </form>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {datePresets.map((preset) => {
+                const active = fromDay === preset.from && toDay === preset.to;
+                return (
+                  <Link
+                    key={preset.key}
+                    href={
+                      active
+                        ? buildHref({
+                            from: null,
+                            to: null,
+                            dates: "all",
+                            page: 1,
+                          })
+                        : buildHref({
+                            from: preset.from,
+                            to: preset.to,
+                            dates: null,
+                            page: 1,
+                          })
+                    }
+                    className={`rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                      active
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-surface text-muted-foreground hover:border-border-strong hover:text-foreground"
+                    }`}
+                  >
+                    {preset.label}
+                  </Link>
+                );
+              })}
+            </div>
           </div>
 
           {reversed ? (
