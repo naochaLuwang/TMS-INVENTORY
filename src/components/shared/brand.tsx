@@ -1,33 +1,23 @@
-import type { SVGProps } from "react";
+import type { ImgHTMLAttributes } from "react";
 
 /**
- * Brand mark: three stacked shelf levels of decreasing length (stock running
- * down). The top level carries the theme accent. Fill uses the current text
- * colour, so it works in light and dark mode.
+ * Brand mark: transparent M + bars operations mark, inverted automatically in
+ * dark mode.
  */
 export function BrandMark({
   className = "size-7",
+  alt = "",
   ...props
-}: SVGProps<SVGSVGElement>) {
+}: ImgHTMLAttributes<HTMLImageElement>) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden
-      className={className}
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      src="/logo-mark.png"
+      alt={alt}
+      aria-hidden={alt === ""}
+      className={`object-contain dark:invert ${className}`}
       {...props}
-    >
-      <rect
-        x="3"
-        y="4"
-        width="18"
-        height="4"
-        rx="2"
-        style={{ fill: "var(--accent)" }}
-      />
-      <rect x="3" y="10" width="13" height="4" rx="2" fill="currentColor" />
-      <rect x="3" y="16" width="8" height="4" rx="2" fill="currentColor" />
-    </svg>
+    />
   );
 }
 
@@ -41,7 +31,7 @@ export function BrandLockup({
 }) {
   return (
     <div className={`flex min-w-0 items-center gap-2.5 ${className}`}>
-      <BrandMark className="text-foreground size-7 shrink-0" />
+      <BrandMark className="h-6 w-9 shrink-0" />
       <div className="min-w-0 leading-none">
         <p className="truncate text-[13px] font-semibold tracking-tight">
           The Makeup Store

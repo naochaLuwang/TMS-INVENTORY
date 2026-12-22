@@ -6,6 +6,7 @@ import { signOut } from "@/lib/auth/actions";
 import { DesktopSidebar } from "@/components/shared/desktop-sidebar";
 import { TopBar } from "@/components/shared/top-bar";
 import { MobileNav } from "@/components/shared/mobile-nav";
+import { CapacitorBridge } from "@/components/shared/capacitor-bridge";
 import { displayUsername } from "@/lib/auth/username";
 
 export default async function DashboardLayout({
@@ -28,6 +29,7 @@ export default async function DashboardLayout({
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
+        <CapacitorBridge />
         <TopBar
           accountLabel={username}
           permissions={viewer.permissions}
