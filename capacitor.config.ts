@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const serverUrl =
   process.env.CAPACITOR_SERVER_URL?.trim() ||
-  "https://ops.themakeupstorewangkhei.com";
+  "https://ops.themakeupstorewangkhei.com/dashboard";
 
 const isHttp = serverUrl.startsWith("http://");
 

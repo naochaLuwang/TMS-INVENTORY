@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { BrandLockup } from "@/components/shared/brand";
+import { CapacitorHomeRedirect } from "@/components/shared/capacitor-home-redirect";
 
 export const metadata: Metadata = {
   title: "The Makeup Store Operations",
@@ -68,6 +69,7 @@ function WarehouseVisual() {
 export default function LandingPage() {
   return (
     <main className="bg-background text-foreground min-h-screen overflow-x-hidden">
+      <CapacitorHomeRedirect />
       <nav className="fixed top-0 right-0 left-0 z-50 px-6 py-4 sm:px-10 sm:py-5 md:px-14">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-6">
           <Link href="/" className="flex items-center gap-2.5">
