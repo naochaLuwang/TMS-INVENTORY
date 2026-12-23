@@ -7,12 +7,14 @@ export function Stat({
   hint,
   href,
   tone = "default",
+  compact = false,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
   href?: string;
   tone?: "default" | "warning" | "danger" | "success";
+  compact?: boolean;
 }) {
   const valueTone =
     tone === "warning"
@@ -25,22 +27,33 @@ export function Stat({
 
   const body = (
     <>
-      <p className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase">
+      <p
+        className={
+          compact
+            ? "text-muted-foreground text-[11px] font-medium"
+            : "text-muted-foreground text-[11px] font-medium sm:tracking-[0.08em] sm:uppercase"
+        }
+      >
         {label}
       </p>
       <p
-        className={`mt-1.5 text-[22px] leading-none font-semibold tabular-nums sm:text-[24px] ${valueTone}`}
+        className={`mt-1.5 leading-none font-semibold tabular-nums ${
+          compact ? "text-[19px]" : "text-[20px] sm:text-[24px]"
+        } ${valueTone}`}
       >
         {value}
       </p>
-      {hint ? (
-        <p className="text-muted-foreground mt-1 text-[12px]">{hint}</p>
+      {hint && !compact ? (
+        <p className="text-muted-foreground mt-1 hidden text-[12px] sm:block">
+          {hint}
+        </p>
       ) : null}
     </>
   );
 
-  const className =
-    "bg-surface shadow-card block rounded-lg border p-4 transition-colors";
+  const className = compact
+    ? "bg-surface shadow-card block rounded-lg border p-3 transition-colors"
+    : "bg-surface shadow-card block rounded-lg border p-3 transition-colors sm:p-4";
 
   if (!href) return <div className={className}>{body}</div>;
 

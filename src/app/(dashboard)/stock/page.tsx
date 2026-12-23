@@ -24,10 +24,10 @@ import { MovementQuantity } from "@/components/ui/movement-quantity";
 import { SegmentedLinks } from "@/components/ui/segmented-links";
 import { Pager } from "@/components/ui/pager";
 import { BatchPriceEditor } from "@/components/shared/batch-price-editor";
+import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import {
   buttonLinkClass,
   inputClass,
-  primaryButtonClass,
   secondaryLinkClass,
   selectClass,
 } from "@/components/shared/form";
@@ -503,6 +503,13 @@ export default async function StockPage({
     clsFilter !== "" ||
     stockFilter !== "all" ||
     sort !== "value";
+  const activeFilterCount = [
+    locationId !== "",
+    multiOnly,
+    clsFilter !== "",
+    stockFilter !== "all",
+    sort !== "value",
+  ].filter(Boolean).length;
   const resetHref = stockHref({ view, q: "", loc: "", page: 1 });
 
   const tabs = (["products", "batches", "movements"] as StockView[]).map(
@@ -572,6 +579,9 @@ export default async function StockPage({
             <Link href="/stock/expiry" className={secondaryLinkClass}>
               Expiry
             </Link>
+            <Link href="/stock/bins" className={secondaryLinkClass}>
+              Bins
+            </Link>
             {secondaryHeaderActions.length > 0 ? (
               <details className="relative">
                 <summary
@@ -633,33 +643,43 @@ export default async function StockPage({
       <div className="space-y-3">
         <SegmentedLinks items={tabs} label="Stock view" />
 
-        <form
+        <ResponsiveFilterForm
           action="/stock"
-          method="get"
-          className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
+          sheetTitle="Stock filters"
+          filterCount={activeFilterCount}
+          hasFilters={hasFilters}
+          resetHref={resetHref}
+          hiddenFields={
+            <>
+              <input type="hidden" name="view" value={view} />
+              {multiOnly ? (
+                <input type="hidden" name="multi" value="1" />
+              ) : null}
+            </>
+          }
+          search={
+            <div className="w-full space-y-1.5 sm:min-w-[12rem] sm:flex-1">
+              <label
+                htmlFor="stock-search"
+                className="sm:text-muted-foreground sr-only sm:not-sr-only sm:text-[11px] sm:font-medium sm:tracking-[0.08em] sm:uppercase"
+              >
+                Search
+              </label>
+              <input
+                id="stock-search"
+                name="q"
+                type="search"
+                defaultValue={q}
+                placeholder={
+                  view === "batches"
+                    ? "SKU, product, shade or batch"
+                    : "SKU, product or shade"
+                }
+                className={`${inputClass} min-h-11 text-[14px] sm:min-h-9 sm:text-[13px]`}
+              />
+            </div>
+          }
         >
-          <input type="hidden" name="view" value={view} />
-          {multiOnly ? <input type="hidden" name="multi" value="1" /> : null}
-          <div className="min-w-[12rem] flex-1 space-y-1.5">
-            <label
-              htmlFor="stock-search"
-              className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
-            >
-              Search
-            </label>
-            <input
-              id="stock-search"
-              name="q"
-              type="search"
-              defaultValue={q}
-              placeholder={
-                view === "batches"
-                  ? "SKU, product, shade or batch"
-                  : "SKU, product or shade"
-              }
-              className={inputClass}
-            />
-          </div>
           <div className="w-full space-y-1.5 sm:w-48">
             <label
               htmlFor="stock-location"
@@ -746,17 +766,7 @@ export default async function StockPage({
               </select>
             </div>
           ) : null}
-          <div className="flex items-center gap-2">
-            <button type="submit" className={primaryButtonClass}>
-              Apply
-            </button>
-            {hasFilters ? (
-              <Link href={resetHref} className={secondaryLinkClass}>
-                Clear
-              </Link>
-            ) : null}
-          </div>
-        </form>
+        </ResponsiveFilterForm>
 
         {movements.searchLimited ? (
           <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12.5px]">

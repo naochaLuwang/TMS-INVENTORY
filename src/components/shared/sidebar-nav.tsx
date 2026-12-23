@@ -4,20 +4,27 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
+  BadgeCheck,
   BarChart3,
   Bell,
   Boxes,
   Clock,
+  FolderTree,
+  Gift,
   Globe,
   LayoutDashboard,
   MapPin,
   Package,
+  Percent,
   ReceiptText,
   ScanLine,
   Settings,
-  Shield,
   ShoppingCart,
+  Sparkles,
+  SunMoon,
+  TicketPercent,
   Users,
+  UserCog,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Capability } from "@/lib/auth/viewer";
@@ -38,10 +45,13 @@ const baseGroups: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "Inventory",
+    label: "Catalogue & stock",
     items: [
       { href: "/catalogue", label: "Products", icon: Package },
+      { href: "/catalogue/categories", label: "Categories", icon: FolderTree },
+      { href: "/catalogue/presets", label: "Preset discounts", icon: Percent },
       { href: "/stock", label: "Stock", icon: Boxes },
+      { href: "/transfers", label: "Transfers", icon: ArrowLeftRight },
     ],
   },
   {
@@ -51,29 +61,52 @@ const baseGroups: { label: string; items: NavItem[] }[] = [
       { href: "/pos/sales", label: "POS sales", icon: ReceiptText },
       { href: "/pos/customers", label: "Customers", icon: Users },
       { href: "/pos/shift", label: "POS shift", icon: Clock },
-      { href: "/pos/settings", label: "Receipt settings", icon: Settings },
     ],
   },
   {
-    label: "Operations",
+    label: "Operations & reports",
     items: [
       { href: "/procurement", label: "Procurement", icon: ShoppingCart },
-      { href: "/transfers", label: "Transfers", icon: ArrowLeftRight },
-      { href: "/reports", label: "Reports", icon: BarChart3 },
       { href: "/online-orders", label: "Online orders", icon: Globe },
+      { href: "/reports", label: "Reports", icon: BarChart3 },
+      { href: "/reports/eod", label: "EOD digest", icon: SunMoon },
     ],
   },
   {
-    label: "Settings",
+    label: "Admin",
     items: [
+      { href: "/admin/users", label: "Staff & roles", icon: UserCog },
+      { href: "/admin/stations", label: "POS stations", icon: ScanLine },
+      {
+        href: "/admin/associates",
+        label: "Sales associates",
+        icon: BadgeCheck,
+      },
+      { href: "/admin/coupons", label: "POS coupons", icon: TicketPercent },
+      { href: "/admin/promos", label: "Auto-promos", icon: Sparkles },
+      { href: "/admin/gift-cards", label: "Gift cards", icon: Gift },
       { href: "/locations", label: "Locations", icon: MapPin },
-      { href: "/admin", label: "Admin", icon: Shield },
+      { href: "/pos/settings", label: "Receipt settings", icon: Settings },
     ],
   },
 ];
 
 function isActive(pathname: string, href: string) {
   if (href === "/pos") return pathname === "/pos";
+  if (href === "/catalogue") {
+    return (
+      pathname === "/catalogue" ||
+      (pathname.startsWith("/catalogue/") &&
+        !pathname.startsWith("/catalogue/categories") &&
+        !pathname.startsWith("/catalogue/presets"))
+    );
+  }
+  if (href === "/reports") {
+    return (
+      pathname === "/reports" ||
+      (pathname.startsWith("/reports/") && !pathname.startsWith("/reports/eod"))
+    );
+  }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 

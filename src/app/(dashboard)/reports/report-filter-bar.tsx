@@ -6,11 +6,8 @@ import {
   resolveReportWindow,
   type ReportRangeKey,
 } from "@/lib/date-range";
-import {
-  inputClass,
-  primaryButtonClass,
-  selectClass,
-} from "@/components/shared/form";
+import { inputClass, selectClass } from "@/components/shared/form";
+import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 
 export function ReportFilterBar({
   action,
@@ -38,15 +35,26 @@ export function ReportFilterBar({
   );
   const [from, setFrom] = useState(startDay);
   const [to, setTo] = useState(endDay);
+  const summary = resolveReportWindow(
+    selectedRange === "custom"
+      ? { range: "custom", from, to }
+      : { range: selectedRange },
+  );
+  const location = locations.find((item) => item.id === locationId);
 
   return (
     <div className="border-border border-b">
-      <form
+      <ResponsiveFilterForm
         action={action}
-        method="get"
-        className="flex flex-wrap items-end gap-2.5 px-4 py-3 sm:px-5"
+        variant="bar"
+        sheetTitle="Report filters"
+        mobileSummary={
+          location
+            ? `${summary.label} · ${location.code}`
+            : `${summary.label} · all locations`
+        }
       >
-        <div className="w-36 space-y-1">
+        <div className="w-full space-y-1 sm:w-36">
           <label
             htmlFor={`${idPrefix}-range`}
             className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -77,7 +85,7 @@ export function ReportFilterBar({
           </select>
         </div>
 
-        <div className="w-[calc(50%-0.3125rem)] space-y-1 sm:w-36">
+        <div className="w-full space-y-1 sm:w-36">
           <label
             htmlFor={`${idPrefix}-from`}
             className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -97,7 +105,7 @@ export function ReportFilterBar({
           />
         </div>
 
-        <div className="w-[calc(50%-0.3125rem)] space-y-1 sm:w-36">
+        <div className="w-full space-y-1 sm:w-36">
           <label
             htmlFor={`${idPrefix}-to`}
             className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -118,7 +126,7 @@ export function ReportFilterBar({
         </div>
 
         {locations.length > 1 ? (
-          <div className="min-w-44 space-y-1">
+          <div className="w-full space-y-1 sm:w-auto sm:min-w-44">
             <label
               htmlFor={`${idPrefix}-loc`}
               className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -142,11 +150,7 @@ export function ReportFilterBar({
         ) : null}
 
         {extra}
-
-        <button type="submit" className={primaryButtonClass}>
-          Apply
-        </button>
-      </form>
+      </ResponsiveFilterForm>
 
       {reversed ? (
         <p

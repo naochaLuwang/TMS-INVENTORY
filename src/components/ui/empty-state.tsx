@@ -14,7 +14,7 @@ export function EmptyState({
   return (
     <div
       className={`flex flex-col items-start gap-2 px-4 sm:px-5 ${
-        compact ? "py-5" : "py-8"
+        compact ? "py-4 sm:py-5" : "py-6 sm:py-8"
       }`}
     >
       <p className="text-[13px] font-medium">{title}</p>

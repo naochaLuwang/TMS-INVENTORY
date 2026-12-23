@@ -52,6 +52,20 @@ export function CountStartForm({ locations }: { locations: LocationOption[] }) {
         />
       </Field>
       <div className="space-y-3 sm:col-span-2">
+        <label className="flex items-center gap-2 text-[13px]">
+          <input
+            type="checkbox"
+            name="isBlind"
+            value="on"
+            className="border-border accent-accent size-4 rounded"
+          />
+          <span>
+            Blind count{" "}
+            <span className="text-muted-foreground text-[12px]">
+              (hide expected system quantities while counting)
+            </span>
+          </span>
+        </label>
         <FormError error={state.error} correlationId={state.correlationId} />
         <button
           type="submit"

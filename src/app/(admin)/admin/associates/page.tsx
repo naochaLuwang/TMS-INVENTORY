@@ -44,6 +44,20 @@ const columns: Column<AssociateRow>[] = [
     ),
   },
   {
+    key: "target",
+    header: "Target / Rate",
+    align: "right",
+    cell: (row) => (
+      <span className="text-muted-foreground text-[12px] tabular-nums">
+        {row.monthlyTarget > 0
+          ? `₹${row.monthlyTarget.toLocaleString("en-IN")}`
+          : "No target"}{" "}
+        · {row.commissionRatePct}%
+        {row.bonusRatePct > 0 ? ` (+${row.bonusRatePct}%)` : ""}
+      </span>
+    ),
+  },
+  {
     key: "status",
     header: "Status",
     cell: (row) => (

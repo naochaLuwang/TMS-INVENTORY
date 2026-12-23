@@ -962,8 +962,16 @@ export type AssociatePerformanceRow = {
   billsCount: number;
   qtySold: number;
   grossSales: number;
+  returnsTotal: number;
+  netSales: number;
   discountTotal: number;
   avgBill: number;
+  monthlyTarget: number;
+  targetPct: number | null;
+  commissionRatePct: number;
+  bonusRatePct: number;
+  bonusEarned: boolean;
+  commissionEarned: number;
 };
 
 export type CouponPerformanceRow = {
@@ -977,9 +985,16 @@ export const ASSOCIATE_REPORT_COLUMNS: ExportColumn[] = [
   { key: "associateName", header: "Sales associate" },
   { key: "billsCount", header: "Bills" },
   { key: "qtySold", header: "Units sold" },
-  { key: "grossSales", header: "Sales (INR)" },
+  { key: "grossSales", header: "Gross sales (INR)" },
+  { key: "returnsTotal", header: "Returns (INR)" },
+  { key: "netSales", header: "Net sales (INR)" },
   { key: "discountTotal", header: "Discounts (INR)" },
   { key: "avgBill", header: "Avg bill (INR)" },
+  { key: "monthlyTarget", header: "Monthly target (INR)" },
+  { key: "targetPct", header: "Target %" },
+  { key: "commissionRatePct", header: "Base rate %" },
+  { key: "bonusRatePct", header: "Bonus rate %" },
+  { key: "commissionEarned", header: "Commission earned (INR)" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1148,4 +1163,126 @@ export type ItemQtyByLocationRow = {
   variantName: string;
   totalQty: number;
   byLocation: Record<string, number>;
+};
+
+// ---------------------------------------------------------------------------
+// End-of-Day (EOD) Owner Digest
+// ---------------------------------------------------------------------------
+
+export type EodBranchRow = {
+  locationId: string;
+  locationCode: string;
+  locationName: string;
+  billsCount: number;
+  grossSales: number;
+  discountTotal: number;
+  returnsTotal: number;
+  netSales: number;
+  voidCount: number;
+  voidTotal: number;
+  dueTotal: number;
+  cashVariance: number;
+  closedShifts: number;
+  openShifts: number;
+};
+
+export type EodTenderTotals = {
+  cash: number;
+  upi: number;
+  card: number;
+  mwallet: number;
+  mcoins: number;
+  other: number;
+};
+
+export type EodDigestReport = {
+  day: string;
+  branches: EodBranchRow[];
+  tenders: EodTenderTotals;
+  totals: {
+    billsCount: number;
+    grossSales: number;
+    discountTotal: number;
+    returnsTotal: number;
+    netSales: number;
+    voidCount: number;
+    voidTotal: number;
+    dueTotal: number;
+    cashVariance: number;
+    expiring30Count: number;
+  };
+  whatsappText: string;
+};
+
+// ---------------------------------------------------------------------------
+// Gross Margin & Brand Profitability Report
+// ---------------------------------------------------------------------------
+
+export type GrossMarginRow = {
+  groupName: string;
+  billsCount: number;
+  qtySold: number;
+  netRevenue: number;
+  costOfGoods: number;
+  grossMargin: number;
+  marginPct: number;
+  discountTotal: number;
+};
+
+export const GROSS_MARGIN_COLUMNS: ExportColumn[] = [
+  { key: "groupName", header: "Group" },
+  { key: "billsCount", header: "Bills" },
+  { key: "qtySold", header: "Units sold" },
+  { key: "netRevenue", header: "Net revenue (INR)" },
+  { key: "costOfGoods", header: "COGS (INR)" },
+  { key: "grossMargin", header: "Gross margin (INR)" },
+  { key: "marginPct", header: "Margin %" },
+  { key: "discountTotal", header: "Discounts (INR)" },
+];
+
+// ---------------------------------------------------------------------------
+// Shrinkage & Anomaly Radar
+// ---------------------------------------------------------------------------
+
+export type StaffAnomalyRow = {
+  actorId: string;
+  actorName: string;
+  completedBills: number;
+  voidedBills: number;
+  voidRatePct: number;
+  grossSales: number;
+  discountTotal: number;
+  discountRatePct: number;
+  flagged: boolean;
+};
+
+export type ShiftVarianceAnomalyRow = {
+  shiftId: string;
+  shiftNo: string;
+  locationLabel: string;
+  closedAt: string;
+  expectedCash: number;
+  countedCash: number;
+  variance: number;
+};
+
+export type NegativeAdjustmentAnomalyRow = {
+  id: string;
+  adjustmentNo: string;
+  locationLabel: string;
+  approvedAt: string;
+  reason: string;
+  unitsRemoved: number;
+  hasProof: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Peak-Hour & Day-of-Week Sales Heatmap
+// ---------------------------------------------------------------------------
+
+export type PeakHourCell = {
+  dayIndex: number; // 0=Mon .. 6=Sun
+  hour: number; // 0..23
+  bills: number;
+  revenue: number;
 };

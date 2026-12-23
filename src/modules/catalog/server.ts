@@ -9,10 +9,13 @@ import type { CatalogRow as CatalogViewRow } from "@/lib/catalog-view";
 import type {
   BarcodeInput,
   BatchInput,
+  BulkSetCatalogPresetDiscountInput,
   CatalogItemInput,
+  MergeCategoryInput,
   SetCatalogPresetDiscountInput,
   UpdateBatchPriceInput,
   UpdateCatalogItemInput,
+  UpsertCategoryInput,
 } from "./schemas";
 
 type Nested<T> = T | T[] | null;
@@ -354,12 +357,31 @@ export type CatalogPresetDiscountRow = {
   presetDiscountPercent: number | null;
 };
 
+export type CatalogPresetProductRow = {
+  variantId: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  variantName: string;
+  brandId: string | null;
+  brandName: string | null;
+  brandPreset: number | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryPreset: number | null;
+  productPreset: number | null;
+  variantPreset: number | null;
+  sellingPrice: number | null;
+  barcodes: string[];
+};
+
 export async function listCatalogPresetDiscounts(): Promise<{
   brands: CatalogPresetDiscountRow[];
   categories: CatalogPresetDiscountRow[];
+  products: CatalogPresetProductRow[];
 }> {
   const supabase = await createClient();
-  const [brandResult, categoryResult] = await Promise.all([
+  const [brandResult, categoryResult, variantResult] = await Promise.all([
     supabase
       .from("brands")
       .select("id, name, preset_discount_percent")
@@ -368,9 +390,19 @@ export async function listCatalogPresetDiscounts(): Promise<{
       .from("categories")
       .select("id, name, preset_discount_percent")
       .order("name"),
+    supabase
+      .from("product_variants")
+      .select(
+        "id, sku, name, selling_price, mrp, preset_discount_percent, product_id, products!inner(id, name, status, selling_price, mrp, preset_discount_percent, brand_id, category_id, brands(id, name, preset_discount_percent), categories(id, name, preset_discount_percent)), product_barcodes(barcode)",
+      )
+      .eq("status", "active")
+      .eq("products.status", "active")
+      .order("sku")
+      .limit(3000),
   ]);
   if (brandResult.error) throw fromDbError(brandResult.error);
   if (categoryResult.error) throw fromDbError(categoryResult.error);
+  if (variantResult.error) throw fromDbError(variantResult.error);
 
   function mapRows(
     rows:
@@ -391,9 +423,86 @@ export async function listCatalogPresetDiscounts(): Promise<{
     }));
   }
 
+  type NestedEntity = {
+    id: string;
+    name: string;
+    preset_discount_percent: number | null;
+  };
+  const products: CatalogPresetProductRow[] = (
+    (variantResult.data ?? []) as unknown as {
+      id: string;
+      sku: string;
+      name: string;
+      selling_price: number | null;
+      mrp: number | null;
+      preset_discount_percent: number | null;
+      product_id: string;
+      products:
+        | {
+            id: string;
+            name: string;
+            selling_price: number | null;
+            mrp: number | null;
+            preset_discount_percent: number | null;
+            brand_id: string | null;
+            category_id: string | null;
+            brands: NestedEntity | NestedEntity[] | null;
+            categories: NestedEntity | NestedEntity[] | null;
+          }
+        | {
+            id: string;
+            name: string;
+            selling_price: number | null;
+            mrp: number | null;
+            preset_discount_percent: number | null;
+            brand_id: string | null;
+            category_id: string | null;
+            brands: NestedEntity | NestedEntity[] | null;
+            categories: NestedEntity | NestedEntity[] | null;
+          }[];
+      product_barcodes: { barcode: string }[] | null;
+    }[]
+  ).map((row) => {
+    const prod = one(row.products)!;
+    const brand = one(prod.brands);
+    const cat = one(prod.categories);
+    const selling =
+      row.selling_price ?? prod.selling_price ?? row.mrp ?? prod.mrp ?? null;
+    return {
+      variantId: row.id,
+      productId: prod.id,
+      sku: row.sku,
+      productName: prod.name,
+      variantName: row.name,
+      brandId: prod.brand_id,
+      brandName: brand?.name ?? null,
+      brandPreset:
+        brand?.preset_discount_percent == null
+          ? null
+          : Number(brand.preset_discount_percent),
+      categoryId: prod.category_id,
+      categoryName: cat?.name ?? null,
+      categoryPreset:
+        cat?.preset_discount_percent == null
+          ? null
+          : Number(cat.preset_discount_percent),
+      productPreset:
+        prod.preset_discount_percent == null
+          ? null
+          : Number(prod.preset_discount_percent),
+      variantPreset:
+        row.preset_discount_percent == null
+          ? null
+          : Number(row.preset_discount_percent),
+      sellingPrice: selling == null ? null : Number(selling),
+      barcodes: (row.product_barcodes ?? []).map((b) => b.barcode),
+    };
+  });
+
   return {
     brands: mapRows(brandResult.data),
     categories: mapRows(categoryResult.data),
+    products,
   };
 }
 
@@ -401,7 +510,7 @@ export async function setCatalogPresetDiscount(
   input: SetCatalogPresetDiscountInput,
   idempotencyKey: string,
 ): Promise<{
-  entity: "brand" | "category";
+  entity: "brand" | "category" | "product" | "variant";
   id: string;
   preset_discount_percent: number | null;
 }> {
@@ -415,10 +524,147 @@ export async function setCatalogPresetDiscount(
     });
     if (error) throw fromDbError(error);
     return data as {
-      entity: "brand" | "category";
+      entity: "brand" | "category" | "product" | "variant";
       id: string;
       preset_discount_percent: number | null;
     };
+  });
+}
+
+export async function bulkSetCatalogPresetDiscount(
+  input: BulkSetCatalogPresetDiscountInput,
+): Promise<{ updated: number }> {
+  return runOperation(
+    `catalog.preset_discount.bulk.${input.entity}`,
+    async () => {
+      const supabase = await createClient();
+      const { data, error } = await supabase.rpc(
+        "bulk_set_catalog_preset_discount" as never,
+        {
+          p_entity: input.entity,
+          p_ids: input.ids,
+          p_preset_discount_percent: input.presetDiscountPercent ?? null,
+        } as never,
+      );
+      if (error) throw fromDbError(error);
+      return data as unknown as { updated: number };
+    },
+  );
+}
+
+export type CatalogCategoryRow = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  parentName: string | null;
+  slug: string | null;
+  sortOrder: number;
+  description: string | null;
+  isActive: boolean;
+  presetDiscountPercent: number | null;
+  productCount: number;
+};
+
+export async function listCatalogCategories(): Promise<CatalogCategoryRow[]> {
+  const supabase = await createClient();
+  const [catRes, prodRes] = await Promise.all([
+    supabase
+      .from("categories")
+      .select(
+        "id, name, parent_id, slug, sort_order, description, is_active, preset_discount_percent",
+      )
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    supabase
+      .from("products")
+      .select("category_id")
+      .not("category_id", "is", null),
+  ]);
+  let catData = catRes.data;
+  if (
+    catRes.error &&
+    (catRes.error.code === "42703" || catRes.error.code === "PGRST204")
+  ) {
+    const fb = await supabase
+      .from("categories")
+      .select("id, name, parent_id, is_active, preset_discount_percent")
+      .order("name", { ascending: true });
+    if (fb.error) throw fromDbError(fb.error);
+    catData = fb.data as unknown as typeof catData;
+  } else if (catRes.error) {
+    throw fromDbError(catRes.error);
+  }
+  if (prodRes.error) throw fromDbError(prodRes.error);
+
+  const countByCat = new Map<string, number>();
+  for (const p of prodRes.data ?? []) {
+    if (p.category_id) {
+      countByCat.set(p.category_id, (countByCat.get(p.category_id) ?? 0) + 1);
+    }
+  }
+
+  const raw = (catData ?? []) as unknown as {
+    id: string;
+    name: string;
+    parent_id: string | null;
+    slug?: string | null;
+    sort_order?: number | null;
+    description?: string | null;
+    is_active: boolean;
+    preset_discount_percent: number | null;
+  }[];
+
+  const nameById = new Map(raw.map((c) => [c.id, c.name]));
+
+  return raw.map((c) => ({
+    id: c.id,
+    name: c.name,
+    parentId: c.parent_id,
+    parentName: c.parent_id ? (nameById.get(c.parent_id) ?? null) : null,
+    slug: c.slug ?? null,
+    sortOrder: Number(c.sort_order ?? 0),
+    description: c.description ?? null,
+    isActive: c.is_active,
+    presetDiscountPercent:
+      c.preset_discount_percent == null
+        ? null
+        : Number(c.preset_discount_percent),
+    productCount: countByCat.get(c.id) ?? 0,
+  }));
+}
+
+export async function upsertCatalogCategory(input: UpsertCategoryInput) {
+  return runOperation("catalog.category.upsert", async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "admin_upsert_category" as never,
+      {
+        p_id: input.id ?? null,
+        p_name: input.name,
+        p_parent_id: input.parentId ?? null,
+        p_slug: input.slug ?? null,
+        p_sort_order: input.sortOrder,
+        p_description: input.description ?? null,
+        p_is_active: input.isActive,
+      } as never,
+    );
+    if (error) throw fromDbError(error);
+    return data as unknown as { id: string; name: string };
+  });
+}
+
+export async function mergeCatalogCategory(input: MergeCategoryInput) {
+  return runOperation("catalog.category.merge", async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "admin_merge_category" as never,
+      {
+        p_source_id: input.sourceId,
+        p_target_id: input.targetId,
+      } as never,
+    );
+    if (error) throw fromDbError(error);
+    return data as unknown as { moved_products: number };
   });
 }
 

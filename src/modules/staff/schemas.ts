@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { checkbox, uuid } from "@/lib/validation/common";
 
-const accountType = z.enum(["admin", "user"]);
+const accountType = z.enum(["owner", "admin", "user"]);
 
 const locationIds = z
   .array(uuid)
@@ -40,7 +40,7 @@ const staffBase = z.object({
 
 function checkRoleAndLocation(
   value: {
-    accountType: "admin" | "user";
+    accountType: "owner" | "admin" | "user";
     role?: string;
     locationIds: string[];
   },

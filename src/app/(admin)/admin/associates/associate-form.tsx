@@ -30,6 +30,9 @@ export function SalesAssociateForm({
     isActive: boolean;
     badgeCode?: string | null;
     hasPin?: boolean;
+    monthlyTarget?: number;
+    commissionRatePct?: number;
+    bonusRatePct?: number;
   };
 }) {
   const isEdit = Boolean(associate);
@@ -110,6 +113,56 @@ export function SalesAssociateForm({
             maxLength={32}
             defaultValue={associate?.badgeCode ?? ""}
             placeholder="Auto-generated if blank"
+            className={inputClass}
+          />
+        </Field>
+
+        <Field
+          label="Monthly sales target (₹)"
+          htmlFor="assoc-target"
+          hint="Net sales target for the month (0 = no target)."
+        >
+          <input
+            id="assoc-target"
+            name="monthlyTarget"
+            type="number"
+            min="0"
+            step="100"
+            defaultValue={associate?.monthlyTarget ?? 0}
+            className={inputClass}
+          />
+        </Field>
+
+        <Field
+          label="Base commission (%)"
+          htmlFor="assoc-rate"
+          hint="Earned on net sales (after discounts & returns)."
+        >
+          <input
+            id="assoc-rate"
+            name="commissionRatePct"
+            type="number"
+            min="0"
+            max="100"
+            step="0.1"
+            defaultValue={associate?.commissionRatePct ?? 0}
+            className={inputClass}
+          />
+        </Field>
+
+        <Field
+          label="Target-hit bonus (%)"
+          htmlFor="assoc-bonus"
+          hint="Extra % on net sales when monthly target is reached."
+        >
+          <input
+            id="assoc-bonus"
+            name="bonusRatePct"
+            type="number"
+            min="0"
+            max="100"
+            step="0.1"
+            defaultValue={associate?.bonusRatePct ?? 0}
             className={inputClass}
           />
         </Field>

@@ -32,7 +32,7 @@ export function SegmentedLinks({
               <Link
                 href={item.href}
                 aria-current={item.active ? "page" : undefined}
-                className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                className={`inline-flex h-10 items-center gap-1.5 rounded px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors sm:h-7 sm:px-2.5 sm:text-[12px] ${
                   item.active
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground"

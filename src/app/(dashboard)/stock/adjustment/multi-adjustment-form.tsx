@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Camera, Plus, Search, Trash2 } from "lucide-react";
 import { createMultiAdjustmentAction } from "@/modules/inventory/actions";
 import type { CatalogOption, LocationOption } from "../stock-line-fields";
 import {
@@ -32,6 +32,7 @@ export function MultiAdjustmentForm({
   const [scanMode, setScanMode] = useState<"remove" | "add">("remove");
   const [referenceNo, setReferenceNo] = useState("");
   const [reason, setReason] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<AdjustmentLineDraft[]>([]);
   const [error, setError] = useState<{
@@ -154,11 +155,42 @@ export function MultiAdjustmentForm({
       }
     }
 
+    const isDamageReason = /damag|broken|breakage|leak|spill/i.test(reason);
+    if (isDamageReason && !proofFile) {
+      setError({
+        message: "Attach a photo proof for damaged / breakage adjustments.",
+      });
+      return;
+    }
+
     startTransition(async () => {
+      let proofImagePath: string | undefined;
+      if (proofFile) {
+        const fd = new FormData();
+        fd.append("file", proofFile);
+        fd.append("locationId", locationId);
+        const uploadRes = await fetch("/api/v1/stock/damage-proof", {
+          method: "POST",
+          body: fd,
+        });
+        const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+          path?: string;
+          error?: string;
+        };
+        if (!uploadRes.ok || !uploadJson.path) {
+          setError({
+            message: uploadJson.error ?? "Could not upload proof photo.",
+          });
+          return;
+        }
+        proofImagePath = uploadJson.path;
+      }
+
       const res = await createMultiAdjustmentAction({
         locationId,
         reason: reason.trim(),
         referenceNo: referenceNo.trim() || undefined,
+        proofImagePath,
         lines: lines.map((l) => ({
           variantId: l.variantId,
           batchId: l.batchId || undefined,
@@ -218,6 +250,37 @@ export function MultiAdjustmentForm({
               className={inputClass}
             />
           </Field>
+        </div>
+
+        <div className="border-border bg-muted/20 flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
+          <div>
+            <p className="flex items-center gap-1.5 text-[12.5px] font-medium">
+              <Camera className="text-muted-foreground size-4" aria-hidden />
+              Damage / breakage photo proof
+              {/damag|broken|breakage|leak|spill/i.test(reason) ? (
+                <span className="text-danger text-[11px] font-semibold">
+                  (Required)
+                </span>
+              ) : (
+                <span className="text-muted-foreground text-[11px]">
+                  (Optional)
+                </span>
+              )}
+            </p>
+            <p className="text-muted-foreground text-[11.5px]">
+              {proofFile
+                ? `Selected: ${proofFile.name} (${Math.round(proofFile.size / 1024)} KB)`
+                : "Take a photo or choose JPG/PNG/WebP up to 5 MB."}
+            </p>
+          </div>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            capture="environment"
+            aria-label="Damage photo proof"
+            onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
+            className="text-[12px]"
+          />
         </div>
       </section>
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const pagerLink =
-  "border-border bg-surface hover:bg-surface-muted inline-flex h-7 items-center rounded border px-2.5 text-[12px] font-medium transition-colors";
+  "border-border bg-surface hover:bg-surface-muted inline-flex h-10 items-center rounded border px-3 text-[12px] font-medium transition-colors sm:h-7 sm:px-2.5";
 
 /**
  * Server-rendered pagination: the caller owns the URL, so every list keeps its
@@ -25,7 +25,7 @@ export function Pager({
   return (
     <nav
       aria-label={`${label} pages`}
-      className="border-border flex items-center justify-between gap-3 border-t px-4 py-2.5 sm:px-5"
+      className="border-border flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5 sm:py-2.5"
     >
       <p className="text-muted-foreground text-[12px]">
         Page {page} of {pageCount} · {total.toLocaleString("en-IN")} {label}

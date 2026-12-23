@@ -134,7 +134,12 @@ export default async function SaleDetailPage({
           >
             WhatsApp receipt
           </a>
-          <PrintButton saleId={sale.id} autoPrintFormat={autoPrintFormat} />
+          <PrintButton
+            saleId={sale.id}
+            sale={sale}
+            settings={settings}
+            autoPrintFormat={autoPrintFormat}
+          />
         </div>
       </div>
 

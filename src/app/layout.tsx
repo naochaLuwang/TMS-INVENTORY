@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { themeInitScript } from "@/lib/theme";
 
-const sans = Geist({
-  subsets: ["latin"],
+const sans = localFont({
+  src: "./fonts/geist-sans.woff2",
   variable: "--font-geist-sans",
   display: "swap",
+  weight: "100 900",
 });
 
-const mono = Geist_Mono({
-  subsets: ["latin"],
+const mono = localFont({
+  src: "./fonts/geist-mono.woff2",
   variable: "--font-geist-mono",
   display: "swap",
+  weight: "100 900",
 });
 
 export const metadata: Metadata = {

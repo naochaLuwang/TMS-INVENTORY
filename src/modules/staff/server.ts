@@ -2,7 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requirePermission } from "@/lib/auth/session";
+import { requirePermission, requireUser } from "@/lib/auth/session";
 import { staffEmailFor } from "@/lib/auth/username";
 import { AppError, fromDbError } from "@/lib/errors/app-error";
 import { runOperation } from "@/lib/errors/run-operation";
@@ -45,11 +45,25 @@ export function isAdminStaff(staff: StaffRow) {
   return staff.roles.some((role) => role.code === "super_admin");
 }
 
-/** Owner and multi-role accounts are managed outside the console. */
-export function isConsoleManaged(staff: StaffRow) {
-  return (
-    staff.roles.some((role) => role.code === "owner") || staff.roles.length > 1
+export async function isCurrentViewerOwner(): Promise<boolean> {
+  await requirePermission("admin.roles");
+  const user = await requireUser();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("roles!inner(code)")
+    .eq("user_id", user.id);
+  if (error) return false;
+  return (data ?? []).some(
+    (r) =>
+      one((r as { roles: { code: string } | { code: string }[] | null }).roles)
+        ?.code === "owner",
   );
+}
+
+/** Multi-role accounts are managed outside the console. */
+export function isConsoleManaged(staff: StaffRow) {
+  return staff.roles.length > 1;
 }
 
 export async function listStaff(): Promise<StaffRow[]> {
@@ -196,7 +210,11 @@ export async function listAssignableLocations(): Promise<StaffLocation[]> {
     .map(({ id, code, name }) => ({ id, code, name }));
 }
 
-function roleCodesFor(input: { accountType: "admin" | "user"; role?: string }) {
+function roleCodesFor(input: {
+  accountType: "owner" | "admin" | "user";
+  role?: string;
+}) {
+  if (input.accountType === "owner") return ["owner"];
   return input.accountType === "admin" ? ["super_admin"] : [input.role!];
 }
 
@@ -241,6 +259,13 @@ function mapCreateError(error: {
 export async function createStaff(input: CreateStaffInput) {
   return runOperation("staff.create", async () => {
     await requirePermission("admin.roles");
+    if (input.accountType === "owner" && !(await isCurrentViewerOwner())) {
+      throw new AppError(
+        "FORBIDDEN",
+        "Only an owner can assign the Owner role.",
+        403,
+      );
+    }
     const admin = createAdminClient();
 
     const { data: existing, error: lookupError } = await admin
@@ -282,7 +307,7 @@ export async function createStaff(input: CreateStaffInput) {
         userId,
         fullName: input.fullName,
         roleCodes: roleCodesFor(input),
-        locationIds: input.locationIds,
+        locationIds: input.accountType === "user" ? input.locationIds : [],
         isActive: true,
       });
       if (input.accountType === "user" && input.posKiosk) {
@@ -314,12 +339,19 @@ export async function createStaff(input: CreateStaffInput) {
 export async function updateStaff(input: UpdateStaffInput) {
   return runOperation("staff.update", async () => {
     await requirePermission("admin.roles");
+    if (input.accountType === "owner" && !(await isCurrentViewerOwner())) {
+      throw new AppError(
+        "FORBIDDEN",
+        "Only an owner can assign the Owner role.",
+        403,
+      );
+    }
 
     await assignAccess({
       userId: input.userId,
       fullName: input.fullName,
       roleCodes: roleCodesFor(input),
-      locationIds: input.locationIds,
+      locationIds: input.accountType === "user" ? input.locationIds : [],
       isActive: input.isActive,
     });
 

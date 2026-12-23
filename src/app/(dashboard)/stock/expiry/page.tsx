@@ -14,10 +14,10 @@ import {
 import { formatDate, formatDateTime } from "@/lib/format";
 import {
   buttonLinkClass,
-  primaryButtonClass,
   secondaryLinkClass,
   selectClass,
 } from "@/components/shared/form";
+import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { Stat, StatGrid } from "@/components/ui/stat";
@@ -229,10 +229,18 @@ export default async function ExpiryPage({
         />
       </StatGrid>
 
-      <form
+      <ResponsiveFilterForm
         action="/stock/expiry"
-        method="get"
-        className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
+        sheetTitle="Expiry filters"
+        mobileSummary={`${location ? `${location.code} · ${location.name}` : "All locations"} · ${
+          band
+            ? (BAND_OPTIONS.find((option) => option.value === band)?.label ??
+              "Band")
+            : "All bands"
+        }`}
+        filterCount={[locationId !== "", band !== ""].filter(Boolean).length}
+        hasFilters={hasFilters}
+        resetHref="/stock/expiry"
       >
         <div className="w-full space-y-1.5 sm:w-56">
           <label
@@ -276,17 +284,7 @@ export default async function ExpiryPage({
             ))}
           </select>
         </div>
-        <div className="flex items-center gap-2">
-          <button type="submit" className={primaryButtonClass}>
-            Apply
-          </button>
-          {hasFilters ? (
-            <Link href="/stock/expiry" className={secondaryLinkClass}>
-              Clear
-            </Link>
-          ) : null}
-        </div>
-      </form>
+      </ResponsiveFilterForm>
 
       <Panel>
         <PanelHeader

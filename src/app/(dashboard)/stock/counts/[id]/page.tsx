@@ -30,7 +30,10 @@ function varianceLabel(variance: number) {
   return variance > 0 ? `+${variance}` : String(variance);
 }
 
-function columns(editable: boolean): Column<CountItem>[] {
+function columns(
+  editable: boolean,
+  hideExpected: boolean,
+): Column<CountItem>[] {
   return [
     {
       key: "sku",
@@ -58,12 +61,18 @@ function columns(editable: boolean): Column<CountItem>[] {
       hideOnMobile: true,
       cell: (item) => item.classification,
     },
-    {
-      key: "expected",
-      header: "Expected",
-      align: "right",
-      cell: (item) => <span className="tabular-nums">{item.expectedQty}</span>,
-    },
+    ...(!hideExpected
+      ? [
+          {
+            key: "expected",
+            header: "Expected",
+            align: "right" as const,
+            cell: (item: CountItem) => (
+              <span className="tabular-nums">{item.expectedQty}</span>
+            ),
+          },
+        ]
+      : []),
     {
       key: "counted",
       header: "Counted",
@@ -85,20 +94,24 @@ function columns(editable: boolean): Column<CountItem>[] {
           <span className="tabular-nums">{item.countedQty ?? "—"}</span>
         ),
     },
-    {
-      key: "variance",
-      header: "Variance",
-      align: "right",
-      cell: (item) => {
-        if (item.countedQty === null) return "—";
-        const variance = item.countedQty - item.expectedQty;
-        return (
-          <span className={varianceClass(variance)}>
-            {varianceLabel(variance)}
-          </span>
-        );
-      },
-    },
+    ...(!hideExpected
+      ? [
+          {
+            key: "variance",
+            header: "Variance",
+            align: "right" as const,
+            cell: (item: CountItem) => {
+              if (item.countedQty === null) return "—";
+              const variance = item.countedQty - item.expectedQty;
+              return (
+                <span className={varianceClass(variance)}>
+                  {varianceLabel(variance)}
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 }
 
@@ -118,6 +131,7 @@ export default async function CountDetailPage({
 
   const editable =
     count.status === "counting" && can(viewer, "inventory.count");
+  const hideExpected = count.isBlind && count.status === "counting";
   const canApprove =
     count.status === "submitted" && can(viewer, "inventory.count.approve");
 
@@ -135,6 +149,11 @@ export default async function CountDetailPage({
             meta={
               <>
                 <StatusBadge status={count.status} />
+                {count.isBlind ? (
+                  <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[11px] font-medium">
+                    Blind count
+                  </span>
+                ) : null}
                 <span>
                   {count.locationCode} · {count.locationName}
                 </span>
@@ -183,7 +202,7 @@ export default async function CountDetailPage({
           <form action={saveCountAction} className="space-y-3 pb-4">
             <input type="hidden" name="id" value={count.id} />
             <DataTable
-              columns={columns(true)}
+              columns={columns(true, hideExpected)}
               rows={count.items}
               getKey={(item) => item.id}
               caption="Count lines"
@@ -198,7 +217,7 @@ export default async function CountDetailPage({
           </form>
         ) : (
           <DataTable
-            columns={columns(false)}
+            columns={columns(false, hideExpected)}
             rows={count.items}
             getKey={(item) => item.id}
             caption="Count lines"

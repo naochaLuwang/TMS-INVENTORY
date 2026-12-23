@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  hasNativeScanner,
+  scanNativeBarcode,
+} from "@/lib/capacitor/native-hardware";
 import { Field, inputClass, secondaryLinkClass } from "./form";
 
 type Detector = {
@@ -108,6 +112,17 @@ export function BarcodeScanner({
 
   async function startCamera() {
     setError(undefined);
+    if (hasNativeScanner()) {
+      try {
+        const code = await scanNativeBarcode();
+        emitScan(code, true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Scan failed.";
+        if (!/cancel/i.test(msg)) setError(msg);
+      }
+      return;
+    }
+
     const DetectorClass = (
       window as unknown as { BarcodeDetector?: DetectorConstructor }
     ).BarcodeDetector;

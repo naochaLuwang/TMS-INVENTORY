@@ -3,6 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Printer } from "lucide-react";
+import type { PosSettings, SaleDetail } from "@/modules/pos/server";
+import {
+  getSavedBluetoothPrinter,
+  hasNativePrinter,
+  printEscPosToBluetooth,
+} from "@/lib/capacitor/native-hardware";
+import { buildEscPosReceiptBase64 } from "@/lib/pos-escpos";
 import {
   DEFAULT_PRINT_FORMAT,
   PRINT_FORMATS,
@@ -13,9 +20,13 @@ import {
 
 export function PrintButton({
   saleId,
+  sale,
+  settings,
   autoPrintFormat,
 }: {
   saleId: string;
+  sale?: SaleDetail;
+  settings?: PosSettings | null;
   autoPrintFormat?: PrintFormat | null;
 }) {
   const [format, setFormat] = useState<PrintFormat>(() => {
@@ -26,10 +37,41 @@ export function PrintButton({
     );
   });
   const [printing, setPrinting] = useState(false);
+  const [btError, setBtError] = useState<string | null>(null);
   const autoPrintedRef = useRef(false);
 
   const printInFormat = useCallback(
-    (targetFormat: PrintFormat) => {
+    async (targetFormat: PrintFormat) => {
+      setBtError(null);
+      const savedPrinter = getSavedBluetoothPrinter();
+      if (
+        hasNativePrinter() &&
+        savedPrinter &&
+        sale &&
+        (targetFormat === "58mm" || targetFormat === "80mm")
+      ) {
+        setPrinting(true);
+        try {
+          const base64 = buildEscPosReceiptBase64(
+            sale,
+            settings ?? null,
+            targetFormat,
+          );
+          await printEscPosToBluetooth({
+            address: savedPrinter.address,
+            base64,
+          });
+          setPrinting(false);
+          return;
+        } catch (err) {
+          setBtError(
+            err instanceof Error
+              ? err.message
+              : "Bluetooth print failed — falling back to system print.",
+          );
+        }
+      }
+
       setPrinting(true);
       const url = `/pos/sales/${saleId}/print?format=${targetFormat}`;
       const iframe = document.createElement("iframe");
@@ -74,7 +116,7 @@ export function PrintButton({
 
       document.body.appendChild(iframe);
     },
-    [saleId],
+    [saleId, sale, settings],
   );
 
   useEffect(() => {
@@ -132,6 +174,9 @@ export function PrintButton({
       >
         Preview
       </Link>
+      {btError ? (
+        <span className="text-danger text-[11.5px]">{btError}</span>
+      ) : null}
     </div>
   );
 }

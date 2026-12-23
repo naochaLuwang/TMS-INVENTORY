@@ -23,6 +23,7 @@ import {
 import { OverviewTab } from "./overview-tab";
 import { SalesTab } from "./sales-tab";
 import { InventoryTab } from "./inventory-tab";
+import { MobileDashboardBar } from "./mobile-dashboard-bar";
 
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -95,171 +96,198 @@ export default async function OverviewPage({
   const canApproveCounts = can(viewer, "inventory.count.approve");
   const canReplenish = can(viewer, "inventory.replenish");
 
-  const viewTabs: { id: DashboardTab; label: string }[] = [
+  const viewTabs: {
+    id: DashboardTab;
+    label: string;
+    mobileLabel?: string;
+  }[] = [
     { id: "overview", label: "Overview" },
     ...(canUsePos || canReadOnline
       ? [{ id: "sales" as const, label: "Sales" }]
       : []),
-    { id: "inventory", label: "Inventory & Ops" },
+    { id: "inventory", label: "Inventory & Ops", mobileLabel: "Inventory" },
   ];
 
   const resetHref = dashboardHref({
     window: resolveReportWindow({}),
     tab,
   });
+  const tabLinks = viewTabs.map((item) => ({
+    label: item.label,
+    mobileLabel: item.mobileLabel ?? item.label,
+    href: dashboardHref({ window, locationId, tab: item.id }),
+    active: item.id === tab,
+  }));
+  const presetLinks = RANGE_OPTIONS.map((option) => ({
+    label: option.label,
+    href: dashboardHref({
+      window: resolveReportWindow({ range: option.key }),
+      locationId,
+      tab,
+    }),
+    active: window.mode === "preset" && window.rangeKey === option.key,
+  }));
+  const mobileTitle =
+    tab === "sales" ? "Sales" : tab === "inventory" ? "Inventory" : "Overview";
+  const mobileLocationLabel = selectedLocation
+    ? selectedLocation.code
+    : "All locations";
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <PageHeader
-        eyebrow="Operations"
-        title="Overview"
-        subtitle="Alerts, sales, stock health and movement across your branches."
-        meta={
-          <span>
-            {selectedLocation
-              ? `${selectedLocation.code} · ${selectedLocation.name}`
-              : "All locations"}{" "}
-            · {window.label} · {formatDateTime(renderedAt.toISOString())}
-          </span>
-        }
-        actions={
-          canReceive ||
-          canCreateTransfer ||
-          canRequestTransfer ||
-          canSell ||
-          canReadOnline ? (
-            <>
-              {canSell ? (
-                <Link href="/pos" className={buttonLinkClass}>
-                  New sale
-                </Link>
-              ) : null}
-              {canReadOnline ? (
-                <Link href="/online-orders" className={secondaryLinkClass}>
-                  Online orders
-                </Link>
-              ) : null}
-              {canReceive ? (
-                <Link href="/stock/receipt" className={secondaryLinkClass}>
-                  Receive stock
-                </Link>
-              ) : null}
-              {canCreateTransfer ? (
-                <Link href="/transfers/new" className={secondaryLinkClass}>
-                  New transfer
-                </Link>
-              ) : canRequestTransfer ? (
-                <Link href="/transfers/request" className={secondaryLinkClass}>
-                  Request stock
-                </Link>
-              ) : null}
-            </>
-          ) : undefined
-        }
+    <div className="space-y-4 lg:space-y-6">
+      <MobileDashboardBar
+        title={mobileTitle}
+        tab={tab}
+        tabs={tabLinks.map(({ mobileLabel, ...item }) => ({
+          ...item,
+          label: mobileLabel,
+        }))}
+        reportWindow={window}
+        locationLabel={mobileLocationLabel}
+        locationOptions={locationOptions}
+        selectedLocationId={locationId}
+        presetLinks={presetLinks}
+        resetHref={resetHref}
+        showReset={window.mode === "custom" || Boolean(locationId)}
       />
 
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SegmentedLinks
-            label="Dashboard view"
-            items={viewTabs.map((item) => ({
-              label: item.label,
-              href: dashboardHref({ window, locationId, tab: item.id }),
-              active: item.id === tab,
-            }))}
-          />
-          <SegmentedLinks
-            label="Dashboard period"
-            items={RANGE_OPTIONS.map((option) => ({
-              label: option.label,
-              href: dashboardHref({
-                window: resolveReportWindow({ range: option.key }),
-                locationId,
-                tab,
-              }),
-              active:
-                window.mode === "preset" && window.rangeKey === option.key,
-            }))}
-          />
-        </div>
+      <div className="hidden space-y-5 lg:block">
+        <PageHeader
+          eyebrow="Operations"
+          title="Overview"
+          subtitle="Alerts, sales, stock health and movement across your branches."
+          meta={
+            <span>
+              {selectedLocation
+                ? `${selectedLocation.code} · ${selectedLocation.name}`
+                : "All locations"}{" "}
+              · {window.label} · {formatDateTime(renderedAt.toISOString())}
+            </span>
+          }
+          actions={
+            canReceive ||
+            canCreateTransfer ||
+            canRequestTransfer ||
+            canSell ||
+            canReadOnline ? (
+              <>
+                {canSell ? (
+                  <Link href="/pos" className={buttonLinkClass}>
+                    New sale
+                  </Link>
+                ) : null}
+                {canReadOnline ? (
+                  <Link href="/online-orders" className={secondaryLinkClass}>
+                    Online orders
+                  </Link>
+                ) : null}
+                {canReceive ? (
+                  <Link href="/stock/receipt" className={secondaryLinkClass}>
+                    Receive stock
+                  </Link>
+                ) : null}
+                {canCreateTransfer ? (
+                  <Link href="/transfers/new" className={secondaryLinkClass}>
+                    New transfer
+                  </Link>
+                ) : canRequestTransfer ? (
+                  <Link
+                    href="/transfers/request"
+                    className={secondaryLinkClass}
+                  >
+                    Request stock
+                  </Link>
+                ) : null}
+              </>
+            ) : undefined
+          }
+        />
 
-        <form
-          action="/dashboard"
-          method="get"
-          className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
-        >
-          <input type="hidden" name="tab" value={tab} />
-          <input type="hidden" name="range" value="custom" />
-          {locationOptions.length > 1 ? (
-            <div className="w-full space-y-1 sm:w-52">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedLinks label="Dashboard view" items={tabLinks} />
+            <SegmentedLinks label="Dashboard period" items={presetLinks} />
+          </div>
+
+          <form
+            action="/dashboard"
+            method="get"
+            className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
+          >
+            <input type="hidden" name="tab" value={tab} />
+            <input type="hidden" name="range" value="custom" />
+            {locationOptions.length > 1 ? (
+              <div className="w-full space-y-1 sm:w-52">
+                <label
+                  htmlFor="dash-loc"
+                  className="text-muted-foreground text-[10.5px] font-medium tracking-[0.08em] uppercase"
+                >
+                  Location
+                </label>
+                <select
+                  id="dash-loc"
+                  name="loc"
+                  defaultValue={locationId ?? ""}
+                  className={selectClass}
+                >
+                  <option value="">All locations</option>
+                  {locationOptions.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.code} · {loc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <div className="w-36 space-y-1">
               <label
-                htmlFor="dash-loc"
+                htmlFor="dash-from"
                 className="text-muted-foreground text-[10.5px] font-medium tracking-[0.08em] uppercase"
               >
-                Location
+                From
               </label>
-              <select
-                id="dash-loc"
-                name="loc"
-                defaultValue={locationId ?? ""}
-                className={selectClass}
-              >
-                <option value="">All locations</option>
-                {locationOptions.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
-                    {loc.code} · {loc.name}
-                  </option>
-                ))}
-              </select>
+              <input
+                id="dash-from"
+                name="from"
+                type="date"
+                defaultValue={window.startDay}
+                className={inputClass}
+              />
             </div>
-          ) : null}
-          <div className="w-36 space-y-1">
-            <label
-              htmlFor="dash-from"
-              className="text-muted-foreground text-[10.5px] font-medium tracking-[0.08em] uppercase"
-            >
-              From
-            </label>
-            <input
-              id="dash-from"
-              name="from"
-              type="date"
-              defaultValue={window.startDay}
-              className={inputClass}
-            />
-          </div>
-          <div className="w-36 space-y-1">
-            <label
-              htmlFor="dash-to"
-              className="text-muted-foreground text-[10.5px] font-medium tracking-[0.08em] uppercase"
-            >
-              To
-            </label>
-            <input
-              id="dash-to"
-              name="to"
-              type="date"
-              defaultValue={window.endDay}
-              className={inputClass}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="submit" className={primaryButtonClass}>
-              Apply
-            </button>
-            {window.mode === "custom" || locationId ? (
-              <Link href={resetHref} className={secondaryLinkClass}>
-                Reset
-              </Link>
-            ) : null}
-          </div>
-        </form>
+            <div className="w-36 space-y-1">
+              <label
+                htmlFor="dash-to"
+                className="text-muted-foreground text-[10.5px] font-medium tracking-[0.08em] uppercase"
+              >
+                To
+              </label>
+              <input
+                id="dash-to"
+                name="to"
+                type="date"
+                defaultValue={window.endDay}
+                className={inputClass}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="submit" className={primaryButtonClass}>
+                Apply
+              </button>
+              {window.mode === "custom" || locationId ? (
+                <Link href={resetHref} className={secondaryLinkClass}>
+                  Reset
+                </Link>
+              ) : null}
+            </div>
+          </form>
 
-        {window.reversed ? (
-          <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12px]">
-            Start and end dates were swapped so the range runs chronologically.
-          </p>
-        ) : null}
+          {window.reversed ? (
+            <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12px]">
+              Start and end dates were swapped so the range runs
+              chronologically.
+            </p>
+          ) : null}
+        </div>
       </div>
 
       <Suspense

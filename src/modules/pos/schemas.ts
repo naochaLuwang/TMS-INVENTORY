@@ -85,7 +85,7 @@ export const saleLineSchema = z.object({
 });
 
 export const tenderSchema = z.object({
-  method: z.enum(["cash", "upi", "card", "mwallet", "mcoins"], {
+  method: z.enum(["cash", "upi", "card", "mwallet", "mcoins", "gift_card"], {
     message: "Choose a tender.",
   }),
   amount: posMoney.refine((value) => value > 0, "Amount must be positive."),
@@ -132,11 +132,20 @@ export const completeSaleSchema = z
     ),
     extraChargeLabel: optionalText(80),
     couponCode: optionalText(40),
+    promoId: z.preprocess(
+      (value) => (value === "" || value === null ? undefined : value),
+      uuid.optional(),
+    ),
+    promoName: optionalText(100),
     walletTokenId: z.preprocess(
       (value) => (value === "" || value === null ? undefined : value),
       uuid.optional(),
     ),
     mcoinsVerificationId: z.preprocess(
+      (value) => (value === "" || value === null ? undefined : value),
+      uuid.optional(),
+    ),
+    giftCardId: z.preprocess(
       (value) => (value === "" || value === null ? undefined : value),
       uuid.optional(),
     ),
@@ -171,6 +180,26 @@ const optionalBadgeCode = z.preprocess(
     .optional(),
 );
 
+const optionalNonNegAmount = z.preprocess(
+  (value) =>
+    value === "" || value === null || value === undefined ? 0 : value,
+  z.coerce
+    .number()
+    .finite()
+    .min(0, "Target cannot be negative.")
+    .max(100_000_000, "Target is too large."),
+);
+
+const optionalPercent = z.preprocess(
+  (value) =>
+    value === "" || value === null || value === undefined ? 0 : value,
+  z.coerce
+    .number()
+    .finite()
+    .min(0, "Rate must be between 0 and 100%.")
+    .max(100, "Rate must be between 0 and 100%."),
+);
+
 export const createSalesAssociateSchema = z.object({
   locationId: uuid,
   name: z
@@ -180,6 +209,9 @@ export const createSalesAssociateSchema = z.object({
     .max(80, "Associate name is too long."),
   pin: optionalPin,
   badgeCode: optionalBadgeCode,
+  monthlyTarget: optionalNonNegAmount,
+  commissionRatePct: optionalPercent,
+  bonusRatePct: optionalPercent,
 });
 
 export const updateSalesAssociateSchema = z.object({
@@ -200,6 +232,9 @@ export const updateSalesAssociateSchema = z.object({
     z.boolean(),
   ),
   badgeCode: optionalBadgeCode,
+  monthlyTarget: optionalNonNegAmount,
+  commissionRatePct: optionalPercent,
+  bonusRatePct: optionalPercent,
 });
 
 export const verifySalesAssociatePinSchema = z.object({
@@ -307,6 +342,51 @@ export const posSettingsSchema = z.object({
   upiPayeeName: optionalText(80),
 });
 
+export const createPosPromoSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Promo name is required.")
+    .max(100, "Promo name is too long."),
+  promoType: z.enum([
+    "bogo",
+    "threshold_amount",
+    "threshold_percent",
+    "brand_percent",
+    "category_percent",
+  ]),
+  buyQty: z.preprocess(
+    (v) => (v === "" || v == null ? 2 : v),
+    z.coerce.number().int().min(1).max(100),
+  ),
+  getQty: z.preprocess(
+    (v) => (v === "" || v == null ? 1 : v),
+    z.coerce.number().int().min(1).max(100),
+  ),
+  getDiscountPct: z.preprocess(
+    (v) => (v === "" || v == null ? 100 : v),
+    z.coerce.number().min(0).max(100),
+  ),
+  minBillTotal: z.preprocess((v) => (v === "" || v == null ? 0 : v), posMoney),
+  discountValue: z.preprocess((v) => (v === "" || v == null ? 0 : v), posMoney),
+  targetBrand: optionalText(80),
+  targetCategory: optionalText(80),
+  locationId: z.preprocess(
+    (value) => (value === "" || value == null ? undefined : value),
+    uuid.optional(),
+  ),
+  startsAt: optionalDateField,
+  endsAt: optionalDateField,
+});
+
+export const updatePosPromoSchema = createPosPromoSchema.safeExtend({
+  promoId: uuid,
+  isActive: z.preprocess(
+    (value) => value === true || value === "true" || value === "on",
+    z.boolean(),
+  ),
+});
+
 export type OpenShiftInput = z.infer<typeof openShiftSchema>;
 export type UnlockStationInput = z.infer<typeof unlockStationSchema>;
 export type CreateStationInput = z.infer<typeof createStationSchema>;
@@ -317,6 +397,20 @@ export type CreateSalesAssociateInput = z.infer<
 export type UpdateSalesAssociateInput = z.infer<
   typeof updateSalesAssociateSchema
 >;
+export const createGiftCardSchema = z.object({
+  code: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : String(v).trim().toUpperCase()),
+    z.string().max(32).optional(),
+  ),
+  initialAmount: posMoney.refine((v) => v > 0, "Amount must be > 0."),
+  issuedToName: optionalText(100),
+  issuedToPhone: optionalText(20),
+  expiresAt: optionalDateField,
+});
+
+export type CreateGiftCardInput = z.infer<typeof createGiftCardSchema>;
+export type CreatePosPromoInput = z.infer<typeof createPosPromoSchema>;
+export type UpdatePosPromoInput = z.infer<typeof updatePosPromoSchema>;
 export type CreatePosCouponInput = z.infer<typeof createPosCouponSchema>;
 export type UpdatePosCouponInput = z.infer<typeof updatePosCouponSchema>;
 export type ValidatePosCouponInput = z.infer<typeof validatePosCouponSchema>;

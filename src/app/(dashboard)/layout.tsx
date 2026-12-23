@@ -1,7 +1,6 @@
 import { LogOut } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getViewer } from "@/lib/auth/viewer";
-import { getUnreadNotificationCount } from "@/modules/notifications/server";
 import { signOut } from "@/lib/auth/actions";
 import { DesktopSidebar } from "@/components/shared/desktop-sidebar";
 import { TopBar } from "@/components/shared/top-bar";
@@ -13,10 +12,7 @@ export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const user = await requireUser();
-  const [viewer, unreadNotifications] = await Promise.all([
-    getViewer(),
-    getUnreadNotificationCount(),
-  ]);
+  const viewer = await getViewer();
   const username = displayUsername(user.email, user.user_metadata?.username);
 
   return (
@@ -25,7 +21,7 @@ export default async function DashboardLayout({
         permissions={viewer.permissions}
         username={username}
         posKiosk={viewer.posKiosk}
-        unreadNotifications={unreadNotifications}
+        unreadNotifications={viewer.unreadNotifications}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireCapability } from "@/lib/auth/viewer";
-import { listBalances } from "@/modules/inventory/server";
+import { listSellableStockSummary } from "@/modules/inventory/server";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -10,17 +10,12 @@ import { MultiAdjustmentForm } from "./multi-adjustment-form";
 
 export default async function AdjustStockPage() {
   await requireCapability("inventory.adjust");
-  const [{ locations, catalog }, balanceSnapshot] = await Promise.all([
+  const [{ locations, catalog }, stockSummary] = await Promise.all([
     getStockOptions(),
-    listBalances(),
+    listSellableStockSummary(),
   ]);
 
-  const stockByLocVariant: Record<string, number> = {};
-  for (const b of balanceSnapshot.rows) {
-    if (b.classification !== "sellable") continue;
-    const key = `${b.locationId}:${b.variantId}`;
-    stockByLocVariant[key] = (stockByLocVariant[key] ?? 0) + b.onHand;
-  }
+  const stockByLocVariant = stockSummary.byLocVariant;
 
   const blocked =
     locations.length === 0

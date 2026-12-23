@@ -13,6 +13,7 @@ import {
   CameraOff,
   History,
   KeyRound,
+  Lock,
   Minus,
   Pause,
   Play,
@@ -20,6 +21,7 @@ import {
   Printer,
   Search,
   Trash2,
+  Unlock,
   Volume2,
   VolumeX,
   X,
@@ -42,6 +44,7 @@ import {
   getCustomerHistoryAction,
   lookupCustomerByMemberCodeAction,
   validatePosCouponAction,
+  validatePosGiftCardAction,
   verifyMcoinsPinAction,
   verifySalesAssociatePinAction,
   verifyWalletBarcodeAction,
@@ -50,6 +53,7 @@ import {
 import { CustomerPicker, type CustomerChoice } from "./customer-picker";
 import { CustomerHistoryDrawer } from "./customer-history-drawer";
 import type {
+  PosCouponOption,
   PosCustomerDetail,
   PosProduct,
   PosSalesAssociateOption,
@@ -63,6 +67,11 @@ import {
   round2,
   tenderTotals,
 } from "@/modules/pos/totals";
+import { evaluateBestPromo, type PosPromoRule } from "@/modules/pos/promos";
+import {
+  hasNativeScanner,
+  scanNativeBarcode,
+} from "@/lib/capacitor/native-hardware";
 import { formatDate, formatMoney } from "@/lib/format";
 import { BatchChooser, PosProductKey } from "./batch-chooser";
 import {
@@ -272,6 +281,8 @@ export function PosTerminal({
   stationName,
   products,
   associates,
+  promos = [],
+  coupons = [],
   settings,
   canDiscount,
   canOverride,
@@ -284,6 +295,8 @@ export function PosTerminal({
   stationName?: string | null;
   products: PosProduct[];
   associates: PosSalesAssociateOption[];
+  promos?: PosPromoRule[];
+  coupons?: PosCouponOption[];
   settings: PosSettings | null;
   canDiscount: boolean;
   canOverride: boolean;
@@ -313,6 +326,7 @@ export function PosTerminal({
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string>();
   const [scanNotice, setScanNotice] = useState<string>();
+  const [mountNowMs] = useState(() => Date.now());
   const [choices, setChoices] = useState<PosProduct[] | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState<CustomerChoice | null>(null);
@@ -339,6 +353,16 @@ export function PosTerminal({
     coinBalance: number;
   } | null>(null);
   const [mwalletUseAmount, setMwalletUseAmount] = useState("");
+  const [giftCardInput, setGiftCardInput] = useState("");
+  const [giftCardPending, setGiftCardPending] = useState(false);
+  const [giftCardError, setGiftCardError] = useState<string | undefined>();
+  const [appliedGiftCard, setAppliedGiftCard] = useState<{
+    id: string;
+    code: string;
+    balance: number;
+    issuedToName: string | null;
+  } | null>(null);
+  const [giftCardUseAmount, setGiftCardUseAmount] = useState("");
   const [mcoinsUseAmount, setMcoinsUseAmount] = useState("");
   const historyReqRef = useRef(0);
 
@@ -609,16 +633,45 @@ export function PosTerminal({
     return Math.min(baseSubtotal, capped);
   }, [appliedCoupon, baseSubtotal]);
 
+  const bestPromo = useMemo(() => {
+    if (promos.length === 0 || priced.length === 0) return null;
+    const byVariant = new Map<string, PosProduct>();
+    for (const p of products) {
+      if (!byVariant.has(p.variantId)) byVariant.set(p.variantId, p);
+    }
+    return evaluateBestPromo(
+      promos,
+      priced.map((l) => {
+        const meta = byVariant.get(l.variantId);
+        return {
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          discount: l.discount,
+          brandName: meta?.brandName,
+          categoryName: meta?.categoryName,
+        };
+      }),
+    );
+  }, [priced, products, promos]);
+
+  const manualDiscountActive = canDiscount && billDiscountType !== "none";
+  const appliedPromo =
+    !appliedCoupon && !manualDiscountActive ? bestPromo : null;
+
   const effectiveBillDiscountType = appliedCoupon
     ? "amount"
-    : canDiscount && billDiscountType !== "none"
+    : manualDiscountActive
       ? billDiscountType
-      : "none";
+      : appliedPromo
+        ? "amount"
+        : "none";
   const effectiveBillDiscountValue = appliedCoupon
     ? couponDiscountAmount
-    : effectiveBillDiscountType !== "none"
+    : manualDiscountActive
       ? Math.max(0, Number(billDiscountValue) || 0)
-      : 0;
+      : appliedPromo
+        ? appliedPromo.discountAmount
+        : 0;
   const effectiveExtraCharge = Math.max(0, Number(extraChargeAmount) || 0);
 
   const totals = useMemo(
@@ -652,6 +705,7 @@ export function PosTerminal({
   const billDiscountInvalid = totals.billDiscountInvalid;
 
   const mwalletUseNum = round2(Math.max(0, Number(mwalletUseAmount) || 0));
+  const giftCardUseNum = round2(Math.max(0, Number(giftCardUseAmount) || 0));
   const mcoinsUseNum = Math.max(0, Number(mcoinsUseAmount) || 0);
 
   const displayChannelRef = useRef<ReturnType<
@@ -820,7 +874,12 @@ export function PosTerminal({
     (!verifiedMcoins ||
       !Number.isInteger(mcoinsUseNum) ||
       mcoinsUseNum > verifiedMcoins.coinBalance);
-  const loyaltyUsedTotal = round2(mwalletUseNum + mcoinsUseNum);
+  const giftCardInvalid =
+    giftCardUseNum > 0 &&
+    (!appliedGiftCard || giftCardUseNum > appliedGiftCard.balance + 0.001);
+  const loyaltyUsedTotal = round2(
+    mwalletUseNum + mcoinsUseNum + giftCardUseNum,
+  );
   const loyaltyExceedsTotal = loyaltyUsedTotal - totals.total > 0.001;
   const remainingAfterLoyalty = round2(
     Math.max(0, totals.total - loyaltyUsedTotal),
@@ -853,6 +912,7 @@ export function PosTerminal({
     !billDiscountInvalid &&
     !mwalletInvalid &&
     !mcoinsInvalid &&
+    !giftCardInvalid &&
     !tenderOverpaid &&
     !needsCustomer &&
     !missingWalletVerify &&
@@ -1178,6 +1238,19 @@ export function PosTerminal({
 
   async function startCamera() {
     setScanError(undefined);
+    if (hasNativeScanner()) {
+      try {
+        const code = await scanNativeBarcode();
+        playScanBeep();
+        navigator.vibrate?.(40);
+        scanRef.current(code);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Scan failed.";
+        if (!/cancel/i.test(msg)) setScanError(msg);
+      }
+      return;
+    }
+
     const DetectorClass = (
       window as unknown as { BarcodeDetector?: DetectorConstructor }
     ).BarcodeDetector;
@@ -1236,6 +1309,13 @@ export function PosTerminal({
       stopCamera();
     }
   }
+
+  // Avoid opening the soft keyboard as soon as the mobile POS loads.
+  useEffect(() => {
+    if (window.matchMedia("(min-width: 640px)").matches) {
+      searchRef.current?.focus();
+    }
+  }, []);
 
   // Keyboard shortcuts: F2 / "/" search, F4 payment, F8 complete sale, Esc dismiss.
   useEffect(() => {
@@ -1431,6 +1511,15 @@ export function PosTerminal({
       ? [{ method: "mwallet", amount: mwalletUseNum }]
       : []),
     ...(mcoinsUseNum > 0 ? [{ method: "mcoins", amount: mcoinsUseNum }] : []),
+    ...(giftCardUseNum > 0 && appliedGiftCard
+      ? [
+          {
+            method: "gift_card",
+            amount: giftCardUseNum,
+            reference: appliedGiftCard.code,
+          },
+        ]
+      : []),
   ]);
 
   return (
@@ -1468,6 +1557,12 @@ export function PosTerminal({
         name="couponCode"
         value={appliedCoupon?.code ?? ""}
       />
+      <input type="hidden" name="promoId" value={appliedPromo?.promoId ?? ""} />
+      <input
+        type="hidden"
+        name="promoName"
+        value={appliedPromo?.promoName ?? ""}
+      />
       <input
         type="hidden"
         name="walletTokenId"
@@ -1477,6 +1572,11 @@ export function PosTerminal({
         type="hidden"
         name="mcoinsVerificationId"
         value={verifiedMcoins?.verificationId ?? ""}
+      />
+      <input
+        type="hidden"
+        name="giftCardId"
+        value={giftCardUseNum > 0 && appliedGiftCard ? appliedGiftCard.id : ""}
       />
 
       {/* Top billbook strip: Customer (full row) + Associate · Notes */}
@@ -1524,7 +1624,7 @@ export function PosTerminal({
                     type="button"
                     onClick={() => setHistoryOpen(true)}
                     title="View store & online purchase history"
-                    className="border-border bg-surface hover:bg-surface-muted flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors"
+                    className="border-border bg-surface hover:bg-surface-muted flex h-11 shrink-0 items-center gap-1 rounded-md border px-3 text-[12px] font-medium transition-colors sm:h-8 sm:px-2.5 sm:text-[11.5px]"
                   >
                     <History className="size-3.5" aria-hidden />
                     <span>History</span>
@@ -1552,7 +1652,7 @@ export function PosTerminal({
                       setPinNotice(undefined);
                       setPinError(undefined);
                     }}
-                    className={`${selectClass} flex-1`}
+                    className={`${selectClass} h-11 flex-1 sm:h-9`}
                   >
                     <option value="">None / unassigned</option>
                     {associates.map((associate) => (
@@ -1569,7 +1669,7 @@ export function PosTerminal({
                       setPinError(undefined);
                     }}
                     title="Switch staff using 4-digit Quick PIN"
-                    className="border-border bg-surface hover:bg-surface-muted inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors"
+                    className="border-border bg-surface hover:bg-surface-muted inline-flex h-11 shrink-0 items-center gap-1 rounded-md border px-3 text-[12px] font-medium transition-colors sm:h-9 sm:px-2.5 sm:text-[11.5px]"
                   >
                     <KeyRound className="size-3.5" aria-hidden />
                     <span>PIN</span>
@@ -1596,13 +1696,13 @@ export function PosTerminal({
                       }}
                       placeholder="4-digit PIN"
                       autoComplete="off"
-                      className={`${inputClass} w-28 font-mono tracking-widest`}
+                      className={`${inputClass} h-11 w-32 font-mono tracking-widest sm:h-9 sm:w-28`}
                     />
                     <button
                       type="button"
                       disabled={pinPending || staffPin.length !== 4}
                       onClick={() => void handleSwitchAssociateByPin()}
-                      className="bg-primary text-primary-foreground h-9 rounded-md px-3 text-[11.5px] font-medium disabled:opacity-50"
+                      className="bg-primary text-primary-foreground h-11 rounded-md px-4 text-[12px] font-medium disabled:opacity-50 sm:h-9 sm:px-3 sm:text-[11.5px]"
                     >
                       {pinPending ? "…" : "Switch"}
                     </button>
@@ -1628,7 +1728,7 @@ export function PosTerminal({
               maxLength={300}
               placeholder="Optional"
               autoComplete="off"
-              className={inputClass}
+              className={`${inputClass} h-11 sm:h-9`}
             />
           </BillField>
         </div>
@@ -1639,7 +1739,7 @@ export function PosTerminal({
         <Panel className="flex min-h-0 flex-col">
           {/* Omni search/scan bar + Hold / Clear */}
           <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative basis-full sm:min-w-[200px] sm:flex-1 sm:basis-auto">
               <label htmlFor="bill-item-search" className="sr-only">
                 Add item
               </label>
@@ -1651,7 +1751,6 @@ export function PosTerminal({
                 ref={searchRef}
                 id="bill-item-search"
                 type="text"
-                autoFocus
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -1662,9 +1761,9 @@ export function PosTerminal({
                   event.preventDefault();
                   addFromSearch();
                 }}
-                placeholder="Search or scan item name, shade or SKU… (F2)"
+                placeholder="Search item, shade or SKU…"
                 autoComplete="off"
-                className={`${inputClass} pr-8 pl-8`}
+                className={`${inputClass} h-11 pr-11 pl-8 text-[14px] sm:h-9 sm:pr-8 sm:text-[13px]`}
               />
               {search ? (
                 <button
@@ -1674,7 +1773,7 @@ export function PosTerminal({
                     setSearch("");
                     searchRef.current?.focus();
                   }}
-                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5"
+                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-0 grid size-10 -translate-y-1/2 place-items-center rounded sm:right-1.5 sm:size-7"
                 >
                   <X className="size-3.5" aria-hidden />
                 </button>
@@ -1836,7 +1935,7 @@ export function PosTerminal({
               onClick={() => (scanning ? stopCamera() : void startCamera())}
               aria-label={scanning ? "Stop camera" : "Scan with camera"}
               title={scanning ? "Stop camera" : "Continuous camera scan"}
-              className={`${secondaryButtonClass} shrink-0 px-2.5 ${
+              className={`${secondaryButtonClass} h-11 shrink-0 px-2.5 sm:h-9 ${
                 scanning
                   ? "border-accent/50 bg-accent-soft text-accent-foreground"
                   : ""
@@ -1868,7 +1967,7 @@ export function PosTerminal({
               }}
               aria-label={soundEnabled ? "Mute scan beep" : "Enable scan beep"}
               title={soundEnabled ? "Scan beep on" : "Scan beep off"}
-              className={`${secondaryButtonClass} shrink-0 px-2.5`}
+              className={`${secondaryButtonClass} h-11 shrink-0 px-2.5 sm:h-9`}
             >
               {soundEnabled ? (
                 <Volume2 className="size-4" aria-hidden />
@@ -1882,7 +1981,7 @@ export function PosTerminal({
                 <button
                   type="button"
                   onClick={() => setHeldOpen((v) => !v)}
-                  className="border-warning/30 bg-warning-soft text-warning inline-flex h-9 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium"
+                  className="border-warning/30 bg-warning-soft text-warning inline-flex h-11 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium sm:h-9 sm:px-2"
                 >
                   <Play className="size-3" aria-hidden />
                   Held ({heldBills.length})
@@ -1893,7 +1992,8 @@ export function PosTerminal({
                 disabled={cart.length === 0}
                 onClick={holdCurrentBill}
                 title="Hold bill for later"
-                className="border-border hover:bg-surface-muted inline-flex h-9 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium disabled:opacity-40"
+                aria-label="Hold bill for later"
+                className="border-border hover:bg-surface-muted inline-flex h-11 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium disabled:opacity-40 sm:h-9 sm:px-2"
               >
                 <Pause className="size-3" aria-hidden />
                 <span className="hidden sm:inline">Hold</span>
@@ -1903,7 +2003,7 @@ export function PosTerminal({
                 disabled={cart.length === 0}
                 onClick={clearCartWithConfirm}
                 title="Clear bill"
-                className="text-muted-foreground hover:bg-danger-soft hover:text-danger inline-flex h-9 items-center rounded-md px-2 text-[11.5px] font-medium disabled:opacity-40"
+                className="text-muted-foreground hover:bg-danger-soft hover:text-danger inline-flex h-11 items-center rounded-md px-2.5 text-[11.5px] font-medium disabled:opacity-40 sm:h-9 sm:px-2"
               >
                 Clear
               </button>
@@ -1986,13 +2086,13 @@ export function PosTerminal({
           ) : null}
 
           {cart.length === 0 ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-10 text-center">
+            <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-8 text-center sm:py-10">
               <div>
                 <p className="text-[13px] font-medium">No items yet</p>
                 <p className="text-muted-foreground mt-1 text-[12px]">
                   Search item name, shade or SKU, or scan a barcode above.
                 </p>
-                <p className="text-muted-foreground mt-2 text-[11px]">
+                <p className="text-muted-foreground mt-2 hidden text-[11px] sm:block">
                   {settings?.receiptHeader
                     ? `${settings.receiptHeader} · `
                     : ""}
@@ -2001,51 +2101,27 @@ export function PosTerminal({
               </div>
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-auto">
-              <table className="w-full min-w-[600px] border-collapse text-[12.5px]">
-                <thead className="sticky top-0 z-10">
-                  <tr className="border-border border-b">
-                    <th className="text-muted-foreground bg-surface-muted py-2 pl-3 text-left text-[10px] font-medium tracking-[0.08em] uppercase">
-                      Item ({itemCount})
-                    </th>
-                    <th className="text-muted-foreground bg-surface-muted w-32 py-2 text-center text-[10px] font-medium tracking-[0.08em] uppercase">
-                      Qty
-                    </th>
-                    <th className="text-muted-foreground bg-surface-muted w-24 py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                      Price
-                    </th>
-                    <th className="text-muted-foreground bg-surface-muted w-24 py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                      Discount
-                    </th>
-                    <th className="text-muted-foreground bg-surface-muted w-28 py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                      Amount
-                    </th>
-                    <th className="bg-surface-muted w-9 py-2 pr-2">
-                      <span className="sr-only">Remove</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {priced.map((line) => {
-                    const computed = lineTotals(line);
-                    const shade = distinctVariant(line);
-                    const expDays = daysUntil(line.expiryDate, todayIst);
-                    const nearExp =
-                      expDays !== null && expDays <= NEAR_EXPIRY_DAYS;
-                    const siblingBatches =
-                      productsByVariant.get(line.variantId) ?? [];
-                    const pricedSiblings = siblingBatches.filter(
-                      (b) => b.price !== null,
-                    );
-                    const hasMultiplePrices =
-                      new Set(pricedSiblings.map((b) => b.price)).size > 1;
-                    return (
-                      <tr
-                        key={line.key}
-                        className="border-border border-b last:border-0"
-                      >
-                        <td className="py-1.5 pr-2 pl-3">
-                          <p className="font-medium">
+            <>
+              <ul className="divide-border divide-y sm:hidden">
+                {priced.map((line) => {
+                  const computed = lineTotals(line);
+                  const shade = distinctVariant(line);
+                  const expDays = daysUntil(line.expiryDate, todayIst);
+                  const nearExp =
+                    expDays !== null && expDays <= NEAR_EXPIRY_DAYS;
+                  const siblingBatches =
+                    productsByVariant.get(line.variantId) ?? [];
+                  const pricedSiblings = siblingBatches.filter(
+                    (b) => b.price !== null,
+                  );
+                  const hasMultiplePrices =
+                    new Set(pricedSiblings.map((b) => b.price)).size > 1;
+
+                  return (
+                    <li key={line.key} className="space-y-3 px-3 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] leading-snug font-semibold">
                             {line.productName}
                             {shade ? (
                               <span className="text-muted-foreground font-normal">
@@ -2054,85 +2130,77 @@ export function PosTerminal({
                               </span>
                             ) : null}
                           </p>
-                          <p className="text-muted-foreground truncate font-mono text-[11px]">
+                          <p className="text-muted-foreground mt-1 truncate font-mono text-[11px]">
                             {line.sku}
                             {line.batchNo ? ` · Batch ${line.batchNo}` : ""}
-                            {line.expiryDate ? (
-                              <span
-                                className={
-                                  nearExp
-                                    ? "text-warning font-sans font-medium"
-                                    : ""
-                                }
-                              >
-                                {` · Exp ${formatDate(line.expiryDate)}`}
-                              </span>
-                            ) : null}
-                            {` · GST ${line.gstRate}% · ${line.available} avail`}
+                            {line.expiryDate
+                              ? ` · Exp ${formatDate(line.expiryDate)}`
+                              : ""}
+                          </p>
+                          <p className="text-muted-foreground mt-0.5 truncate text-[11px]">
+                            GST {line.gstRate}% · {line.available} avail
                             {line.presetDiscountPercent
                               ? ` · Preset ${line.presetDiscountPercent}%`
                               : ""}
+                            {nearExp ? (
+                              <span className="text-warning font-medium">
+                                {" "}
+                                · Near expiry
+                              </span>
+                            ) : null}
                           </p>
-                          {hasMultiplePrices ? (
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                              {pricedSiblings.length <= 3 ? (
-                                pricedSiblings.map((batch, index) => {
-                                  const active =
-                                    PosProductKey(batch) === line.key;
-                                  return (
-                                    <button
-                                      key={PosProductKey(batch)}
-                                      type="button"
-                                      onClick={() =>
-                                        switchLineBatch(line.key, batch)
-                                      }
-                                      aria-pressed={active}
-                                      title={`${batch.batchNo ? `Batch ${batch.batchNo}` : "Batch"}${batch.expiryDate ? ` · Exp ${formatDate(batch.expiryDate)}` : ""}`}
-                                      className={`rounded border px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition-colors ${
-                                        active
-                                          ? "border-accent bg-accent-soft text-accent-foreground"
-                                          : "border-border bg-surface text-muted-foreground hover:border-accent/60 hover:text-foreground"
-                                      }`}
-                                    >
-                                      {index === 0 ? "Old" : "New"}{" "}
-                                      {formatMoney(batch.price!)} ·{" "}
-                                      {batch.available}
-                                    </button>
-                                  );
-                                })
-                              ) : (
-                                <select
-                                  aria-label={`Select batch price for ${line.productName}`}
-                                  value={line.key}
-                                  onChange={(event) => {
-                                    const target = pricedSiblings.find(
-                                      (b) =>
-                                        PosProductKey(b) === event.target.value,
-                                    );
-                                    if (target)
-                                      switchLineBatch(line.key, target);
-                                  }}
-                                  className="border-border bg-surface text-foreground rounded border px-1.5 py-0.5 text-[10.5px] tabular-nums"
-                                >
-                                  {pricedSiblings.map((batch, index) => (
-                                    <option
-                                      key={PosProductKey(batch)}
-                                      value={PosProductKey(batch)}
-                                    >
-                                      {index === 0
-                                        ? "Old"
-                                        : `Batch ${index + 1}`}{" "}
-                                      · {formatMoney(batch.price!)} (
-                                      {batch.available} avail)
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="py-1.5">
-                          <div className="flex items-center justify-center gap-1">
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-[14px] font-semibold tabular-nums">
+                            {formatMoney(computed.net)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeLine(line.key)}
+                            aria-label={`Remove ${line.productName}`}
+                            className="text-muted-foreground hover:text-danger hover:bg-danger-soft grid size-11 place-items-center rounded-md"
+                          >
+                            <Trash2 className="size-4" aria-hidden />
+                          </button>
+                        </div>
+                      </div>
+
+                      {hasMultiplePrices ? (
+                        <label className="block space-y-1">
+                          <span className="text-muted-foreground text-[10.5px] font-medium tracking-[0.06em] uppercase">
+                            Batch price
+                          </span>
+                          <select
+                            aria-label={`Select batch price for ${line.productName}`}
+                            value={line.key}
+                            onChange={(event) => {
+                              const target = pricedSiblings.find(
+                                (b) => PosProductKey(b) === event.target.value,
+                              );
+                              if (target) switchLineBatch(line.key, target);
+                            }}
+                            className={`${selectClass} h-11 text-[13px]`}
+                          >
+                            {pricedSiblings.map((batch, index) => (
+                              <option
+                                key={PosProductKey(batch)}
+                                value={PosProductKey(batch)}
+                              >
+                                {index === 0 ? "Old" : `Batch ${index + 1}`} ·{" "}
+                                {formatMoney(batch.price!)} ({batch.available}{" "}
+                                avail)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
+
+                      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+                        <div className="space-y-1">
+                          <span className="text-muted-foreground block text-[10.5px] font-medium tracking-[0.06em] uppercase">
+                            Qty
+                          </span>
+                          <div className="flex items-center gap-1">
                             <button
                               type="button"
                               aria-label={`Decrease quantity for ${line.productName}`}
@@ -2141,15 +2209,12 @@ export function PosTerminal({
                                   qty: Math.max(1, line.qty - 1),
                                 })
                               }
-                              className="border-border bg-surface text-foreground hover:bg-surface-muted inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors"
+                              className="border-border bg-surface text-foreground hover:bg-surface-muted inline-flex size-11 shrink-0 items-center justify-center rounded-md border transition-colors"
                             >
-                              <Minus
-                                className="size-3.5 shrink-0"
-                                aria-hidden
-                              />
+                              <Minus className="size-4" aria-hidden />
                             </button>
                             <input
-                              id={`bill-qty-${line.key}`}
+                              id={`bill-qty-m-${line.key}`}
                               aria-label={`Quantity for ${line.productName}`}
                               type="number"
                               min={1}
@@ -2167,7 +2232,7 @@ export function PosTerminal({
                                   ),
                                 });
                               }}
-                              className={`${inputClass} h-7 w-12 px-1 text-center tabular-nums`}
+                              className={`${inputClass} h-11 w-14 px-1 text-center text-[14px] tabular-nums`}
                             />
                             <button
                               type="button"
@@ -2177,51 +2242,47 @@ export function PosTerminal({
                                   qty: Math.min(line.available, line.qty + 1),
                                 })
                               }
-                              className="border-border bg-surface text-foreground hover:bg-surface-muted inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors"
+                              className="border-border bg-surface text-foreground hover:bg-surface-muted inline-flex size-11 shrink-0 items-center justify-center rounded-md border transition-colors"
                             >
-                              <Plus className="size-3.5 shrink-0" aria-hidden />
+                              <Plus className="size-4" aria-hidden />
                             </button>
                           </div>
-                        </td>
-                        <td className="py-1.5 text-right">
+                        </div>
+
+                        <label className="min-w-0 flex-1 space-y-1">
+                          <span className="text-muted-foreground block text-[10.5px] font-medium tracking-[0.06em] uppercase">
+                            Price
+                          </span>
                           {canOverride ? (
-                            <>
-                              <label
-                                htmlFor={`bill-price-${line.key}`}
-                                className="sr-only"
-                              >
-                                Unit price for {line.productName}
-                              </label>
-                              <input
-                                id={`bill-price-${line.key}`}
-                                type="number"
-                                min={0}
-                                step="0.01"
-                                inputMode="decimal"
-                                value={line.unitPrice}
-                                onChange={(event) =>
-                                  updateLine(line.key, {
-                                    unitPrice: event.target.value,
-                                  })
-                                }
-                                className={`${inputClass} h-7 w-22 text-right tabular-nums`}
-                              />
-                            </>
+                            <input
+                              id={`bill-price-m-${line.key}`}
+                              aria-label={`Unit price for ${line.productName}`}
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              inputMode="decimal"
+                              value={line.unitPrice}
+                              onChange={(event) =>
+                                updateLine(line.key, {
+                                  unitPrice: event.target.value,
+                                })
+                              }
+                              className={`${inputClass} h-11 w-full text-right text-[13px] tabular-nums`}
+                            />
                           ) : (
-                            <span className="tabular-nums">
+                            <div className="border-border bg-surface flex h-11 items-center justify-end rounded-md border px-2.5 text-[13px] tabular-nums">
                               {formatMoney(line.unitPrice)}
-                            </span>
+                            </div>
                           )}
-                        </td>
-                        <td className="py-1.5 text-right">
-                          <label
-                            htmlFor={`bill-discount-${line.key}`}
-                            className="sr-only"
-                          >
-                            Discount for {line.productName}
-                          </label>
+                        </label>
+
+                        <label className="w-[92px] space-y-1">
+                          <span className="text-muted-foreground block text-[10.5px] font-medium tracking-[0.06em] uppercase">
+                            Disc.
+                          </span>
                           <input
-                            id={`bill-discount-${line.key}`}
+                            id={`bill-discount-m-${line.key}`}
+                            aria-label={`Discount for ${line.productName}`}
                             type="number"
                             min={0}
                             step="0.01"
@@ -2235,40 +2296,290 @@ export function PosTerminal({
                               })
                             }
                             placeholder="0"
-                            className={`${inputClass} h-7 w-20 text-right tabular-nums`}
+                            className={`${inputClass} h-11 w-full text-right text-[13px] tabular-nums`}
                           />
-                        </td>
-                        <td className="py-1.5 text-right font-semibold tabular-nums">
-                          {formatMoney(computed.net)}
-                        </td>
-                        <td className="py-1.5 pr-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() => removeLine(line.key)}
-                            aria-label={`Remove ${line.productName}`}
-                            className="text-muted-foreground hover:text-danger rounded p-1"
-                          >
-                            <Trash2 className="size-3.5" aria-hidden />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </label>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="hidden min-h-0 flex-1 overflow-auto sm:block">
+                <table className="w-full min-w-[600px] border-collapse text-[12.5px]">
+                  <thead className="sticky top-0 z-10">
+                    <tr className="border-border border-b">
+                      <th className="text-muted-foreground bg-surface-muted py-2 pl-3 text-left text-[10px] font-medium tracking-[0.08em] uppercase">
+                        Item ({itemCount})
+                      </th>
+                      <th className="text-muted-foreground bg-surface-muted w-32 py-2 text-center text-[10px] font-medium tracking-[0.08em] uppercase">
+                        Qty
+                      </th>
+                      <th className="text-muted-foreground bg-surface-muted w-24 py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                        Price
+                      </th>
+                      <th className="text-muted-foreground bg-surface-muted w-24 py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                        Discount
+                      </th>
+                      <th className="text-muted-foreground bg-surface-muted w-28 py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                        Amount
+                      </th>
+                      <th className="bg-surface-muted w-9 py-2 pr-2">
+                        <span className="sr-only">Remove</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {priced.map((line) => {
+                      const computed = lineTotals(line);
+                      const shade = distinctVariant(line);
+                      const expDays = daysUntil(line.expiryDate, todayIst);
+                      const nearExp =
+                        expDays !== null && expDays <= NEAR_EXPIRY_DAYS;
+                      const siblingBatches =
+                        productsByVariant.get(line.variantId) ?? [];
+                      const pricedSiblings = siblingBatches.filter(
+                        (b) => b.price !== null,
+                      );
+                      const hasMultiplePrices =
+                        new Set(pricedSiblings.map((b) => b.price)).size > 1;
+                      return (
+                        <tr
+                          key={line.key}
+                          className="border-border border-b last:border-0"
+                        >
+                          <td className="py-1.5 pr-2 pl-3">
+                            <p className="font-medium">
+                              {line.productName}
+                              {shade ? (
+                                <span className="text-muted-foreground font-normal">
+                                  {" "}
+                                  · {shade}
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="text-muted-foreground truncate font-mono text-[11px]">
+                              {line.sku}
+                              {line.batchNo ? ` · Batch ${line.batchNo}` : ""}
+                              {line.expiryDate ? (
+                                <span
+                                  className={
+                                    nearExp
+                                      ? "text-warning font-sans font-medium"
+                                      : ""
+                                  }
+                                >
+                                  {` · Exp ${formatDate(line.expiryDate)}`}
+                                </span>
+                              ) : null}
+                              {` · GST ${line.gstRate}% · ${line.available} avail`}
+                              {line.presetDiscountPercent
+                                ? ` · Preset ${line.presetDiscountPercent}%`
+                                : ""}
+                            </p>
+                            {hasMultiplePrices ? (
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {pricedSiblings.length <= 3 ? (
+                                  pricedSiblings.map((batch, index) => {
+                                    const active =
+                                      PosProductKey(batch) === line.key;
+                                    return (
+                                      <button
+                                        key={PosProductKey(batch)}
+                                        type="button"
+                                        onClick={() =>
+                                          switchLineBatch(line.key, batch)
+                                        }
+                                        aria-pressed={active}
+                                        title={`${batch.batchNo ? `Batch ${batch.batchNo}` : "Batch"}${batch.expiryDate ? ` · Exp ${formatDate(batch.expiryDate)}` : ""}`}
+                                        className={`rounded border px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition-colors ${
+                                          active
+                                            ? "border-accent bg-accent-soft text-accent-foreground"
+                                            : "border-border bg-surface text-muted-foreground hover:border-accent/60 hover:text-foreground"
+                                        }`}
+                                      >
+                                        {index === 0 ? "Old" : "New"}{" "}
+                                        {formatMoney(batch.price!)} ·{" "}
+                                        {batch.available}
+                                      </button>
+                                    );
+                                  })
+                                ) : (
+                                  <select
+                                    aria-label={`Select batch price for ${line.productName}`}
+                                    value={line.key}
+                                    onChange={(event) => {
+                                      const target = pricedSiblings.find(
+                                        (b) =>
+                                          PosProductKey(b) ===
+                                          event.target.value,
+                                      );
+                                      if (target)
+                                        switchLineBatch(line.key, target);
+                                    }}
+                                    className="border-border bg-surface text-foreground rounded border px-1.5 py-0.5 text-[10.5px] tabular-nums"
+                                  >
+                                    {pricedSiblings.map((batch, index) => (
+                                      <option
+                                        key={PosProductKey(batch)}
+                                        value={PosProductKey(batch)}
+                                      >
+                                        {index === 0
+                                          ? "Old"
+                                          : `Batch ${index + 1}`}{" "}
+                                        · {formatMoney(batch.price!)} (
+                                        {batch.available} avail)
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="py-1.5">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Decrease quantity for ${line.productName}`}
+                                onClick={() =>
+                                  updateLine(line.key, {
+                                    qty: Math.max(1, line.qty - 1),
+                                  })
+                                }
+                                className="border-border bg-surface text-foreground hover:bg-surface-muted inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors"
+                              >
+                                <Minus
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden
+                                />
+                              </button>
+                              <input
+                                id={`bill-qty-${line.key}`}
+                                aria-label={`Quantity for ${line.productName}`}
+                                type="number"
+                                min={1}
+                                max={line.available}
+                                step={1}
+                                value={line.qty}
+                                onChange={(event) => {
+                                  const next = Math.trunc(
+                                    Number(event.target.value) || 1,
+                                  );
+                                  updateLine(line.key, {
+                                    qty: Math.min(
+                                      line.available,
+                                      Math.max(1, next),
+                                    ),
+                                  });
+                                }}
+                                className={`${inputClass} h-7 w-12 px-1 text-center tabular-nums`}
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Increase quantity for ${line.productName}`}
+                                onClick={() =>
+                                  updateLine(line.key, {
+                                    qty: Math.min(line.available, line.qty + 1),
+                                  })
+                                }
+                                className="border-border bg-surface text-foreground hover:bg-surface-muted inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors"
+                              >
+                                <Plus
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden
+                                />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-1.5 text-right">
+                            {canOverride ? (
+                              <>
+                                <label
+                                  htmlFor={`bill-price-${line.key}`}
+                                  className="sr-only"
+                                >
+                                  Unit price for {line.productName}
+                                </label>
+                                <input
+                                  id={`bill-price-${line.key}`}
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  inputMode="decimal"
+                                  value={line.unitPrice}
+                                  onChange={(event) =>
+                                    updateLine(line.key, {
+                                      unitPrice: event.target.value,
+                                    })
+                                  }
+                                  className={`${inputClass} h-7 w-22 text-right tabular-nums`}
+                                />
+                              </>
+                            ) : (
+                              <span className="tabular-nums">
+                                {formatMoney(line.unitPrice)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 text-right">
+                            <label
+                              htmlFor={`bill-discount-${line.key}`}
+                              className="sr-only"
+                            >
+                              Discount for {line.productName}
+                            </label>
+                            <input
+                              id={`bill-discount-${line.key}`}
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              inputMode="decimal"
+                              value={line.discountInput}
+                              disabled={!canDiscount}
+                              onChange={(event) =>
+                                updateLine(line.key, {
+                                  discount: event.target.value,
+                                  discountEdited: true,
+                                })
+                              }
+                              placeholder="0"
+                              className={`${inputClass} h-7 w-20 text-right tabular-nums`}
+                            />
+                          </td>
+                          <td className="py-1.5 text-right font-semibold tabular-nums">
+                            {formatMoney(computed.net)}
+                          </td>
+                          <td className="py-1.5 pr-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => removeLine(line.key)}
+                              aria-label={`Remove ${line.productName}`}
+                              className="text-muted-foreground hover:text-danger rounded p-1"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Panel>
 
         {/* Payment, adjustments & totals panel */}
         <Panel className="flex flex-col">
-          <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2">
+          <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-2.5">
             <div className="flex items-center gap-2">
               <h2 className="text-[13px] font-semibold">
-                Discounts, Payment &amp; Checkout
+                <span className="sm:hidden">Payment &amp; checkout</span>
+                <span className="hidden sm:inline">
+                  Discounts, Payment &amp; Checkout
+                </span>
               </h2>
               {nextInvoiceNo ? (
-                <span className="border-border bg-surface-muted rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+                <span className="border-border bg-surface-muted hidden rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold sm:inline">
                   {nextInvoiceNo}
                 </span>
               ) : null}
@@ -2277,20 +2588,21 @@ export function PosTerminal({
               <button
                 type="button"
                 onClick={addSplit}
-                className="text-accent text-[11.5px] font-medium hover:underline"
+                className="text-accent inline-flex min-h-10 items-center text-[12px] font-medium hover:underline sm:min-h-0 sm:text-[11.5px]"
               >
-                + Split payment
+                <span className="sm:hidden">+ Split</span>
+                <span className="hidden sm:inline">+ Split payment</span>
               </button>
             ) : null}
           </div>
 
           <div className="divide-border grid grid-cols-1 divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
             {/* Column 1: Bill discount, coupon & extra charge */}
-            <div className="space-y-2.5 p-3">
+            <div className="order-2 space-y-2.5 p-3 lg:order-1">
               <div className="space-y-1">
                 <span className={compactLabelClass}>Coupon code</span>
                 {appliedCoupon ? (
-                  <div className="border-success/40 bg-success-soft/40 flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[12px]">
+                  <div className="border-success/40 bg-success-soft/40 flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-[12px]">
                     <span className="min-w-0 truncate">
                       <span className="font-mono font-semibold">
                         {appliedCoupon.code}
@@ -2307,7 +2619,7 @@ export function PosTerminal({
                         setCouponError(undefined);
                       }}
                       aria-label="Remove coupon"
-                      className="text-muted-foreground hover:text-foreground rounded p-0.5"
+                      className="text-muted-foreground hover:text-foreground grid size-10 place-items-center rounded sm:size-6"
                     >
                       <X className="size-3.5" aria-hidden />
                     </button>
@@ -2324,7 +2636,7 @@ export function PosTerminal({
                           if (couponError) setCouponError(undefined);
                         }}
                         placeholder="WELCOME10"
-                        className={`${inputClass} h-8 flex-1 font-mono text-[12px] uppercase`}
+                        className={`${inputClass} h-11 flex-1 font-mono text-[13px] uppercase sm:h-8 sm:text-[12px]`}
                       />
                       <button
                         type="button"
@@ -2348,7 +2660,7 @@ export function PosTerminal({
                             setCouponError(res.error);
                           }
                         }}
-                        className={`${secondaryButtonClass} h-8 px-2.5 text-[12px]`}
+                        className={`${secondaryButtonClass} h-11 px-3 text-[13px] sm:h-8 sm:px-2.5 sm:text-[12px]`}
                       >
                         {couponPending ? "…" : "Apply"}
                       </button>
@@ -2358,8 +2670,112 @@ export function PosTerminal({
                         {couponError}
                       </p>
                     ) : null}
+                    {coupons.length > 0 ? (
+                      <div className="mt-2 space-y-1">
+                        <p className="text-muted-foreground text-[10.5px] font-medium tracking-wide uppercase">
+                          Available coupons
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {coupons.map((c) => {
+                            const notStarted =
+                              c.startsAt != null &&
+                              mountNowMs < new Date(c.startsAt).getTime();
+                            const expired =
+                              c.endsAt != null &&
+                              mountNowMs > new Date(c.endsAt).getTime();
+                            const exhausted =
+                              c.maxUses != null && c.usedCount >= c.maxUses;
+                            const belowMin =
+                              cart.length === 0 ||
+                              baseSubtotal < c.minBillAmount;
+                            const eligible =
+                              !notStarted &&
+                              !expired &&
+                              !exhausted &&
+                              !belowMin;
+                            const offerLabel =
+                              c.discountType === "percent"
+                                ? `${c.discountValue}% off`
+                                : `₹${c.discountValue} off`;
+                            const lockReason = notStarted
+                              ? "Not started"
+                              : expired
+                                ? "Expired"
+                                : exhausted
+                                  ? "Limit reached"
+                                  : cart.length === 0
+                                    ? c.minBillAmount > 0
+                                      ? `Min ₹${c.minBillAmount}`
+                                      : "Add items"
+                                    : baseSubtotal < c.minBillAmount
+                                      ? `Add ₹${Math.ceil(c.minBillAmount - baseSubtotal)} more`
+                                      : offerLabel;
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                disabled={!eligible || couponPending}
+                                title={
+                                  c.description ?? `${c.code} · ${offerLabel}`
+                                }
+                                onClick={async () => {
+                                  setCouponError(undefined);
+                                  setCouponInput(c.code);
+                                  setCouponPending(true);
+                                  const res = await validatePosCouponAction({
+                                    locationId,
+                                    code: c.code,
+                                    subtotal: baseSubtotal,
+                                  });
+                                  setCouponPending(false);
+                                  if (res.ok) {
+                                    setAppliedCoupon(res.coupon);
+                                  } else {
+                                    setCouponError(res.error);
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors ${
+                                  eligible
+                                    ? "border-success/40 bg-success-soft/40 text-foreground hover:bg-success-soft cursor-pointer"
+                                    : "border-border bg-muted/40 text-muted-foreground cursor-not-allowed opacity-70"
+                                }`}
+                              >
+                                {eligible ? (
+                                  <Unlock
+                                    className="text-success size-3 shrink-0"
+                                    aria-hidden
+                                  />
+                                ) : (
+                                  <Lock
+                                    className="size-3 shrink-0"
+                                    aria-hidden
+                                  />
+                                )}
+                                <span className="font-mono font-semibold">
+                                  {c.code}
+                                </span>
+                                <span className="text-muted-foreground">
+                                  · {lockReason}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 )}
+                {appliedPromo ? (
+                  <div className="bg-success-soft/50 border-success/30 text-success mt-1.5 flex items-center justify-between rounded border px-2 py-1 text-[11.5px] font-medium">
+                    <span>Auto-promo: {appliedPromo.promoName}</span>
+                    <span>−{formatMoney(appliedPromo.discountAmount)}</span>
+                  </div>
+                ) : bestPromo && appliedCoupon ? (
+                  <p className="text-muted-foreground mt-1 text-[11px]">
+                    Auto-promo ({bestPromo.promoName}) paused — promos cannot
+                    stack with coupons.
+                  </p>
+                ) : null}
               </div>
 
               <div className="space-y-1">
@@ -2387,7 +2803,7 @@ export function PosTerminal({
                             setBillDiscountType(opt.id);
                             if (opt.id === "none") setBillDiscountValue("");
                           }}
-                          className={`rounded px-2 py-0.5 font-medium ${
+                          className={`rounded px-2.5 py-1.5 font-medium sm:px-2 sm:py-0.5 ${
                             billDiscountType === opt.id
                               ? "bg-primary text-primary-foreground"
                               : "text-muted-foreground hover:text-foreground"
@@ -2420,7 +2836,7 @@ export function PosTerminal({
                       placeholder={
                         billDiscountType === "percent" ? "e.g. 10" : "0.00"
                       }
-                      className={`${inputClass} h-8 w-28 tabular-nums ${
+                      className={`${inputClass} h-11 w-28 text-[14px] tabular-nums sm:h-8 sm:text-[13px] ${
                         billDiscountInvalid ? "border-danger" : ""
                       }`}
                     />
@@ -2455,7 +2871,7 @@ export function PosTerminal({
                       setExtraChargeLabel(event.target.value)
                     }
                     placeholder="Carry bag, delivery…"
-                    className={`${inputClass} h-8 text-[12px]`}
+                    className={`${inputClass} h-11 text-[13px] sm:h-8 sm:text-[12px]`}
                   />
                   <input
                     aria-label="Extra charge amount"
@@ -2467,7 +2883,7 @@ export function PosTerminal({
                       setExtraChargeAmount(event.target.value)
                     }
                     placeholder="₹ 0.00"
-                    className={`${inputClass} h-8 text-right text-[12px] tabular-nums`}
+                    className={`${inputClass} h-11 text-right text-[13px] tabular-nums sm:h-8 sm:text-[12px]`}
                   />
                 </div>
               </div>
@@ -2511,7 +2927,7 @@ export function PosTerminal({
                           value={mwalletUseAmount}
                           onChange={(e) => setMwalletUseAmount(e.target.value)}
                           placeholder="0.00"
-                          className={`${inputClass} h-8 text-right text-[12px] tabular-nums`}
+                          className={`${inputClass} h-11 text-right text-[13px] tabular-nums sm:h-8 sm:text-[12px]`}
                         />
                         <button
                           type="button"
@@ -2527,7 +2943,7 @@ export function PosTerminal({
                             const amt = round2(Math.min(avail, cap));
                             setMwalletUseAmount(amt > 0 ? String(amt) : "");
                           }}
-                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                          className="border-border bg-surface hover:bg-surface-muted inline-flex h-11 shrink-0 items-center rounded-md border px-3 text-[12px] font-medium disabled:opacity-45 sm:h-8 sm:px-2.5 sm:text-[11px]"
                         >
                           Max
                         </button>
@@ -2545,13 +2961,13 @@ export function PosTerminal({
                             }
                           }}
                           placeholder="MW-XXXXXXXX"
-                          className={`${inputClass} h-8 font-mono text-[12px] uppercase`}
+                          className={`${inputClass} h-11 font-mono text-[13px] uppercase sm:h-8 sm:text-[12px]`}
                         />
                         <button
                           type="button"
                           disabled={walletVerifying || !walletCodeInput.trim()}
                           onClick={() => void handleVerifyWalletBarcode()}
-                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                          className="border-border bg-surface hover:bg-surface-muted inline-flex h-11 shrink-0 items-center rounded-md border px-3 text-[12px] font-medium disabled:opacity-45 sm:h-8 sm:px-2.5 sm:text-[11px]"
                         >
                           {walletVerifying ? "…" : "Verify"}
                         </button>
@@ -2599,7 +3015,7 @@ export function PosTerminal({
                             )
                           }
                           placeholder="0"
-                          className={`${inputClass} h-8 text-right text-[12px] tabular-nums`}
+                          className={`${inputClass} h-11 text-right text-[13px] tabular-nums sm:h-8 sm:text-[12px]`}
                         />
                         <button
                           type="button"
@@ -2614,7 +3030,7 @@ export function PosTerminal({
                             const amt = Math.floor(Math.min(avail, cap));
                             setMcoinsUseAmount(amt > 0 ? String(amt) : "");
                           }}
-                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                          className="border-border bg-surface hover:bg-surface-muted inline-flex h-11 shrink-0 items-center rounded-md border px-3 text-[12px] font-medium disabled:opacity-45 sm:h-8 sm:px-2.5 sm:text-[11px]"
                         >
                           Max
                         </button>
@@ -2638,7 +3054,7 @@ export function PosTerminal({
                             }
                           }}
                           placeholder="4-digit PIN"
-                          className={`${inputClass} h-8 font-mono text-[12px] tracking-[0.25em]`}
+                          className={`${inputClass} h-11 font-mono text-[13px] tracking-[0.25em] sm:h-8 sm:text-[12px]`}
                         />
                         <button
                           type="button"
@@ -2647,7 +3063,7 @@ export function PosTerminal({
                             mcoinsPinInput.trim().length !== 4
                           }
                           onClick={() => void handleVerifyMcoinsPin()}
-                          className="border-border bg-surface hover:bg-surface-muted h-8 shrink-0 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                          className="border-border bg-surface hover:bg-surface-muted inline-flex h-11 shrink-0 items-center rounded-md border px-3 text-[12px] font-medium disabled:opacity-45 sm:h-8 sm:px-2.5 sm:text-[11px]"
                         >
                           {mcoinsVerifying ? "…" : "Verify"}
                         </button>
@@ -2674,7 +3090,98 @@ export function PosTerminal({
             </div>
 
             {/* Column 2: Payment method, tenders & verification */}
-            <div className="space-y-3 p-3">
+            <div className="order-1 space-y-3 p-3 lg:order-2">
+              {/* Gift card redemption */}
+              <div className="border-border bg-surface-muted/40 space-y-1.5 rounded-md border p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold">
+                    Gift card / store credit
+                  </span>
+                  {appliedGiftCard ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedGiftCard(null);
+                        setGiftCardUseAmount("");
+                        setGiftCardInput("");
+                      }}
+                      className="text-muted-foreground hover:text-foreground text-[11px] underline"
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+                {appliedGiftCard ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-success font-mono text-[11.5px] font-semibold">
+                      {appliedGiftCard.code} (Bal:{" "}
+                      {formatMoney(appliedGiftCard.balance)})
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={appliedGiftCard.balance}
+                      step="0.01"
+                      value={giftCardUseAmount}
+                      onChange={(e) => setGiftCardUseAmount(e.target.value)}
+                      aria-label="Gift card amount to use"
+                      className={`${inputClass} h-8 w-24 text-right text-[12px]`}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={giftCardInput}
+                      onChange={(e) => {
+                        setGiftCardInput(e.target.value.toUpperCase());
+                        if (giftCardError) setGiftCardError(undefined);
+                      }}
+                      placeholder="GC-XXXXXXXX"
+                      className={`${inputClass} h-8 flex-1 font-mono text-[12px] uppercase`}
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        giftCardPending ||
+                        !giftCardInput.trim() ||
+                        cart.length === 0
+                      }
+                      onClick={async () => {
+                        setGiftCardError(undefined);
+                        setGiftCardPending(true);
+                        const res = await validatePosGiftCardAction(
+                          giftCardInput.trim(),
+                        );
+                        setGiftCardPending(false);
+                        if (res.ok) {
+                          setAppliedGiftCard(res.giftCard);
+                          const autoUse = Math.min(
+                            res.giftCard.balance,
+                            remainingAfterLoyalty,
+                          );
+                          setGiftCardUseAmount(
+                            autoUse > 0 ? autoUse.toFixed(2) : "",
+                          );
+                        } else {
+                          setGiftCardError(res.error);
+                        }
+                      }}
+                      className={`${secondaryButtonClass} h-8 px-2.5 text-[11.5px]`}
+                    >
+                      {giftCardPending ? "…" : "Apply"}
+                    </button>
+                  </div>
+                )}
+                {giftCardError ? (
+                  <p className="text-danger text-[11px]">{giftCardError}</p>
+                ) : null}
+                {giftCardInvalid ? (
+                  <p className="text-danger text-[11px]">
+                    Cannot exceed gift card balance.
+                  </p>
+                ) : null}
+              </div>
               {singleTender ? (
                 <>
                   <div
@@ -2697,7 +3204,7 @@ export function PosTerminal({
                             });
                             if (method !== "cash") setCashReceived("");
                           }}
-                          className={`h-9 rounded-md border text-[12.5px] font-medium transition-colors ${
+                          className={`h-11 rounded-md border text-[13px] font-medium transition-colors sm:h-9 sm:text-[12.5px] ${
                             active
                               ? "border-accent bg-accent-soft text-accent-foreground"
                               : "border-border bg-surface hover:bg-surface-muted"
@@ -2728,7 +3235,7 @@ export function PosTerminal({
                         updateTender(0, { amount: event.target.value })
                       }
                       placeholder={remainingAfterLoyalty.toFixed(2)}
-                      className={`${inputClass} tabular-nums`}
+                      className={`${inputClass} h-11 text-[14px] tabular-nums sm:h-9 sm:text-[13px]`}
                     />
                     <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-[12px]">
                       <input
@@ -2781,7 +3288,7 @@ export function PosTerminal({
                         }
                         maxLength={80}
                         placeholder="UPI / card reference"
-                        className={inputClass}
+                        className={`${inputClass} h-11 sm:h-9`}
                       />
                     </BillField>
                   ) : null}
@@ -2799,7 +3306,7 @@ export function PosTerminal({
                             onClick={() =>
                               setCashReceived(totals.total.toFixed(2))
                             }
-                            className="border-border bg-surface hover:bg-surface-muted rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                            className="border-border bg-surface hover:bg-surface-muted inline-flex h-11 items-center rounded border px-2.5 text-[11px] font-medium sm:h-auto sm:px-1.5 sm:py-0.5 sm:text-[10px]"
                           >
                             Exact
                           </button>
@@ -2808,7 +3315,7 @@ export function PosTerminal({
                               key={amt}
                               type="button"
                               onClick={() => setCashReceived(String(amt))}
-                              className="border-border bg-surface hover:bg-surface-muted rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
+                              className="border-border bg-surface hover:bg-surface-muted inline-flex h-9 items-center rounded border px-2.5 text-[11px] font-medium tabular-nums sm:h-auto sm:px-1.5 sm:py-0.5 sm:text-[10px]"
                             >
                               ₹{amt}
                             </button>
@@ -2826,7 +3333,7 @@ export function PosTerminal({
                             setCashReceived(event.target.value)
                           }
                           placeholder="Cash given"
-                          className={`${inputClass} h-7 w-28 text-[12px] tabular-nums`}
+                          className={`${inputClass} h-11 w-28 text-[14px] tabular-nums sm:h-7 sm:text-[12px]`}
                         />
                         <p className="text-[12px] tabular-nums">
                           {changeDue !== null ? (
@@ -2864,7 +3371,7 @@ export function PosTerminal({
                               method: event.target.value as TenderRow["method"],
                             })
                           }
-                          className={selectClass}
+                          className={`${selectClass} h-11 sm:h-9`}
                         >
                           {(customerHistory?.externalCustomerId ||
                           verifiedWalletToken
@@ -2888,7 +3395,7 @@ export function PosTerminal({
                           onChange={(event) =>
                             updateTender(index, { amount: event.target.value })
                           }
-                          className={`${inputClass} text-right tabular-nums`}
+                          className={`${inputClass} h-11 text-right tabular-nums sm:h-9`}
                         />
                         <input
                           aria-label={`Payment ${index + 1} reference`}
@@ -2900,13 +3407,13 @@ export function PosTerminal({
                           }
                           maxLength={80}
                           placeholder="Ref"
-                          className={inputClass}
+                          className={`${inputClass} h-11 sm:h-9`}
                         />
                         <button
                           type="button"
                           aria-label="Remove payment"
                           onClick={() => removeTender(index)}
-                          className="text-muted-foreground hover:text-danger rounded p-1"
+                          className="text-muted-foreground hover:text-danger grid size-11 place-items-center rounded sm:size-7"
                         >
                           <Trash2 className="size-3.5" aria-hidden />
                         </button>
@@ -2958,13 +3465,13 @@ export function PosTerminal({
                           }
                         }}
                         placeholder="Scan or enter MW-XXXXXXXX"
-                        className={`${inputClass} h-8 font-mono text-[12px] uppercase`}
+                        className={`${inputClass} h-11 font-mono text-[13px] uppercase sm:h-8 sm:text-[12px]`}
                       />
                       <button
                         type="button"
                         disabled={walletVerifying || !walletCodeInput.trim()}
                         onClick={() => void handleVerifyWalletBarcode()}
-                        className={`${secondaryButtonClass} h-8 shrink-0 px-2.5 text-[11.5px]`}
+                        className={`${secondaryButtonClass} h-11 shrink-0 px-3 text-[12px] sm:h-8 sm:px-2.5 sm:text-[11.5px]`}
                       >
                         {walletVerifying ? "Checking…" : "Verify"}
                       </button>
@@ -3013,7 +3520,7 @@ export function PosTerminal({
                           }
                         }}
                         placeholder="4-digit PIN"
-                        className={`${inputClass} h-8 font-mono text-[12px] tracking-[0.25em]`}
+                        className={`${inputClass} h-11 font-mono text-[13px] tracking-[0.25em] sm:h-8 sm:text-[12px]`}
                       />
                       <button
                         type="button"
@@ -3021,7 +3528,7 @@ export function PosTerminal({
                           mcoinsVerifying || mcoinsPinInput.trim().length !== 4
                         }
                         onClick={() => void handleVerifyMcoinsPin()}
-                        className={`${secondaryButtonClass} h-8 shrink-0 px-2.5 text-[11.5px]`}
+                        className={`${secondaryButtonClass} h-11 shrink-0 px-3 text-[12px] sm:h-8 sm:px-2.5 sm:text-[11.5px]`}
                       >
                         {mcoinsVerifying ? "Checking…" : "Verify PIN"}
                       </button>
@@ -3037,7 +3544,7 @@ export function PosTerminal({
             </div>
 
             {/* Column 3: Totals & Complete sale */}
-            <div className="flex flex-col justify-between space-y-3 p-3">
+            <div className="order-3 flex flex-col justify-between space-y-3 p-3">
               <div className="space-y-2">
                 <div className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] tabular-nums">
                   <span>Taxable {formatMoney(totals.taxable)}</span>
@@ -3094,7 +3601,7 @@ export function PosTerminal({
                     name="afterComplete"
                     value="view"
                     disabled={!canSubmit}
-                    className={`${primaryButtonClass} w-full`}
+                    className={`${primaryButtonClass} h-11 w-full sm:h-9`}
                   >
                     {pending
                       ? "Completing…"
@@ -3108,7 +3615,7 @@ export function PosTerminal({
                       name="afterComplete"
                       value="print"
                       disabled={!canSubmit}
-                      className={`${secondaryButtonClass} flex-1 gap-1.5`}
+                      className={`${secondaryButtonClass} h-11 flex-1 gap-1.5 sm:h-9`}
                     >
                       <Printer className="size-3.5" aria-hidden />
                       {pending ? "Saving…" : "Complete & print"}
@@ -3132,7 +3639,7 @@ export function PosTerminal({
                           // Ignore storage failures in private browsing.
                         }
                       }}
-                      className="border-border bg-surface h-9 rounded-md border px-2 text-[12px] font-medium"
+                      className="border-border bg-surface h-11 rounded-md border px-2 text-[13px] font-medium sm:h-9 sm:text-[12px]"
                     >
                       {PRINT_FORMATS.map((item) => (
                         <option key={item.id} value={item.id}>
@@ -3167,7 +3674,7 @@ export function PosTerminal({
       </div>
 
       {/* Mobile sticky footer */}
-      <div className="bg-surface border-border shadow-raised fixed right-0 bottom-0 left-0 z-30 flex items-center justify-between gap-3 border-t px-4 py-2.5 lg:hidden">
+      <div className="bg-surface border-border shadow-raised fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] left-0 z-30 flex items-center justify-between gap-3 border-t px-4 py-2.5 lg:bottom-0 lg:hidden">
         <div className="min-w-0">
           <p className="text-muted-foreground text-[11px] tabular-nums">
             {itemCount} item{itemCount === 1 ? "" : "s"}
@@ -3180,7 +3687,7 @@ export function PosTerminal({
         <button
           type="submit"
           disabled={!canSubmit}
-          className={`${primaryButtonClass} h-10 px-4`}
+          className={`${primaryButtonClass} h-11 px-4`}
         >
           {pending ? "Saving…" : "Complete sale"}
         </button>

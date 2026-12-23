@@ -6,24 +6,46 @@ export type CapabilityRow = {
 
 /** Permission codes shown to admins when assigning a role. */
 export const capabilityRows: CapabilityRow[] = [
-  { group: "Stock", label: "View stock", permission: "inventory.read" },
+  {
+    group: "Stock",
+    label: "View stock & expiry",
+    permission: "inventory.read",
+  },
   {
     group: "Stock",
     label: "Post opening stock",
     permission: "inventory.opening_balance",
   },
   { group: "Stock", label: "Receive stock", permission: "inventory.receive" },
-  { group: "Stock", label: "Adjust stock", permission: "inventory.adjust" },
+  {
+    group: "Stock",
+    label: "Adjust stock, bins & damage proof",
+    permission: "inventory.adjust",
+  },
   {
     group: "Stock",
     label: "Approve adjustments",
     permission: "inventory.adjust.approve",
   },
-  { group: "Stock", label: "Count stock", permission: "inventory.count" },
+  {
+    group: "Stock",
+    label: "Count stock (incl. blind counts)",
+    permission: "inventory.count",
+  },
   {
     group: "Stock",
     label: "Approve stock counts",
     permission: "inventory.count.approve",
+  },
+  {
+    group: "Stock",
+    label: "Tester / GWP / sample conversions",
+    permission: "inventory.convert",
+  },
+  {
+    group: "Stock",
+    label: "Approve conversions",
+    permission: "inventory.convert.approve",
   },
   {
     group: "Stock",
@@ -37,7 +59,7 @@ export const capabilityRows: CapabilityRow[] = [
   },
   {
     group: "Stock",
-    label: "Execute transfers",
+    label: "Execute transfers & carton labels",
     permission: "inventory.transfer",
   },
   {
@@ -57,7 +79,7 @@ export const capabilityRows: CapabilityRow[] = [
   },
   {
     group: "Catalogue",
-    label: "Manage catalogue",
+    label: "Manage products, categories & presets",
     permission: "catalog.write",
   },
   {
@@ -67,17 +89,17 @@ export const capabilityRows: CapabilityRow[] = [
   },
   {
     group: "Procurement",
-    label: "Create / edit",
+    label: "Create / edit POs & requisitions",
     permission: "procurement.write",
   },
   {
     group: "Procurement",
-    label: "Approve",
+    label: "Approve POs & requisitions",
     permission: "procurement.approve",
   },
   {
     group: "Procurement",
-    label: "Receive goods",
+    label: "Receive goods & purchase invoices",
     permission: "procurement.receive",
   },
   {
@@ -97,11 +119,19 @@ export const capabilityRows: CapabilityRow[] = [
   },
   {
     group: "POS",
-    label: "View POS sales & shifts",
+    label: "View POS sales, shifts & online orders",
     permission: "pos.read",
   },
-  { group: "POS", label: "Sell at POS", permission: "pos.sell" },
-  { group: "POS", label: "Open / close shift & cash", permission: "pos.shift" },
+  {
+    group: "POS",
+    label: "Sell at POS & redeem gift cards",
+    permission: "pos.sell",
+  },
+  {
+    group: "POS",
+    label: "Open / close shift & denomination count",
+    permission: "pos.shift",
+  },
   { group: "POS", label: "Apply line discounts", permission: "pos.discount" },
   {
     group: "POS",
@@ -110,7 +140,16 @@ export const capabilityRows: CapabilityRow[] = [
   },
   { group: "POS", label: "Void a sale", permission: "pos.void" },
   { group: "POS", label: "Refund / return a sale", permission: "pos.refund" },
-  { group: "POS", label: "Edit POS settings", permission: "pos.settings" },
+  {
+    group: "POS",
+    label: "Edit POS & receipt settings",
+    permission: "pos.settings",
+  },
+  {
+    group: "Reports",
+    label: "Sales, margins, EOD, peak hours & anomaly radar",
+    permission: "inventory.read",
+  },
   {
     group: "Audit",
     label: "View audit log",
@@ -118,7 +157,7 @@ export const capabilityRows: CapabilityRow[] = [
   },
   {
     group: "Admin",
-    label: "Manage staff & roles",
+    label: "Manage staff, associates, coupons, promos, gift cards & edit bills",
     permission: "admin.roles",
   },
 ];

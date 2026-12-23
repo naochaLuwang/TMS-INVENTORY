@@ -15,10 +15,10 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import {
   backLinkClass,
   inputClass,
-  primaryButtonClass,
   secondaryLinkClass,
   selectClass,
 } from "@/components/shared/form";
+import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import { SyncOnlineCustomersButton } from "./sync-button";
 import { NewCustomerButton } from "./new-customer-button";
 import { DuplicatePhonesBanner } from "./duplicate-phones-banner";
@@ -308,27 +308,34 @@ export default async function PosCustomersPage({
         </Link>
       </div>
 
-      <form
+      <ResponsiveFilterForm
         action="/pos/customers"
-        method="get"
-        className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
+        sheetTitle="Customer filters"
+        filterCount={
+          [sourceFilter !== "", sort !== "newest", dueOnly].filter(Boolean)
+            .length
+        }
+        hasFilters={Boolean(q || dueOnly || sourceFilter || sort !== "newest")}
+        resetHref="/pos/customers"
+        search={
+          <div className="w-full space-y-1 sm:min-w-[14rem] sm:flex-1">
+            <label
+              htmlFor="cust-search"
+              className="sm:text-muted-foreground sr-only sm:not-sr-only sm:text-[10.5px] sm:font-medium sm:tracking-[0.08em] sm:uppercase"
+            >
+              Search
+            </label>
+            <input
+              id="cust-search"
+              name="q"
+              type="search"
+              defaultValue={q}
+              placeholder="Name, phone, email, or Member ID (TMS-...)"
+              className={`${inputClass} min-h-11 text-[14px] sm:min-h-9 sm:text-[13px]`}
+            />
+          </div>
+        }
       >
-        <div className="min-w-[14rem] flex-1 space-y-1">
-          <label
-            htmlFor="cust-search"
-            className="text-muted-foreground text-[10.5px] font-medium tracking-[0.08em] uppercase"
-          >
-            Search
-          </label>
-          <input
-            id="cust-search"
-            name="q"
-            type="search"
-            defaultValue={q}
-            placeholder="Name, phone, email, or Member ID (TMS-...)"
-            className={inputClass}
-          />
-        </div>
         <div className="w-full space-y-1 sm:w-36">
           <label
             htmlFor="cust-source"
@@ -367,7 +374,7 @@ export default async function PosCustomersPage({
             <option value="recent">Last activity</option>
           </select>
         </div>
-        <label className="flex h-10 cursor-pointer items-center gap-2 px-2 text-[12.5px]">
+        <label className="flex h-11 cursor-pointer items-center gap-2 px-2 text-[12.5px] sm:h-10">
           <input
             type="checkbox"
             name="due"
@@ -377,17 +384,7 @@ export default async function PosCustomersPage({
           />
           With open dues only
         </label>
-        <div className="flex items-center gap-2">
-          <button type="submit" className={primaryButtonClass}>
-            Apply
-          </button>
-          {q || dueOnly || sourceFilter || sort !== "newest" ? (
-            <Link href="/pos/customers" className={secondaryLinkClass}>
-              Clear
-            </Link>
-          ) : null}
-        </div>
-      </form>
+      </ResponsiveFilterForm>
 
       <Panel>
         <PanelHeader

@@ -8,9 +8,11 @@ import { inputClass } from "@/components/shared/form";
 export function CatalogueSearch({
   defaultValue,
   id = "catalogue-search",
+  compact = false,
 }: {
   defaultValue: string;
   id?: string;
+  compact?: boolean;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const [scanOpen, setScanOpen] = useState(false);
@@ -23,15 +25,19 @@ export function CatalogueSearch({
   }
 
   return (
-    <div className="w-full space-y-2">
+    <div className={compact ? "w-full" : "w-full space-y-2"}>
       <div className="relative">
         <label
           htmlFor={id}
-          className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+          className={
+            compact
+              ? "sr-only"
+              : "text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+          }
         >
           Search
         </label>
-        <div className="relative mt-1.5">
+        <div className={compact ? "relative" : "relative mt-1.5"}>
           <Search
             className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
             aria-hidden
@@ -43,7 +49,7 @@ export function CatalogueSearch({
             type="search"
             defaultValue={defaultValue}
             placeholder="SKU, product, shade or barcode"
-            className={`${inputClass} pr-10 pl-8`}
+            className={`${inputClass} ${compact ? "min-h-11 pr-11 pl-8 text-[14px]" : "pr-10 pl-8"}`}
           />
           <button
             type="button"
@@ -52,7 +58,9 @@ export function CatalogueSearch({
             aria-controls={panelId}
             aria-label={scanOpen ? "Close barcode scanner" : "Scan barcode"}
             title={scanOpen ? "Close barcode scanner" : "Scan barcode"}
-            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded"
+            className={`text-muted-foreground hover:text-foreground absolute top-1/2 -translate-y-1/2 place-items-center rounded ${
+              compact ? "right-0.5 size-10" : "right-1.5 size-7"
+            }`}
           >
             <Camera className="size-4" aria-hidden />
           </button>

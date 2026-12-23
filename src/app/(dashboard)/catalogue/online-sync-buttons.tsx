@@ -49,8 +49,8 @@ export function OnlineSyncButtons({
   }
 
   return (
-    <div className="flex flex-col items-end gap-1.5">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex w-full flex-col items-stretch gap-2 lg:w-auto lg:items-end lg:gap-1.5">
+      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
         <button
           type="button"
           disabled={pending}

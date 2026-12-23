@@ -23,13 +23,16 @@ import {
   type OnlineLoyaltyWalletBalance,
 } from "@/modules/integrations/loyalty-wallet";
 import { defaultPrice, resolvePresetDiscountPercent } from "./totals";
+import type { PosPromoRule, PromoType } from "./promos";
 import {
   getPosStationSession,
   type PosStationSession,
 } from "./station-session";
 import type {
   CashMovementInput,
+  CreateGiftCardInput,
   CreatePosCouponInput,
+  CreatePosPromoInput,
   CreateSalesAssociateInput,
   CreateStationInput,
   CustomerSearchInput,
@@ -40,6 +43,7 @@ import type {
   ReturnSaleInput,
   UnlockStationInput,
   UpdatePosCouponInput,
+  UpdatePosPromoInput,
   UpdateSalesAssociateInput,
   UpdateStationInput,
   ValidatePosCouponInput,
@@ -91,6 +95,9 @@ export type AdminSalesAssociate = {
   isActive: boolean;
   badgeCode: string | null;
   hasPin: boolean;
+  monthlyTarget: number;
+  commissionRatePct: number;
+  bonusRatePct: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -123,22 +130,40 @@ export async function listAdminSalesAssociates(): Promise<
     supabase
       .from("pos_sales_associates")
       .select(
-        "id, name, location_id, is_active, badge_code, pin_hash, created_at, updated_at",
+        "id, name, location_id, is_active, badge_code, pin_hash, monthly_target, commission_rate_pct, bonus_rate_pct, created_at, updated_at",
       )
       .order("name"),
     listLocations(),
   ]);
-  if (result.error) throw fromDbError(result.error);
+  let resultData = result.data;
+  if (
+    result.error &&
+    (result.error.code === "42703" || result.error.code === "PGRST204")
+  ) {
+    const fb = await supabase
+      .from("pos_sales_associates")
+      .select(
+        "id, name, location_id, is_active, badge_code, pin_hash, created_at, updated_at",
+      )
+      .order("name");
+    if (fb.error) throw fromDbError(fb.error);
+    resultData = fb.data as unknown as typeof resultData;
+  } else if (result.error) {
+    throw fromDbError(result.error);
+  }
 
   const locationById = new Map(
     locations.map((location) => [location.id, location]),
   );
-  return (result.data ?? [])
+  return (resultData ?? [])
     .map((row) => {
       const location = locationById.get(row.location_id);
       const typed = row as typeof row & {
         badge_code?: string | null;
         pin_hash?: string | null;
+        monthly_target?: number | string | null;
+        commission_rate_pct?: number | string | null;
+        bonus_rate_pct?: number | string | null;
       };
       return {
         id: row.id,
@@ -149,6 +174,9 @@ export async function listAdminSalesAssociates(): Promise<
         isActive: row.is_active,
         badgeCode: typed.badge_code ?? null,
         hasPin: Boolean(typed.pin_hash),
+        monthlyTarget: Number(typed.monthly_target ?? 0),
+        commissionRatePct: Number(typed.commission_rate_pct ?? 0),
+        bonusRatePct: Number(typed.bonus_rate_pct ?? 0),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       };
@@ -179,7 +207,10 @@ export async function createAdminSalesAssociate(
       p_name: input.name,
       p_pin: input.pin ?? null,
       p_badge_code: input.badgeCode ?? null,
-    });
+      p_monthly_target: input.monthlyTarget,
+      p_commission_rate_pct: input.commissionRatePct,
+      p_bonus_rate_pct: input.bonusRatePct,
+    } as never);
     if (error) throw fromDbError(error);
     return data as unknown as {
       id: string;
@@ -204,7 +235,10 @@ export async function updateAdminSalesAssociate(
       p_pin: input.pin ?? null,
       p_clear_pin: input.clearPin,
       p_badge_code: input.badgeCode ?? null,
-    });
+      p_monthly_target: input.monthlyTarget,
+      p_commission_rate_pct: input.commissionRatePct,
+      p_bonus_rate_pct: input.bonusRatePct,
+    } as never);
     if (error) throw fromDbError(error);
     return data as unknown as {
       id: string;
@@ -417,6 +451,8 @@ export type PosProduct = {
   barcodes: string[];
   productName: string;
   variantName: string;
+  brandName?: string | null;
+  categoryName?: string | null;
   gstRate: number;
   mrp: number | null;
   price: number | null;
@@ -435,7 +471,7 @@ export async function listPosProducts(
   const { data, error } = await supabase
     .from("inventory_balances")
     .select(
-      "variant_id, batch_id, on_hand_qty, reserved_qty, product_variants!inner(sku, name, mrp, selling_price, preset_discount_percent, product_id, products!inner(name, gst_rate, mrp, selling_price, preset_discount_percent, brands(preset_discount_percent), categories(preset_discount_percent)), product_barcodes(barcode)), product_batches(batch_no, expiry_date, selling_price)",
+      "variant_id, batch_id, on_hand_qty, reserved_qty, product_variants!inner(sku, name, mrp, selling_price, preset_discount_percent, product_id, products!inner(name, gst_rate, mrp, selling_price, preset_discount_percent, brands(name, preset_discount_percent), categories(name, preset_discount_percent)), product_barcodes(barcode)), product_batches(batch_no, expiry_date, selling_price)",
     )
     .eq("location_id", locationId)
     .eq("classification", "sellable")
@@ -444,7 +480,10 @@ export async function listPosProducts(
   if (error) throw fromDbError(error);
 
   const byBatch = new Map<string, PosProduct>();
-  type PresetJoin = { preset_discount_percent: number | null };
+  type PresetJoin = {
+    name?: string | null;
+    preset_discount_percent: number | null;
+  };
   type NestedPresetJoin = PresetJoin | PresetJoin[] | null;
   type ProductJoin = {
     name: string;
@@ -506,6 +545,8 @@ export async function listPosProducts(
       barcodes: [...barcodes],
       productName: product.name,
       variantName: variant.name,
+      brandName: brand?.name ?? null,
+      categoryName: category?.name ?? null,
       gstRate: product.gst_rate,
       mrp: variant.mrp ?? product.mrp ?? null,
       price: defaultPrice({
@@ -2731,6 +2772,40 @@ export async function completeSale(
       });
     }
 
+    const giftCardAmount = input.tenders
+      .filter((t) => t.method === "gift_card")
+      .reduce((sum, t) => sum + t.amount, 0);
+    if (giftCardAmount > 0) {
+      if (!input.giftCardId) {
+        throw new AppError(
+          "VALIDATION_FAILED",
+          "Validate a gift card before applying gift card payment.",
+          400,
+        );
+      }
+      const { error: gcErr } = await supabase.rpc(
+        "pos_redeem_gift_card" as never,
+        {
+          p_gift_card_id: input.giftCardId,
+          p_amount: giftCardAmount,
+          p_sale_id: result.sale_id,
+          p_note: `POS bill ${result.sale_no}`,
+        } as never,
+      );
+      if (gcErr) throw fromDbError(gcErr);
+    }
+
+    if (input.promoId && input.promoName && !input.couponCode) {
+      await supabase.rpc(
+        "pos_tag_sale_promo" as never,
+        {
+          p_sale_id: result.sale_id,
+          p_promo_id: input.promoId,
+          p_promo_name: input.promoName,
+        } as never,
+      );
+    }
+
     await syncSaleSnapshotToOnline(result.sale_id);
 
     return result;
@@ -2918,6 +2993,54 @@ export type ValidatedPosCoupon = {
   discountAmount: number;
 };
 
+export type PosCouponOption = {
+  id: string;
+  code: string;
+  description: string | null;
+  discountType: "percent" | "amount";
+  discountValue: number;
+  minBillAmount: number;
+  maxDiscountAmount: number | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  maxUses: number | null;
+  usedCount: number;
+};
+
+export async function listLocationPosCoupons(
+  locationId: string,
+): Promise<PosCouponOption[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("pos_coupons")
+    .select(
+      "id, code, description, discount_type, discount_value, min_bill_amount, max_discount_amount, starts_at, ends_at, max_uses, used_count",
+    )
+    .eq("is_active", true)
+    .or(`location_id.is.null,location_id.eq.${locationId}`)
+    .order("code");
+
+  if (error) {
+    if (error.code === "42P01" || error.code === "PGRST205") return [];
+    throw fromDbError(error);
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    code: row.code,
+    description: row.description,
+    discountType: row.discount_type === "amount" ? "amount" : "percent",
+    discountValue: Number(row.discount_value),
+    minBillAmount: Number(row.min_bill_amount),
+    maxDiscountAmount:
+      row.max_discount_amount == null ? null : Number(row.max_discount_amount),
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    maxUses: row.max_uses,
+    usedCount: Number(row.used_count ?? 0),
+  }));
+}
+
 export async function listAdminPosCoupons(): Promise<PosCouponRow[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -3050,5 +3173,251 @@ export async function validatePosCoupon(
     maxDiscountAmount:
       row.max_discount_amount == null ? null : Number(row.max_discount_amount),
     discountAmount: Number(row.discount_amount ?? 0),
+  };
+}
+
+export type AdminPosPromo = PosPromoRule & {
+  locationCode: string | null;
+  locationName: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type RawPromoRow = {
+  id: string;
+  name: string;
+  promo_type: string;
+  buy_qty: number;
+  get_qty: number;
+  get_discount_pct: number | string;
+  min_bill_total: number | string;
+  discount_value: number | string;
+  target_brand: string | null;
+  target_category: string | null;
+  location_id: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapPromoRow(row: RawPromoRow): PosPromoRule {
+  return {
+    id: row.id,
+    name: row.name,
+    promoType: row.promo_type as PromoType,
+    buyQty: Number(row.buy_qty ?? 2),
+    getQty: Number(row.get_qty ?? 1),
+    getDiscountPct: Number(row.get_discount_pct ?? 100),
+    minBillTotal: Number(row.min_bill_total ?? 0),
+    discountValue: Number(row.discount_value ?? 0),
+    targetBrand: row.target_brand,
+    targetCategory: row.target_category,
+    locationId: row.location_id,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    isActive: row.is_active,
+  };
+}
+
+export async function listActiveLocationPromos(
+  locationId: string,
+): Promise<PosPromoRule[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("pos_promos" as never)
+    .select(
+      "id, name, promo_type, buy_qty, get_qty, get_discount_pct, min_bill_total, discount_value, target_brand, target_category, location_id, starts_at, ends_at, is_active, created_at, updated_at",
+    )
+    .eq("is_active", true)
+    .or(`location_id.is.null,location_id.eq.${locationId}`)
+    .order("created_at", { ascending: false });
+  if (error) {
+    // Graceful fallback if migration has not yet been applied
+    if (error.code === "42P01" || error.code === "PGRST205") return [];
+    throw fromDbError(error);
+  }
+  return ((data ?? []) as unknown as RawPromoRow[]).map(mapPromoRow);
+}
+
+export async function listAdminPosPromos(): Promise<AdminPosPromo[]> {
+  await requirePermission("admin.roles");
+  const supabase = await createClient();
+  const [res, locations] = await Promise.all([
+    supabase
+      .from("pos_promos" as never)
+      .select(
+        "id, name, promo_type, buy_qty, get_qty, get_discount_pct, min_bill_total, discount_value, target_brand, target_category, location_id, starts_at, ends_at, is_active, created_at, updated_at",
+      )
+      .order("created_at", { ascending: false }),
+    listLocations(),
+  ]);
+  if (res.error) throw fromDbError(res.error);
+  const locMap = new Map(locations.map((l) => [l.id, l]));
+  return ((res.data ?? []) as unknown as RawPromoRow[]).map((row) => {
+    const loc = row.location_id ? locMap.get(row.location_id) : undefined;
+    return {
+      ...mapPromoRow(row),
+      locationCode: loc?.code ?? null,
+      locationName: loc?.name ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  });
+}
+
+export async function getAdminPosPromo(
+  id: string,
+): Promise<AdminPosPromo | null> {
+  await requirePermission("admin.roles");
+  const rows = await listAdminPosPromos();
+  return rows.find((r) => r.id === id) ?? null;
+}
+
+export async function createAdminPosPromo(input: CreatePosPromoInput) {
+  return runOperation("admin.pos_promo.create", async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "admin_create_pos_promo" as never,
+      {
+        p_name: input.name,
+        p_promo_type: input.promoType,
+        p_buy_qty: input.buyQty,
+        p_get_qty: input.getQty,
+        p_get_discount_pct: input.getDiscountPct,
+        p_min_bill_total: input.minBillTotal,
+        p_discount_value: input.discountValue,
+        p_target_brand: input.targetBrand ?? null,
+        p_target_category: input.targetCategory ?? null,
+        p_location_id: input.locationId ?? null,
+        p_starts_at: input.startsAt ?? null,
+        p_ends_at: input.endsAt ?? null,
+      } as never,
+    );
+    if (error) throw fromDbError(error);
+    return data as unknown as { id: string; name: string };
+  });
+}
+
+export async function updateAdminPosPromo(input: UpdatePosPromoInput) {
+  return runOperation("admin.pos_promo.update", async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "admin_update_pos_promo" as never,
+      {
+        p_id: input.promoId,
+        p_name: input.name,
+        p_promo_type: input.promoType,
+        p_buy_qty: input.buyQty,
+        p_get_qty: input.getQty,
+        p_get_discount_pct: input.getDiscountPct,
+        p_min_bill_total: input.minBillTotal,
+        p_discount_value: input.discountValue,
+        p_target_brand: input.targetBrand ?? null,
+        p_target_category: input.targetCategory ?? null,
+        p_location_id: input.locationId ?? null,
+        p_starts_at: input.startsAt ?? null,
+        p_ends_at: input.endsAt ?? null,
+        p_is_active: input.isActive,
+      } as never,
+    );
+    if (error) throw fromDbError(error);
+    return data as unknown as { id: string; name: string };
+  });
+}
+
+export type PosGiftCardRow = {
+  id: string;
+  code: string;
+  initialAmount: number;
+  balance: number;
+  issuedToName: string | null;
+  issuedToPhone: string | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export async function listAdminGiftCards(): Promise<PosGiftCardRow[]> {
+  await requirePermission("admin.roles");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("pos_gift_cards" as never)
+    .select(
+      "id, code, initial_amount, balance, issued_to_name, issued_to_phone, expires_at, is_active, created_at",
+    )
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) {
+    if (error.code === "42P01" || error.code === "PGRST205") return [];
+    throw fromDbError(error);
+  }
+  return (
+    (data ?? []) as unknown as {
+      id: string;
+      code: string;
+      initial_amount: number | string;
+      balance: number | string;
+      issued_to_name: string | null;
+      issued_to_phone: string | null;
+      expires_at: string | null;
+      is_active: boolean;
+      created_at: string;
+    }[]
+  ).map((r) => ({
+    id: r.id,
+    code: r.code,
+    initialAmount: Number(r.initial_amount),
+    balance: Number(r.balance),
+    issuedToName: r.issued_to_name,
+    issuedToPhone: r.issued_to_phone,
+    expiresAt: r.expires_at,
+    isActive: r.is_active,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function createAdminGiftCard(input: CreateGiftCardInput) {
+  return runOperation("admin.gift_card.create", async () => {
+    await requirePermission("admin.roles");
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "admin_create_gift_card" as never,
+      {
+        p_code: input.code ?? null,
+        p_initial_amount: input.initialAmount,
+        p_issued_to_name: input.issuedToName ?? null,
+        p_issued_to_phone: input.issuedToPhone ?? null,
+        p_expires_at: input.expiresAt ?? null,
+      } as never,
+    );
+    if (error) throw fromDbError(error);
+    return data as unknown as { id: string; code: string; balance: number };
+  });
+}
+
+export async function validatePosGiftCard(code: string): Promise<{
+  id: string;
+  code: string;
+  balance: number;
+  issuedToName: string | null;
+}> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(
+    "validate_pos_gift_card" as never,
+    { p_code: code } as never,
+  );
+  if (error) throw fromDbError(error);
+  const row = (data && typeof data === "object" ? data : {}) as Record<
+    string,
+    unknown
+  >;
+  return {
+    id: String(row.id ?? ""),
+    code: String(row.code ?? ""),
+    balance: Number(row.balance ?? 0),
+    issuedToName:
+      row.issued_to_name == null ? null : String(row.issued_to_name),
   };
 }

@@ -50,6 +50,7 @@ export type Viewer = {
   permissions: Capability[];
   locationCount: number;
   posKiosk: boolean;
+  unreadNotifications: number;
   managerElevation: {
     active: boolean;
     expiresAt: string | null;
@@ -70,6 +71,30 @@ function isCapability(value: string | undefined): value is Capability {
 export const getViewer = cache(async (): Promise<Viewer> => {
   const user = await requireUser();
   const supabase = await createClient();
+
+  const fastRes = await supabase.rpc("get_viewer_context" as never);
+  if (!fastRes.error && fastRes.data && typeof fastRes.data === "object") {
+    const ctx = fastRes.data as {
+      permissions?: string[];
+      location_count?: number;
+      pos_kiosk?: boolean;
+      unread_notifications?: number;
+      manager_elevation?: {
+        active?: boolean;
+        expires_at?: string | null;
+      };
+    };
+    return {
+      permissions: (ctx.permissions ?? []).filter(isCapability).sort(),
+      locationCount: Number(ctx.location_count ?? 0),
+      posKiosk: Boolean(ctx.pos_kiosk),
+      unreadNotifications: Number(ctx.unread_notifications ?? 0),
+      managerElevation: {
+        active: Boolean(ctx.manager_elevation?.active),
+        expiresAt: ctx.manager_elevation?.expires_at ?? null,
+      },
+    };
+  }
 
   const [roleRows, permissionRows, locations, profileRow, elevationRow] =
     await Promise.all([
@@ -130,6 +155,7 @@ export const getViewer = cache(async (): Promise<Viewer> => {
     permissions,
     locationCount: locations.filter((location) => !location.is_system).length,
     posKiosk,
+    unreadNotifications: 0,
     managerElevation: {
       active: Boolean(elevationData?.active),
       expiresAt: elevationData?.expires_at ?? null,

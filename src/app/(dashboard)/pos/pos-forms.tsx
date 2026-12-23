@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   cashMovementAction,
   closeShiftAction,
@@ -141,6 +141,8 @@ export function CashMovementForm({ shiftId }: { shiftId: string }) {
   );
 }
 
+const DENOMINATIONS = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
+
 export function CloseShiftForm({
   shiftId,
   expectedCash,
@@ -152,28 +154,151 @@ export function CloseShiftForm({
     closeShiftAction,
     initialState,
   );
+  const [useDenoms, setUseDenoms] = useState(true);
+  const [counts, setCounts] = useState<Record<number, number>>({});
+  const [manualCash, setManualCash] = useState(expectedCash.toFixed(2));
+  const [noteInput, setNoteInput] = useState("");
+
+  const denomTotal = DENOMINATIONS.reduce(
+    (sum, d) => sum + d * (counts[d] ?? 0),
+    0,
+  );
+  const countedCash = useDenoms ? denomTotal : Number(manualCash) || 0;
+  const variance = Math.round((countedCash - expectedCash) * 100) / 100;
+
+  const denomSummary = DENOMINATIONS.filter((d) => (counts[d] ?? 0) > 0)
+    .map((d) => `${d}x${counts[d]}`)
+    .join(", ");
+  const finalNotes =
+    useDenoms && denomSummary
+      ? noteInput.trim()
+        ? `${noteInput.trim()} [Cash: ${denomSummary}]`.slice(0, 300)
+        : `[Cash: ${denomSummary}]`.slice(0, 300)
+      : noteInput.trim();
 
   return (
     <form action={action} className="space-y-4 px-4 py-4 sm:px-5">
       <input type="hidden" name="shiftId" value={shiftId} />
-      <Field label="Cash counted in drawer" htmlFor="counted-cash">
-        <input
-          id="counted-cash"
-          name="countedCash"
-          type="number"
-          min={0}
-          step="0.01"
-          required
-          inputMode="decimal"
-          defaultValue={expectedCash.toFixed(2)}
-          className={inputClass}
-        />
-      </Field>
+      <input type="hidden" name="countedCash" value={countedCash.toFixed(2)} />
+      <input type="hidden" name="notes" value={finalNotes} />
+
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] font-medium">Counting mode</span>
+        <div className="border-border bg-surface-muted inline-flex rounded-md border p-0.5 text-[11.5px] font-medium">
+          <button
+            type="button"
+            onClick={() => setUseDenoms(true)}
+            className={`rounded px-2.5 py-1 ${
+              useDenoms
+                ? "bg-surface text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Notes &amp; coins
+          </button>
+          <button
+            type="button"
+            onClick={() => setUseDenoms(false)}
+            className={`rounded px-2.5 py-1 ${
+              !useDenoms
+                ? "bg-surface text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Total amount
+          </button>
+        </div>
+      </div>
+
+      {useDenoms ? (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {DENOMINATIONS.map((denom) => {
+              const qty = counts[denom] ?? 0;
+              return (
+                <div
+                  key={denom}
+                  className="border-border bg-muted/20 rounded-md border p-2"
+                >
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span className="font-semibold">₹{denom}</span>
+                    {qty > 0 ? (
+                      <span className="text-muted-foreground tabular-nums">
+                        ₹{(denom * qty).toLocaleString("en-IN")}
+                      </span>
+                    ) : null}
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    inputMode="numeric"
+                    value={qty === 0 ? "" : qty}
+                    placeholder="0"
+                    aria-label={`Count of ₹${denom}`}
+                    onChange={(e) => {
+                      const val = Math.max(
+                        0,
+                        Math.trunc(Number(e.target.value) || 0),
+                      );
+                      setCounts((prev) => ({ ...prev, [denom]: val }));
+                    }}
+                    className={`${inputClass} mt-1 h-8 text-right text-[12.5px] tabular-nums`}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="border-border bg-surface-muted/50 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-[12.5px]">
+            <span>
+              Counted:{" "}
+              <strong className="tabular-nums">
+                ₹
+                {countedCash.toLocaleString("en-IN", {
+                  minimumFractionDigits: 2,
+                })}
+              </strong>
+            </span>
+            <span
+              className={
+                Math.abs(variance) < 0.01
+                  ? "text-success font-medium"
+                  : variance < 0
+                    ? "text-danger font-medium"
+                    : "text-warning font-medium"
+              }
+            >
+              {Math.abs(variance) < 0.01
+                ? "Exact match"
+                : variance < 0
+                  ? `Short by ₹${Math.abs(variance).toFixed(2)}`
+                  : `Over by ₹${variance.toFixed(2)}`}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <Field label="Cash counted in drawer" htmlFor="counted-cash">
+          <input
+            id="counted-cash"
+            type="number"
+            min={0}
+            step="0.01"
+            required
+            inputMode="decimal"
+            value={manualCash}
+            onChange={(e) => setManualCash(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+      )}
+
       <Field label="Notes (optional)" htmlFor="close-notes">
         <input
           id="close-notes"
-          name="notes"
-          maxLength={300}
+          maxLength={220}
+          value={noteInput}
+          onChange={(e) => setNoteInput(e.target.value)}
           placeholder="Explain any variance"
           className={inputClass}
         />

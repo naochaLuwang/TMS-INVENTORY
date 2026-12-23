@@ -116,6 +116,23 @@ export default async function AdjustmentDetailPage({
         </div>
       </div>
 
+      {adjustment.proofImagePath ? (
+        <Panel>
+          <PanelHeader
+            title="Damage / breakage photo proof"
+            description="Attached when this adjustment was submitted."
+          />
+          <div className="border-border border-t p-4 sm:p-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/v1/stock/damage-proof?path=${encodeURIComponent(adjustment.proofImagePath)}`}
+              alt="Damage proof"
+              className="border-border max-h-80 rounded-lg border object-contain"
+            />
+          </div>
+        </Panel>
+      ) : null}
+
       <Panel>
         <PanelHeader
           title="Lines"

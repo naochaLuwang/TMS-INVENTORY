@@ -26,22 +26,27 @@ export function StaffForm({
   roles,
   locations,
   staff,
+  canAssignOwner = false,
 }: {
   roles: StaffRole[];
   locations: StaffLocation[];
   staff?: StaffRow;
+  canAssignOwner?: boolean;
 }) {
   const isEdit = Boolean(staff);
   const [state, formAction, pending] = useActionState(
     isEdit ? updateStaffAction : createStaffAction,
     initialState,
   );
-  const [accountType, setAccountType] = useState<"admin" | "user">(() => {
-    if (!staff) return "user";
-    return staff.roles.some((role) => role.code === "super_admin")
-      ? "admin"
-      : "user";
-  });
+  const [accountType, setAccountType] = useState<"owner" | "admin" | "user">(
+    () => {
+      if (!staff) return "user";
+      if (staff.roles.some((role) => role.code === "owner")) return "owner";
+      return staff.roles.some((role) => role.code === "super_admin")
+        ? "admin"
+        : "user";
+    },
+  );
   const [showPassword, setShowPassword] = useState(false);
 
   const currentRole =
@@ -58,9 +63,11 @@ export function StaffForm({
           label="Account type"
           htmlFor="accountType"
           hint={
-            accountType === "admin"
-              ? "Admins can open this console and manage every location."
-              : "Users get one operational role and the locations you assign."
+            accountType === "owner"
+              ? "Owners have full ownership across every branch and can assign other owners."
+              : accountType === "admin"
+                ? "Admins can open this console and manage every location."
+                : "Users get one operational role and the locations you assign."
           }
         >
           <select
@@ -69,11 +76,12 @@ export function StaffForm({
             className={selectClass}
             value={accountType}
             onChange={(event) =>
-              setAccountType(event.target.value as "admin" | "user")
+              setAccountType(event.target.value as "owner" | "admin" | "user")
             }
           >
             <option value="user">User</option>
             <option value="admin">Admin</option>
+            {canAssignOwner ? <option value="owner">Owner</option> : null}
           </select>
         </Field>
 

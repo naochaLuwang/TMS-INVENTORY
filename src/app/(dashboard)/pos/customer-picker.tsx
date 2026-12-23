@@ -10,10 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { Check, Search, UserPlus, X } from "lucide-react";
-import {
-  lookupCustomerByMemberCodeAction,
-  searchCustomersAction,
-} from "@/modules/pos/actions";
+import { lookupCustomerByMemberCodeAction } from "@/modules/pos/actions";
 import type { PosCustomer } from "@/modules/pos/server";
 import {
   inputClass,
@@ -66,34 +63,114 @@ export function CustomerPicker({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string>();
   const requestIdRef = useRef(0);
+  const debounceRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const preloadedRef = useRef<{
+    rows: PosCustomer[];
+    truncated: boolean;
+    ready: boolean;
+  }>({ rows: [], truncated: true, ready: false });
 
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newGstin, setNewGstin] = useState("");
   const [formError, setFormError] = useState<string>();
 
-  async function runSearch(text: string) {
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/v1/pos/customers/search?preload=1")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { rows?: PosCustomer[]; truncated?: boolean } | null) => {
+        if (cancelled || !data?.rows) return;
+        preloadedRef.current = {
+          rows: data.rows,
+          truncated: Boolean(data.truncated),
+          ready: true,
+        };
+      })
+      .catch(() => {
+        // Fallback to on-demand search if preload fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function filterLocal(clean: string): PosCustomer[] {
+    const q = clean.toLowerCase();
+    const out: PosCustomer[] = [];
+    for (const c of preloadedRef.current.rows) {
+      if (
+        c.name.toLowerCase().includes(q) ||
+        (c.phone && c.phone.toLowerCase().includes(q)) ||
+        (c.email && c.email.toLowerCase().includes(q)) ||
+        (c.memberCode && c.memberCode.toLowerCase().includes(q))
+      ) {
+        out.push(c);
+        if (out.length >= 20) break;
+      }
+    }
+    return out;
+  }
+
+  function runSearch(text: string) {
     const clean = text.trim();
     const requestId = ++requestIdRef.current;
+
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    abortRef.current?.abort();
+
     if (!clean) {
       setRows([]);
       setSearching(false);
       setSearchError(undefined);
       return;
     }
-    setSearching(true);
+
     setSearchError(undefined);
-    const result = await searchCustomersAction({
-      locationId,
-      query: clean,
-    });
-    if (requestIdRef.current !== requestId) return;
-    setSearching(false);
-    if (result.error) {
-      setSearchError(result.error);
-      return;
+
+    if (preloadedRef.current.ready) {
+      const localMatches = filterLocal(clean);
+      setRows(localMatches);
+      // If all customers fit in memory and we already matched (or query is < 2 chars), skip network.
+      if (
+        (!preloadedRef.current.truncated && localMatches.length > 0) ||
+        clean.length < 2
+      ) {
+        setSearching(false);
+        return;
+      }
     }
-    setRows(result.rows);
+
+    setSearching(true);
+    debounceRef.current = window.setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        const res = await fetch(
+          `/api/v1/pos/customers/search?loc=${encodeURIComponent(locationId)}&q=${encodeURIComponent(clean)}`,
+          { signal: controller.signal },
+        );
+        if (requestIdRef.current !== requestId) return;
+        if (!res.ok) {
+          setSearching(false);
+          setSearchError("Customer search failed.");
+          return;
+        }
+        const data = (await res.json()) as { rows?: PosCustomer[] };
+        if (requestIdRef.current !== requestId) return;
+        setSearching(false);
+        setRows(data.rows ?? []);
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        if (requestIdRef.current !== requestId) return;
+        setSearching(false);
+        setSearchError("Customer search failed.");
+      }
+    }, 180);
   }
 
   useEffect(() => {

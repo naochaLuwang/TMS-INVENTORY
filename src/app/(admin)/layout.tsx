@@ -2,9 +2,11 @@ import Link from "next/link";
 import {
   ArrowLeft,
   BadgeCheck,
+  Gift,
   LogOut,
   MapPin,
   ScanLine,
+  Sparkles,
   TicketPercent,
   Users,
 } from "lucide-react";
@@ -58,6 +60,20 @@ export default async function AdminLayout({
           >
             <TicketPercent className="size-4" aria-hidden />
             POS coupons
+          </Link>
+          <Link
+            href="/admin/promos"
+            className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
+          >
+            <Sparkles className="size-4" aria-hidden />
+            Auto-promos
+          </Link>
+          <Link
+            href="/admin/gift-cards"
+            className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
+          >
+            <Gift className="size-4" aria-hidden />
+            Gift cards
           </Link>
           <Link
             href="/locations"

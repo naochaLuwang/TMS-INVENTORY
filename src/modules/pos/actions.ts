@@ -12,7 +12,9 @@ import { safePushOnlineStock } from "@/modules/integrations/online-stock-sync";
 import {
   closePosShift,
   completeSale,
+  createAdminGiftCard,
   createAdminPosCoupon,
+  createAdminPosPromo,
   createAdminPosStation,
   createAdminSalesAssociate,
   createPosCustomer,
@@ -28,10 +30,12 @@ import {
   syncOnlineCustomersToPos,
   unlockPosStation,
   updateAdminPosCoupon,
+  updateAdminPosPromo,
   updateAdminPosStation,
   updateAdminSalesAssociate,
   updatePosCustomer,
   validatePosCoupon,
+  validatePosGiftCard,
   verifyPosMcoinsPin,
   verifyPosWalletBarcode,
   verifySalesAssociatePin,
@@ -49,7 +53,9 @@ import {
   cashMovementSchema,
   closeShiftSchema,
   completeSaleSchema,
+  createGiftCardSchema,
   createPosCouponSchema,
+  createPosPromoSchema,
   createSalesAssociateSchema,
   createStationSchema,
   customerSearchSchema,
@@ -58,6 +64,7 @@ import {
   returnSaleSchema,
   unlockStationSchema,
   updatePosCouponSchema,
+  updatePosPromoSchema,
   updateSalesAssociateSchema,
   updateStationSchema,
   validatePosCouponSchema,
@@ -671,5 +678,80 @@ export async function adminUpdateSaleAction(input: {
   } catch (error) {
     const err = toActionError(error);
     return { ok: false, error: err.error ?? "Could not update sale." };
+  }
+}
+
+export async function createPosPromoAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = createPosPromoSchema.safeParse(parse(formData));
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid promo." };
+  }
+  try {
+    await createAdminPosPromo(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+  revalidatePath("/admin/promos");
+  revalidatePath("/pos");
+  redirect("/admin/promos");
+}
+
+export async function updatePosPromoAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = updatePosPromoSchema.safeParse(parse(formData));
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid promo." };
+  }
+  try {
+    await updateAdminPosPromo(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+  revalidatePath("/admin/promos");
+  revalidatePath("/pos");
+  redirect("/admin/promos");
+}
+
+export async function createGiftCardAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = createGiftCardSchema.safeParse(parse(formData));
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid gift card." };
+  }
+  try {
+    await createAdminGiftCard(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+  revalidatePath("/admin/gift-cards");
+  return { ok: true };
+}
+
+export async function validatePosGiftCardAction(code: string): Promise<
+  | {
+      ok: true;
+      giftCard: {
+        id: string;
+        code: string;
+        balance: number;
+        issuedToName: string | null;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    await requireCapability("pos.sell");
+    const giftCard = await validatePosGiftCard(code);
+    return { ok: true, giftCard };
+  } catch (error) {
+    const err = toActionError(error);
+    return { ok: false, error: err.error ?? "Invalid gift card." };
   }
 }

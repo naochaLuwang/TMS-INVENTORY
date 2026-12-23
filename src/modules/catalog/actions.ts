@@ -7,22 +7,28 @@ import { toActionError } from "@/lib/errors/app-error";
 import {
   addBarcode,
   addBatch,
+  bulkSetCatalogPresetDiscount,
   createCatalogItem,
   importCatalogItems,
+  mergeCatalogCategory,
   setCatalogPresetDiscount,
   setCatalogStatus,
   updateBatchPrice,
   updateCatalogItem,
+  upsertCatalogCategory,
   type ImportResult,
 } from "./server";
 import {
   barcodeSchema,
   batchSchema,
+  bulkSetCatalogPresetDiscountSchema,
   catalogItemSchema,
   catalogStatusSchema,
+  mergeCategorySchema,
   setCatalogPresetDiscountSchema,
   updateBatchPriceSchema,
   updateCatalogItemSchema,
+  upsertCategorySchema,
 } from "./schemas";
 
 export type FormState = {
@@ -114,6 +120,98 @@ export async function setCatalogPresetDiscountAction(
   revalidatePath("/catalogue");
   revalidatePath("/pos");
   return { ok: true };
+}
+
+export async function quickSetCatalogPresetDiscountAction(input: {
+  entity: "brand" | "category" | "product" | "variant";
+  id: string;
+  presetDiscountPercent: number | null;
+}): Promise<FormState> {
+  const parsed = setCatalogPresetDiscountSchema.safeParse({
+    entity: input.entity,
+    id: input.id,
+    presetDiscountPercent:
+      input.presetDiscountPercent == null
+        ? ""
+        : String(input.presetDiscountPercent),
+  });
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+  try {
+    await setCatalogPresetDiscount(parsed.data, crypto.randomUUID());
+  } catch (error) {
+    return toActionError(error);
+  }
+  revalidatePath("/catalogue/presets");
+  revalidatePath("/catalogue");
+  revalidatePath("/pos");
+  return { ok: true };
+}
+
+export async function bulkSetCatalogPresetDiscountAction(input: {
+  entity: "brand" | "category" | "product" | "variant";
+  ids: string[];
+  presetDiscountPercent: number | null;
+}): Promise<{ ok?: boolean; updated?: number; error?: string }> {
+  const parsed = bulkSetCatalogPresetDiscountSchema.safeParse({
+    entity: input.entity,
+    ids: input.ids,
+    presetDiscountPercent:
+      input.presetDiscountPercent == null
+        ? ""
+        : String(input.presetDiscountPercent),
+  });
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+  try {
+    const res = await bulkSetCatalogPresetDiscount(parsed.data);
+    revalidatePath("/catalogue/presets");
+    revalidatePath("/catalogue");
+    revalidatePath("/pos");
+    return { ok: true, updated: res.updated };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function upsertCategoryAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = upsertCategorySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+  try {
+    await upsertCatalogCategory(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+  revalidatePath("/catalogue/categories");
+  revalidatePath("/catalogue/presets");
+  revalidatePath("/catalogue");
+  return { ok: true };
+}
+
+export async function mergeCategoryAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<{ ok?: boolean; moved?: number; error?: string }> {
+  const parsed = mergeCategorySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+  try {
+    const res = await mergeCatalogCategory(parsed.data);
+    revalidatePath("/catalogue/categories");
+    revalidatePath("/catalogue/presets");
+    revalidatePath("/catalogue");
+    return { ok: true, moved: res.moved_products };
+  } catch (error) {
+    return toActionError(error);
+  }
 }
 
 export async function addBarcodeAction(

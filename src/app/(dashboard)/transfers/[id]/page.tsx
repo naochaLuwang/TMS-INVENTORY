@@ -179,6 +179,12 @@ export default async function TransferDetailPage({
                 >
                   Print challan
                 </Link>
+                <Link
+                  href={`/transfers/${transfer.id}/carton-labels`}
+                  className={secondaryButtonClass}
+                >
+                  Carton labels
+                </Link>
 
                 {transfer.status === "draft" && capabilities.canExecute ? (
                   <>

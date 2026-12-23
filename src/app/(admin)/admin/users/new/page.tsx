@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth/session";
 import Link from "next/link";
 import { StaffForm } from "../staff-form";
 import {
+  isCurrentViewerOwner,
   listAssignableLocations,
   listRoleMatrix,
   listStaffRoles,
@@ -13,10 +14,11 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 
 export default async function NewStaffPage() {
   await requireAdmin();
-  const [roles, locations, matrix] = await Promise.all([
+  const [roles, locations, matrix, canAssignOwner] = await Promise.all([
     listStaffRoles(),
     listAssignableLocations(),
     listRoleMatrix(),
+    isCurrentViewerOwner(),
   ]);
 
   return (
@@ -37,7 +39,11 @@ export default async function NewStaffPage() {
       <Panel>
         <PanelHeader title="Account details" />
         <div className="px-4 py-4 sm:px-5">
-          <StaffForm roles={roles} locations={locations} />
+          <StaffForm
+            roles={roles}
+            locations={locations}
+            canAssignOwner={canAssignOwner}
+          />
         </div>
       </Panel>
 

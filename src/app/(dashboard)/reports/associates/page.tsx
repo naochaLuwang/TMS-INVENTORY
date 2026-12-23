@@ -46,25 +46,70 @@ const associateColumns: Column<AssociatePerformanceRow>[] = [
     cell: (row) => formatMoney(row.avgBill),
   },
   {
-    key: "discounts",
-    header: "Discounts",
+    key: "returns",
+    header: "Returns",
     align: "right",
     cell: (row) =>
-      row.discountTotal > 0 ? (
-        <span className="text-muted-foreground">
-          {formatMoney(row.discountTotal)}
-        </span>
+      row.returnsTotal > 0 ? (
+        <span className="text-danger">{formatMoney(row.returnsTotal)}</span>
       ) : (
         <span className="text-muted-foreground">—</span>
       ),
   },
   {
     key: "sales",
-    header: "Sales",
+    header: "Net sales",
     align: "right",
     cell: (row) => (
-      <span className="font-semibold">{formatMoney(row.grossSales)}</span>
+      <span className="font-semibold">{formatMoney(row.netSales)}</span>
     ),
+  },
+  {
+    key: "target",
+    header: "Target",
+    align: "right",
+    cell: (row) =>
+      row.monthlyTarget > 0 ? (
+        <div className="space-y-1 text-right">
+          <div className="text-[12.5px] font-medium tabular-nums">
+            {row.targetPct ?? 0}%{" "}
+            <span className="text-muted-foreground font-normal">
+              of {formatMoney(row.monthlyTarget)}
+            </span>
+          </div>
+          <div className="bg-muted ml-auto h-1.5 w-24 overflow-hidden rounded-full">
+            <div
+              className={
+                (row.targetPct ?? 0) >= 100
+                  ? "bg-success h-full rounded-full"
+                  : "bg-accent h-full rounded-full"
+              }
+              style={{ width: `${Math.min(100, row.targetPct ?? 0)}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      ),
+  },
+  {
+    key: "commission",
+    header: "Commission",
+    align: "right",
+    cell: (row) =>
+      row.commissionRatePct > 0 || row.commissionEarned > 0 ? (
+        <div className="text-right">
+          <div className="text-success font-semibold tabular-nums">
+            {formatMoney(row.commissionEarned)}
+          </div>
+          <div className="text-muted-foreground text-[11px] tabular-nums">
+            {row.commissionRatePct}%
+            {row.bonusEarned ? ` + ${row.bonusRatePct}% bonus` : ""}
+          </div>
+        </div>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      ),
   },
 ];
 

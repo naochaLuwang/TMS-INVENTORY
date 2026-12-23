@@ -17,7 +17,8 @@ type ReportExportKey =
   | "associates"
   | "dues"
   | "transfers"
-  | "conversions";
+  | "conversions"
+  | "margins";
 
 type ReportItem = {
   href: string;
@@ -79,6 +80,27 @@ export default async function ReportsPage() {
 
   const salesReports: ReportItem[] = canReadSales
     ? [
+        {
+          href: "/reports/eod",
+          title: "End-of-day owner digest",
+          hint: "Daily branch summary, tenders, cash variance & WhatsApp text",
+        },
+        {
+          href: "/reports/margins",
+          title: "Gross margin & profitability",
+          hint: "Net revenue vs COGS and margin % by brand, category or branch",
+          exportKey: "margins",
+        },
+        {
+          href: "/reports/peak-hours",
+          title: "Peak-hour sales heatmap",
+          hint: "Busiest hours & days of the week for shift planning",
+        },
+        {
+          href: "/reports/anomalies",
+          title: "Shrinkage & anomaly radar",
+          hint: "High void/discount rates, cash variances & negative adjustments",
+        },
         {
           href: "/reports/sales",
           title: "Sales summary",

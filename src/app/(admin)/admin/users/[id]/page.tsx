@@ -5,6 +5,7 @@ import { StaffForm } from "../staff-form";
 import {
   getStaff,
   isConsoleManaged,
+  isCurrentViewerOwner,
   listAssignableLocations,
   listRoleMatrix,
   listStaffRoles,
@@ -24,11 +25,15 @@ export default async function EditStaffPage({
   const staff = await getStaff(id);
   if (!staff) notFound();
 
-  const [roles, locations, matrix] = await Promise.all([
+  const [roles, locations, matrix, canAssignOwner] = await Promise.all([
     listStaffRoles(),
     listAssignableLocations(),
     listRoleMatrix(),
+    isCurrentViewerOwner(),
   ]);
+  const locked =
+    isConsoleManaged(staff) ||
+    (staff.roles.some((r) => r.code === "owner") && !canAssignOwner);
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -47,14 +52,19 @@ export default async function EditStaffPage({
 
       <Panel>
         <PanelHeader title="Access" />
-        {isConsoleManaged(staff) ? (
+        {locked ? (
           <p className="text-muted-foreground px-4 py-5 text-[12.5px] sm:px-5">
-            Owner and multi-role accounts are managed in SQL. This console only
-            edits single-role users and admins.
+            Multi-role accounts (and Owner accounts for non-owners) are managed
+            outside this console.
           </p>
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            <StaffForm roles={roles} locations={locations} staff={staff} />
+            <StaffForm
+              roles={roles}
+              locations={locations}
+              staff={staff}
+              canAssignOwner={canAssignOwner}
+            />
           </div>
         )}
       </Panel>

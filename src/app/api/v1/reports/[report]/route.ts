@@ -6,6 +6,7 @@ import {
   getAssociateCouponReport,
   getConversionReport,
   getDuesAgingReport,
+  getGrossMarginReport,
   getGstReport,
   getGstr1ExportData,
   getItemQuantityByLocationReport,
@@ -25,6 +26,7 @@ import {
   ASSOCIATE_REPORT_COLUMNS,
   CONVERSION_REPORT_COLUMNS,
   DUES_AGING_COLUMNS,
+  GROSS_MARGIN_COLUMNS,
   GST_REPORT_COLUMNS,
   LOYALTY_REPORT_COLUMNS,
   movementExportRows,
@@ -512,6 +514,46 @@ export async function GET(
         "Associates",
         ASSOCIATE_REPORT_COLUMNS,
         data.associates,
+      );
+    }
+
+    if (report === "margins") {
+      const viewer = await getViewer();
+      if (
+        !canAny(viewer, ["inventory.read"]) ||
+        !canAny(viewer, ["pos.read", "pos.sell"])
+      ) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      const parsed = salesReportQuerySchema.safeParse(search);
+      if (!parsed.success) {
+        return validationError(parsed.error.issues[0]?.message);
+      }
+      const range = resolveReportWindow({
+        range: search.range,
+        from: search.from,
+        to: search.to,
+      });
+      const groupBy =
+        search.group === "category" || search.group === "branch"
+          ? search.group
+          : "brand";
+      const fileSlug =
+        range.mode === "custom"
+          ? `${range.startDay}-to-${range.endDay}`
+          : range.rangeKey;
+      const data = await getGrossMarginReport({
+        fromIso: range.fromIso,
+        toIso: range.toIso,
+        locationId: parsed.data.loc,
+        groupBy,
+      });
+      return download(
+        format,
+        `margins-${groupBy}-${fileSlug}`,
+        "Gross margin",
+        GROSS_MARGIN_COLUMNS,
+        data.rows,
       );
     }
 

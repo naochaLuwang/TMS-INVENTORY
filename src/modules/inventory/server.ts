@@ -249,6 +249,55 @@ export async function listBalances(
   return { rows, truncated: rows.length >= BALANCE_READ_LIMIT };
 }
 
+export async function listSellableStockSummary(
+  locationId?: string | null,
+): Promise<{
+  byLocVariant: Record<string, number>;
+  byVariant: Record<string, { onHand: number; reserved: number }>;
+  truncated: boolean;
+}> {
+  const supabase = await createClient();
+  const byLocVariant: Record<string, number> = {};
+  const byVariant: Record<string, { onHand: number; reserved: number }> = {};
+  let fetchedCount = 0;
+
+  for (let from = 0; from < BALANCE_READ_LIMIT; from += BALANCE_PAGE_SIZE) {
+    const to = Math.min(from + BALANCE_PAGE_SIZE, BALANCE_READ_LIMIT) - 1;
+    let query = supabase
+      .from("inventory_balances")
+      .select("location_id, variant_id, on_hand_qty, reserved_qty")
+      .eq("classification", "sellable")
+      .gt("on_hand_qty", 0)
+      .order("id")
+      .range(from, to);
+    if (locationId) {
+      query = query.eq("location_id", locationId);
+    }
+    const { data, error } = await query;
+    if (error) throw fromDbError(error);
+
+    const page = data ?? [];
+    fetchedCount += page.length;
+    for (const row of page) {
+      const locKey = `${row.location_id}:${row.variant_id}`;
+      byLocVariant[locKey] =
+        (byLocVariant[locKey] ?? 0) + Number(row.on_hand_qty ?? 0);
+
+      const cur = byVariant[row.variant_id] ?? { onHand: 0, reserved: 0 };
+      cur.onHand += Number(row.on_hand_qty ?? 0);
+      cur.reserved += Number(row.reserved_qty ?? 0);
+      byVariant[row.variant_id] = cur;
+    }
+    if (page.length < to - from + 1) break;
+  }
+
+  return {
+    byLocVariant,
+    byVariant,
+    truncated: fetchedCount >= BALANCE_READ_LIMIT,
+  };
+}
+
 export type StockSummary = {
   unitsOnHand: number;
   unitsReserved: number;
@@ -580,6 +629,7 @@ export type AdjustmentRow = {
   locationCode: string;
   reason: string;
   referenceNo: string | null;
+  proofImagePath: string | null;
   requestedByName: string;
   submittedAt: string;
   approvedAt: string | null;
@@ -612,6 +662,7 @@ type AdjustmentDbRow = {
   location_id: string;
   reason: string;
   reference_no: string | null;
+  proof_image_path?: string | null;
   submitted_at: string;
   approved_at: string | null;
   rejected_at: string | null;
@@ -639,6 +690,7 @@ function mapAdjustment(row: AdjustmentDbRow): AdjustmentRow {
     locationCode: location?.code ?? "",
     reason: row.reason,
     referenceNo: row.reference_no,
+    proofImagePath: row.proof_image_path ?? null,
     requestedByName: profile?.full_name ?? profile?.email ?? "—",
     submittedAt: row.submitted_at,
     approvedAt: row.approved_at,
@@ -665,11 +717,23 @@ export async function getAdjustment(
   id: string,
 ): Promise<AdjustmentDetail | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("stock_adjustments")
-    .select(adjustmentSelect)
+    .select(
+      `id, adjustment_no, status, location_id, reason, reference_no, proof_image_path, submitted_at, approved_at, rejected_at, rejected_reason, locations(name, code), requested_by_profile:profiles!stock_adjustments_requested_by_fkey(full_name, email), lines:stock_adjustment_items(qty_delta)`,
+    )
     .eq("id", id)
     .maybeSingle();
+
+  if (error?.code === "42703" || error?.code === "PGRST204") {
+    const fb = await supabase
+      .from("stock_adjustments")
+      .select(adjustmentSelect)
+      .eq("id", id)
+      .maybeSingle();
+    data = fb.data as unknown as typeof data;
+    error = fb.error;
+  }
 
   if (error) throw fromDbError(error);
   if (!data) return null;
@@ -741,11 +805,21 @@ export async function createAdjustment(
     });
 
     if (error) throw fromDbError(error);
-    return data as unknown as {
+    const res = data as unknown as {
       adjustment_id: string;
       adjustment_no: string;
       status: string;
     };
+    if ("proofImagePath" in input && input.proofImagePath) {
+      await supabase.rpc(
+        "set_stock_adjustment_proof" as never,
+        {
+          p_adjustment_id: res.adjustment_id,
+          p_proof_path: input.proofImagePath,
+        } as never,
+      );
+    }
+    return res;
   });
 }
 
@@ -964,6 +1038,7 @@ export type CountRow = {
   locationName: string;
   locationCode: string;
   notes: string | null;
+  isBlind: boolean;
   startedByName: string;
   startedAt: string;
   submittedAt: string | null;
@@ -985,7 +1060,7 @@ export type CountItem = {
 export type CountDetail = CountRow & { items: CountItem[] };
 
 const countSelect =
-  "id, count_no, status, location_id, notes, started_at, submitted_at, approved_at, cancelled_reason, adjustment_id, locations(name, code), starter:profiles!stock_count_sessions_started_by_fkey(full_name, email)";
+  "id, count_no, status, location_id, notes, is_blind, started_at, submitted_at, approved_at, cancelled_reason, adjustment_id, locations(name, code), starter:profiles!stock_count_sessions_started_by_fkey(full_name, email)";
 
 type CountDbRow = {
   id: string;
@@ -993,6 +1068,7 @@ type CountDbRow = {
   status: CountStatus;
   location_id: string;
   notes: string | null;
+  is_blind?: boolean;
   started_at: string;
   submitted_at: string | null;
   approved_at: string | null;
@@ -1014,6 +1090,7 @@ function mapCount(row: CountDbRow): CountRow {
     locationName: location?.name ?? "",
     locationCode: location?.code ?? "",
     notes: row.notes,
+    isBlind: Boolean(row.is_blind),
     startedByName: starter?.full_name ?? starter?.email ?? "—",
     startedAt: row.started_at,
     submittedAt: row.submitted_at,
@@ -1023,13 +1100,26 @@ function mapCount(row: CountDbRow): CountRow {
   };
 }
 
+const countSelectFallback =
+  "id, count_no, status, location_id, notes, started_at, submitted_at, approved_at, cancelled_reason, adjustment_id, locations(name, code), starter:profiles!stock_count_sessions_started_by_fkey(full_name, email)";
+
 export async function listCounts(): Promise<CountRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("stock_count_sessions")
     .select(countSelect)
     .order("started_at", { ascending: false })
     .limit(100);
+
+  if (error?.code === "42703" || error?.code === "PGRST204") {
+    const fb = await supabase
+      .from("stock_count_sessions")
+      .select(countSelectFallback)
+      .order("started_at", { ascending: false })
+      .limit(100);
+    data = fb.data as unknown as typeof data;
+    error = fb.error;
+  }
 
   if (error) throw fromDbError(error);
   return (data ?? []).map((row) => mapCount(row as CountDbRow));
@@ -1037,11 +1127,21 @@ export async function listCounts(): Promise<CountRow[]> {
 
 export async function getCount(id: string): Promise<CountDetail | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("stock_count_sessions")
     .select(countSelect)
     .eq("id", id)
     .maybeSingle();
+
+  if (error?.code === "42703" || error?.code === "PGRST204") {
+    const fb = await supabase
+      .from("stock_count_sessions")
+      .select(countSelectFallback)
+      .eq("id", id)
+      .maybeSingle();
+    data = fb.data as unknown as typeof data;
+    error = fb.error;
+  }
 
   if (error) throw fromDbError(error);
   if (!data) return null;
@@ -1087,7 +1187,22 @@ export async function startCount(
       p_location_id: input.locationId,
       p_notes: (input.notes ?? null) as unknown as string,
       p_idempotency_key: idempotencyKey,
-    });
+      p_is_blind: input.isBlind,
+    } as never);
+
+    if (error?.code === "PGRST202" && !input.isBlind) {
+      const fallback = await supabase.rpc("start_stock_count", {
+        p_location_id: input.locationId,
+        p_notes: (input.notes ?? null) as unknown as string,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (fallback.error) throw fromDbError(fallback.error);
+      return fallback.data as unknown as {
+        session_id: string;
+        count_no: string;
+        line_count: number;
+      };
+    }
 
     if (error) throw fromDbError(error);
     return data as unknown as {
@@ -1282,5 +1397,64 @@ export async function postTransfer(
 
     if (error) throw fromDbError(error);
     return data;
+  });
+}
+
+export type StorageBinRow = {
+  id: string;
+  locationId: string;
+  locationCode: string;
+  locationName: string;
+  code: string;
+  name: string | null;
+  isActive: boolean;
+};
+
+export async function listStorageBins(
+  locationId?: string | null,
+): Promise<StorageBinRow[]> {
+  const supabase = await createClient();
+  let query = supabase
+    .from("storage_bins")
+    .select("id, location_id, code, name, is_active, locations(code, name)")
+    .order("code", { ascending: true });
+  if (locationId) {
+    query = query.eq("location_id", locationId);
+  }
+  const { data, error } = await query;
+  if (error) throw fromDbError(error);
+  return (data ?? []).map((row) => {
+    const loc = one(row.locations as Nested<{ code: string; name: string }>);
+    return {
+      id: row.id,
+      locationId: row.location_id,
+      locationCode: loc?.code ?? "",
+      locationName: loc?.name ?? "",
+      code: row.code,
+      name: row.name,
+      isActive: row.is_active,
+    };
+  });
+}
+
+export async function upsertStorageBin(input: {
+  locationId: string;
+  code: string;
+  name?: string | null;
+  isActive: boolean;
+}) {
+  return runOperation("inventory.bin.upsert", async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(
+      "upsert_storage_bin" as never,
+      {
+        p_location_id: input.locationId,
+        p_code: input.code,
+        p_name: input.name ?? null,
+        p_is_active: input.isActive,
+      } as never,
+    );
+    if (error) throw fromDbError(error);
+    return data as unknown as { id: string; code: string };
   });
 }

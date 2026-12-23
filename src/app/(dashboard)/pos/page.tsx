@@ -5,6 +5,8 @@ import {
   getNextPosInvoicePreview,
   getOpenShift,
   getPosSettings,
+  listActiveLocationPromos,
+  listLocationPosCoupons,
   listLocationSalesAssociates,
   listLocationStations,
   listPosLocations,
@@ -13,8 +15,7 @@ import {
 import { getPosStationSession } from "@/modules/pos/station-session";
 import { istDayKey } from "@/lib/date-range";
 import { PageHeader } from "@/components/ui/page-header";
-import { Panel, PanelHeader } from "@/components/ui/panel";
-import { EmptyState } from "@/components/ui/empty-state";
+import { Panel } from "@/components/ui/panel";
 import { buttonLinkClass, secondaryLinkClass } from "@/components/shared/form";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { listLocationPickupFlags } from "@/modules/locations/server";
@@ -94,8 +95,8 @@ export default async function PosPage({
       : [];
 
   const header = (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-h-9 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h1 className="text-[20px] font-semibold tracking-tight">POS</h1>
         {locations.length === 1 ? (
           <span className="border-border bg-surface text-muted-foreground rounded-md border px-2 py-0.5 text-[11.5px] font-medium">
@@ -110,20 +111,20 @@ export default async function PosPage({
           />
         )}
         {station ? (
-          <span className="text-muted-foreground text-[12px]">
+          <span className="text-muted-foreground hidden text-[12px] sm:inline">
             {station.stationName}
           </span>
         ) : null}
         {shift ? (
           <>
             <StatusBadge status={shift.status} />
-            <span className="text-muted-foreground font-mono text-[11.5px]">
+            <span className="text-muted-foreground hidden font-mono text-[11.5px] sm:inline">
               {shift.shiftNo}
             </span>
           </>
         ) : null}
         {nextInvoiceNo ? (
-          <span className="border-border bg-surface-muted text-foreground rounded border px-2 py-0.5 font-mono text-[11.5px] font-medium">
+          <span className="border-border bg-surface-muted text-foreground hidden rounded border px-2 py-0.5 font-mono text-[11.5px] font-medium sm:inline">
             Next: {nextInvoiceNo}
           </span>
         ) : null}
@@ -132,7 +133,7 @@ export default async function PosPage({
         ) : null}
       </div>
 
-      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+      <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-1 sm:ml-auto sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0">
         {pickupEnabled && station ? (
           <PickupQueueDrawer
             orders={pickupOrders}
@@ -145,24 +146,27 @@ export default async function PosPage({
           href={`/pos/display?loc=${location.id}`}
           target="_blank"
           rel="noopener noreferrer"
-          className={secondaryLinkClass}
+          className={`${secondaryLinkClass} hidden h-10 whitespace-nowrap sm:inline-flex sm:h-9`}
         >
           Customer display
         </Link>
         <Link
           href={`/pos/sales?loc=${location.id}`}
-          className={secondaryLinkClass}
+          className={`${secondaryLinkClass} h-10 whitespace-nowrap sm:h-9`}
         >
           Sales
         </Link>
         <Link
           href={`/pos/shift?loc=${location.id}`}
-          className={secondaryLinkClass}
+          className={`${secondaryLinkClass} h-10 whitespace-nowrap sm:h-9`}
         >
           Shift
         </Link>
         {can(viewer, "pos.settings") ? (
-          <Link href="/pos/settings" className={secondaryLinkClass}>
+          <Link
+            href="/pos/settings"
+            className={`${secondaryLinkClass} h-10 whitespace-nowrap sm:h-9`}
+          >
             Settings
           </Link>
         ) : null}
@@ -188,13 +192,15 @@ export default async function PosPage({
     );
   }
 
-  const [settings, products, associates] = shift
+  const [settings, products, associates, promos, coupons] = shift
     ? await Promise.all([
         getPosSettings(location.id),
         listPosProducts(location.id),
         listLocationSalesAssociates(location.id),
+        listActiveLocationPromos(location.id),
+        listLocationPosCoupons(location.id),
       ])
-    : [null, [], []];
+    : [null, [], [], [], []];
 
   const exchangeFrom = firstParam(params.exchangeFrom);
   const initialExchange = exchangeFrom
@@ -217,6 +223,8 @@ export default async function PosPage({
           stationName={station?.stationName ?? null}
           products={products}
           associates={associates}
+          promos={promos}
+          coupons={coupons}
           settings={settings}
           canDiscount={can(viewer, "pos.discount")}
           canOverride={can(viewer, "pos.price_override")}

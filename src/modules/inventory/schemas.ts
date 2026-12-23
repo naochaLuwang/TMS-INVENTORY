@@ -54,6 +54,7 @@ export const multiAdjustmentSchema = z.object({
   locationId: uuid,
   reason: z.string().trim().min(3, "Give a reason.").max(300),
   referenceNo: optionalText(80),
+  proofImagePath: optionalText(200),
   lines: z.array(adjustmentLineSchema).min(1, "Add at least one item."),
 });
 
@@ -119,6 +120,9 @@ export const transferSchema = z
 export const countStartSchema = z.object({
   locationId: uuid,
   notes: optionalText(300),
+  isBlind: z
+    .preprocess((v) => v === true || v === "true" || v === "on", z.boolean())
+    .default(false),
 });
 
 export const countSaveSchema = z.object({

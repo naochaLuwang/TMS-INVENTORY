@@ -65,9 +65,52 @@ export const updateCatalogItemSchema = productSchema.extend({
 });
 
 export const setCatalogPresetDiscountSchema = z.object({
-  entity: z.enum(["brand", "category"]),
+  entity: z.enum(["brand", "category", "product", "variant"]),
   id: uuid,
   presetDiscountPercent: optionalPercent,
+});
+
+export const bulkSetCatalogPresetDiscountSchema = z.object({
+  entity: z.enum(["brand", "category", "product", "variant"]),
+  ids: z.array(uuid).min(1, "Select at least one item."),
+  presetDiscountPercent: optionalPercent,
+});
+
+export const upsertCategorySchema = z.object({
+  id: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    uuid.optional(),
+  ),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Category name is required.")
+    .max(80, "Category name is too long."),
+  parentId: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    uuid.optional(),
+  ),
+  slug: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : String(v).trim()),
+    z.string().max(100).optional(),
+  ),
+  sortOrder: z.preprocess(
+    (v) => (v === "" || v == null ? 0 : v),
+    z.coerce.number().int().min(-9999).max(9999),
+  ),
+  description: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : String(v).trim()),
+    z.string().max(300).optional(),
+  ),
+  isActive: z.preprocess(
+    (v) => v === undefined || v === true || v === "true" || v === "on",
+    z.boolean(),
+  ),
+});
+
+export const mergeCategorySchema = z.object({
+  sourceId: uuid,
+  targetId: uuid,
 });
 
 export const barcodeSchema = z.object({
@@ -211,6 +254,11 @@ export type UpdateCatalogItemInput = z.infer<typeof updateCatalogItemSchema>;
 export type SetCatalogPresetDiscountInput = z.infer<
   typeof setCatalogPresetDiscountSchema
 >;
+export type BulkSetCatalogPresetDiscountInput = z.infer<
+  typeof bulkSetCatalogPresetDiscountSchema
+>;
+export type UpsertCategoryInput = z.infer<typeof upsertCategorySchema>;
+export type MergeCategoryInput = z.infer<typeof mergeCategorySchema>;
 export type BarcodeInput = z.infer<typeof barcodeSchema>;
 export type BatchInput = z.infer<typeof batchSchema>;
 

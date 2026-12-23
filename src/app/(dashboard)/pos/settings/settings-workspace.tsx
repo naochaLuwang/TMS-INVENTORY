@@ -1,8 +1,15 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { CheckCircle2, Printer } from "lucide-react";
+import { Bluetooth, CheckCircle2, Printer } from "lucide-react";
 import { savePosSettingsAction, type FormState } from "@/modules/pos/actions";
+import {
+  getSavedBluetoothPrinter,
+  hasNativePrinter,
+  listPairedBluetoothPrinters,
+  saveBluetoothPrinter,
+  type PairedBluetoothPrinter,
+} from "@/lib/capacitor/native-hardware";
 import type { PosLocation, PosSettings } from "@/modules/pos/server";
 import {
   DEFAULT_PRINT_FORMAT,
@@ -47,6 +54,14 @@ export function PosSettingsWorkspace({
   const [previewMode, setPreviewMode] = useState<"80mm" | "a5">("80mm");
   const [printFormat, setPrintFormat] =
     useState<PrintFormat>(DEFAULT_PRINT_FORMAT);
+  const [nativePrinterSupported, setNativePrinterSupported] = useState(false);
+  const [pairedPrinters, setPairedPrinters] = useState<
+    PairedBluetoothPrinter[]
+  >([]);
+  const [savedPrinter, setSavedPrinter] =
+    useState<PairedBluetoothPrinter | null>(null);
+  const [btError, setBtError] = useState<string | null>(null);
+  const [btLoading, setBtLoading] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -56,9 +71,31 @@ export function PosSettingsWorkspace({
       } catch {
         // Ignore storage failures in private browsing.
       }
+      setNativePrinterSupported(hasNativePrinter());
+      setSavedPrinter(getSavedBluetoothPrinter());
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  async function refreshPrinters() {
+    setBtError(null);
+    setBtLoading(true);
+    try {
+      const list = await listPairedBluetoothPrinters();
+      setPairedPrinters(list);
+      if (list.length === 0) {
+        setBtError(
+          "No paired Bluetooth devices found. Pair your printer in Android Bluetooth settings first.",
+        );
+      }
+    } catch (err) {
+      setBtError(
+        err instanceof Error ? err.message : "Could not list paired printers.",
+      );
+    } finally {
+      setBtLoading(false);
+    }
+  }
 
   function updatePrintFormat(next: PrintFormat) {
     setPrintFormat(next);
@@ -218,6 +255,75 @@ export function PosSettingsWorkspace({
               );
             })}
           </div>
+          {nativePrinterSupported ? (
+            <div className="border-border border-t px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                    <Bluetooth className="text-accent size-3.5" aria-hidden />
+                    Bluetooth thermal printer (Android)
+                  </p>
+                  <p className="text-muted-foreground text-[11.5px]">
+                    {savedPrinter
+                      ? `Selected: ${savedPrinter.name} (${savedPrinter.address})`
+                      : "No printer selected — uses system print dialog."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {savedPrinter ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveBluetoothPrinter(null);
+                        setSavedPrinter(null);
+                      }}
+                      className="border-border hover:bg-surface-muted rounded-md border px-2.5 py-1.5 text-[12px]"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={refreshPrinters}
+                    disabled={btLoading}
+                    className="border-border bg-surface-muted hover:bg-surface rounded-md border px-2.5 py-1.5 text-[12px] font-medium"
+                  >
+                    {btLoading ? "Scanning…" : "Find paired printers"}
+                  </button>
+                </div>
+              </div>
+              {btError ? (
+                <p className="text-danger mt-2 text-[11.5px]">{btError}</p>
+              ) : null}
+              {pairedPrinters.length > 0 ? (
+                <div className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
+                  {pairedPrinters.map((p) => {
+                    const selected = savedPrinter?.address === p.address;
+                    return (
+                      <button
+                        key={p.address}
+                        type="button"
+                        onClick={() => {
+                          saveBluetoothPrinter(p);
+                          setSavedPrinter(p);
+                        }}
+                        className={`rounded-md border px-3 py-2 text-left text-[12px] ${
+                          selected
+                            ? "border-accent bg-accent-soft/50 font-semibold"
+                            : "border-border hover:bg-surface-muted"
+                        }`}
+                      >
+                        <div>{p.name}</div>
+                        <div className="text-muted-foreground font-mono text-[11px]">
+                          {p.address}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </Panel>
       </div>
 

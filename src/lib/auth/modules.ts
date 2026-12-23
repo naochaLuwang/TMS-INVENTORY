@@ -15,6 +15,7 @@ const moduleRules: ModuleRule[] = [
   { prefix: "/notifications" },
   { prefix: "/catalogue/new", permissions: ["catalog.write"] },
   { prefix: "/catalogue/import", permissions: ["catalog.write"] },
+  { prefix: "/catalogue/categories", permissions: ["catalog.write"] },
   { prefix: "/catalogue/presets", permissions: ["catalog.write"] },
   { prefix: "/catalogue", permissions: ["catalog.read"] },
   { prefix: "/stock/opening", permissions: ["inventory.opening_balance"] },

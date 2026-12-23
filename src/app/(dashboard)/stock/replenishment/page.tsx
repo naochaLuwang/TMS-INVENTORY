@@ -8,11 +8,8 @@ import {
   listReplenishmentSuggestions,
 } from "@/modules/replenishment/server";
 import type { ReorderRuleRow } from "@/modules/replenishment/server";
-import {
-  backLinkClass,
-  primaryButtonClass,
-  selectClass,
-} from "@/components/shared/form";
+import { backLinkClass, selectClass } from "@/components/shared/form";
+import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -148,9 +145,10 @@ export default async function ReplenishmentPage({
         </div>
       </div>
 
-      <form
-        method="get"
-        className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
+      <ResponsiveFilterForm
+        action="/stock/replenishment"
+        sheetTitle="Replenishment filters"
+        mobileSummary={`${location.code} · ${location.name}`}
       >
         <div className="w-full space-y-1.5 sm:w-72">
           <label
@@ -172,10 +170,7 @@ export default async function ReplenishmentPage({
             ))}
           </select>
         </div>
-        <button type="submit" className={primaryButtonClass}>
-          Apply
-        </button>
-      </form>
+      </ResponsiveFilterForm>
 
       <Panel>
         <PanelHeader

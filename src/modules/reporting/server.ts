@@ -20,8 +20,16 @@ import {
   type DeadStockRow,
   type DueAgingRow,
   type DueAgingTotals,
+  type EodBranchRow,
+  type EodDigestReport,
+  type EodTenderTotals,
   type GstSlabRow,
   type GstSummaryTotals,
+  type GrossMarginRow,
+  type NegativeAdjustmentAnomalyRow,
+  type PeakHourCell,
+  type ShiftVarianceAnomalyRow,
+  type StaffAnomalyRow,
   type ItemQtyByLocationRow,
   type ItemQtyLocation,
   type ItemSalesRow,
@@ -982,26 +990,63 @@ export async function getAssociateCouponReport(opts: {
   truncated: boolean;
 }> {
   const supabase = await createClient();
-  let query = supabase
+  let salesQuery = supabase
     .from("sales")
     .select(
-      "id, sales_associate_name, coupon_code, grand_total, discount_total",
+      "id, sales_associate_id, sales_associate_name, coupon_code, grand_total, discount_total",
       { count: "exact" },
     )
     .eq("status", "completed")
     .gte("created_at", opts.fromIso)
     .lt("created_at", opts.toIso);
 
+  let returnsQuery = supabase
+    .from("sales_returns")
+    .select("refund_total, sales(sales_associate_id, sales_associate_name)")
+    .gte("created_at", opts.fromIso)
+    .lt("created_at", opts.toIso);
+
+  let assocConfigQuery = supabase
+    .from("pos_sales_associates")
+    .select(
+      "id, name, monthly_target, commission_rate_pct, bonus_rate_pct, is_active",
+    );
+
   if (opts.locationId) {
-    query = query.eq("location_id", opts.locationId);
+    salesQuery = salesQuery.eq("location_id", opts.locationId);
+    returnsQuery = returnsQuery.eq("location_id", opts.locationId);
+    assocConfigQuery = assocConfigQuery.eq("location_id", opts.locationId);
   }
 
-  const { data, error, count } = await query
-    .order("created_at", { ascending: false })
-    .limit(SALES_REPORT_LIMIT);
-  if (error) throw fromDbError(error);
+  const [salesRes, returnsRes, assocConfigRes] = await Promise.all([
+    salesQuery
+      .order("created_at", { ascending: false })
+      .limit(SALES_REPORT_LIMIT),
+    returnsQuery.limit(SALES_REPORT_LIMIT),
+    assocConfigQuery,
+  ]);
+  if (salesRes.error) throw fromDbError(salesRes.error);
+  if (returnsRes.error) throw fromDbError(returnsRes.error);
 
-  const sales = data ?? [];
+  let assocConfigData = assocConfigRes.data;
+  if (
+    assocConfigRes.error &&
+    (assocConfigRes.error.code === "42703" ||
+      assocConfigRes.error.code === "PGRST204")
+  ) {
+    let fbQ = supabase
+      .from("pos_sales_associates")
+      .select("id, name, is_active");
+    if (opts.locationId) fbQ = fbQ.eq("location_id", opts.locationId);
+    const fb = await fbQ;
+    if (fb.error) throw fromDbError(fb.error);
+    assocConfigData = fb.data as unknown as typeof assocConfigData;
+  } else if (assocConfigRes.error) {
+    throw fromDbError(assocConfigRes.error);
+  }
+
+  const sales = salesRes.data ?? [];
+  const count = salesRes.count;
   const qtyBySale = new Map<string, number>();
   if (sales.length > 0) {
     const saleIds = sales.map((s) => s.id);
@@ -1021,12 +1066,37 @@ export async function getAssociateCouponReport(opts: {
     }
   }
 
+  const configById = new Map<
+    string,
+    { target: number; rate: number; bonus: number }
+  >();
+  const configByName = new Map<
+    string,
+    { target: number; rate: number; bonus: number }
+  >();
+  for (const cfg of assocConfigData ?? []) {
+    const typed = cfg as typeof cfg & {
+      monthly_target?: number | string | null;
+      commission_rate_pct?: number | string | null;
+      bonus_rate_pct?: number | string | null;
+    };
+    const entry = {
+      target: Number(typed.monthly_target ?? 0),
+      rate: Number(typed.commission_rate_pct ?? 0),
+      bonus: Number(typed.bonus_rate_pct ?? 0),
+    };
+    configById.set(cfg.id, entry);
+    configByName.set(cfg.name.trim().toLowerCase(), entry);
+  }
+
   const assocMap = new Map<
     string,
     {
+      associateId: string | null;
       billsCount: number;
       qtySold: number;
       grossSales: number;
+      returnsTotal: number;
       discountTotal: number;
     }
   >();
@@ -1038,11 +1108,16 @@ export async function getAssociateCouponReport(opts: {
   for (const s of sales) {
     const assocName = s.sales_associate_name?.trim() || "Unassigned";
     const cur = assocMap.get(assocName) ?? {
+      associateId: s.sales_associate_id ?? null,
       billsCount: 0,
       qtySold: 0,
       grossSales: 0,
+      returnsTotal: 0,
       discountTotal: 0,
     };
+    if (!cur.associateId && s.sales_associate_id) {
+      cur.associateId = s.sales_associate_id;
+    }
     cur.billsCount += 1;
     cur.qtySold += qtyBySale.get(s.id) ?? 0;
     cur.grossSales += Number(s.grand_total);
@@ -1063,16 +1138,62 @@ export async function getAssociateCouponReport(opts: {
     }
   }
 
+  for (const ret of returnsRes.data ?? []) {
+    const parentSale = one(
+      ret.sales as Nested<{
+        sales_associate_id: string | null;
+        sales_associate_name: string | null;
+      }>,
+    );
+    const assocName = parentSale?.sales_associate_name?.trim() || "Unassigned";
+    const cur = assocMap.get(assocName) ?? {
+      associateId: parentSale?.sales_associate_id ?? null,
+      billsCount: 0,
+      qtySold: 0,
+      grossSales: 0,
+      returnsTotal: 0,
+      discountTotal: 0,
+    };
+    cur.returnsTotal += Number(ret.refund_total ?? 0);
+    assocMap.set(assocName, cur);
+  }
+
   const associates: AssociatePerformanceRow[] = [...assocMap.entries()]
-    .map(([associateName, v]) => ({
-      associateName,
-      billsCount: v.billsCount,
-      qtySold: v.qtySold,
-      grossSales: round2(v.grossSales),
-      discountTotal: round2(v.discountTotal),
-      avgBill: v.billsCount > 0 ? round2(v.grossSales / v.billsCount) : 0,
-    }))
-    .sort((a, b) => b.grossSales - a.grossSales);
+    .map(([associateName, v]) => {
+      const cfg = (v.associateId ? configById.get(v.associateId) : undefined) ??
+        configByName.get(associateName.toLowerCase()) ?? {
+          target: 0,
+          rate: 0,
+          bonus: 0,
+        };
+      const grossSales = round2(v.grossSales);
+      const returnsTotal = round2(v.returnsTotal);
+      const netSales = round2(Math.max(0, grossSales - returnsTotal));
+      const targetPct =
+        cfg.target > 0 ? round2((netSales / cfg.target) * 100) : null;
+      const bonusEarned =
+        cfg.target > 0 && netSales >= cfg.target && cfg.bonus > 0;
+      const effectiveRate = cfg.rate + (bonusEarned ? cfg.bonus : 0);
+      const commissionEarned = round2((netSales * effectiveRate) / 100);
+
+      return {
+        associateName,
+        billsCount: v.billsCount,
+        qtySold: v.qtySold,
+        grossSales,
+        returnsTotal,
+        netSales,
+        discountTotal: round2(v.discountTotal),
+        avgBill: v.billsCount > 0 ? round2(grossSales / v.billsCount) : 0,
+        monthlyTarget: round2(cfg.target),
+        targetPct,
+        commissionRatePct: cfg.rate,
+        bonusRatePct: cfg.bonus,
+        bonusEarned,
+        commissionEarned,
+      };
+    })
+    .sort((a, b) => b.netSales - a.netSales);
 
   const coupons: CouponPerformanceRow[] = [...couponMap.entries()]
     .map(([couponCode, v]) => ({
@@ -1559,5 +1680,695 @@ export async function getConversionReport(opts: {
       sampleQty,
       pendingQty,
     },
+  };
+}
+
+/**
+ * End-of-Day (EOD) Owner Digest for one IST business day (`YYYY-MM-DD`).
+ */
+export async function getEodDigestReport(opts: {
+  day: string;
+  locationId?: string;
+}): Promise<EodDigestReport> {
+  const supabase = await createClient();
+  const startMs = new Date(`${opts.day}T00:00:00+05:30`).getTime();
+  const fromIso = new Date(startMs).toISOString();
+  const toIso = new Date(startMs + 86_400_000).toISOString();
+  const in30Days = new Date(startMs + 30 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  let salesQuery = supabase
+    .from("sales")
+    .select(
+      "id, location_id, grand_total, discount_total, due_total, locations(code, name)",
+    )
+    .eq("status", "completed")
+    .gte("created_at", fromIso)
+    .lt("created_at", toIso);
+
+  let returnsQuery = supabase
+    .from("sales_returns")
+    .select("location_id, refund_total, locations(code, name)")
+    .gte("created_at", fromIso)
+    .lt("created_at", toIso);
+
+  let voidsQuery = supabase
+    .from("sales")
+    .select("location_id, grand_total, locations(code, name)")
+    .eq("status", "voided")
+    .gte("voided_at", fromIso)
+    .lt("voided_at", toIso);
+
+  let openShiftsQuery = supabase
+    .from("pos_shifts")
+    .select(
+      "location_id, status, expected_cash, counted_cash, locations(code, name)",
+    )
+    .eq("status", "open");
+
+  let closedShiftsQuery = supabase
+    .from("pos_shifts")
+    .select(
+      "location_id, status, expected_cash, counted_cash, locations(code, name)",
+    )
+    .eq("status", "closed")
+    .gte("closed_at", fromIso)
+    .lt("closed_at", toIso);
+
+  let expiringQuery = supabase
+    .from("inventory_balances")
+    .select("id, product_batches!inner(expiry_date)", {
+      count: "exact",
+      head: true,
+    })
+    .eq("classification", "sellable")
+    .gt("on_hand_qty", 0)
+    .gte("product_batches.expiry_date", opts.day)
+    .lte("product_batches.expiry_date", in30Days);
+
+  if (opts.locationId) {
+    salesQuery = salesQuery.eq("location_id", opts.locationId);
+    returnsQuery = returnsQuery.eq("location_id", opts.locationId);
+    voidsQuery = voidsQuery.eq("location_id", opts.locationId);
+    openShiftsQuery = openShiftsQuery.eq("location_id", opts.locationId);
+    closedShiftsQuery = closedShiftsQuery.eq("location_id", opts.locationId);
+    expiringQuery = expiringQuery.eq("location_id", opts.locationId);
+  }
+
+  const [
+    salesRes,
+    returnsRes,
+    voidsRes,
+    openShiftsRes,
+    closedShiftsRes,
+    expiringRes,
+  ] = await Promise.all([
+    salesQuery.limit(SALES_REPORT_LIMIT),
+    returnsQuery.limit(SALES_REPORT_LIMIT),
+    voidsQuery.limit(SALES_REPORT_LIMIT),
+    openShiftsQuery.limit(200),
+    closedShiftsQuery.limit(500),
+    expiringQuery,
+  ]);
+
+  if (salesRes.error) throw fromDbError(salesRes.error);
+  if (returnsRes.error) throw fromDbError(returnsRes.error);
+  if (voidsRes.error) throw fromDbError(voidsRes.error);
+  if (openShiftsRes.error) throw fromDbError(openShiftsRes.error);
+  if (closedShiftsRes.error) throw fromDbError(closedShiftsRes.error);
+  if (expiringRes.error) throw fromDbError(expiringRes.error);
+
+  const sales = salesRes.data ?? [];
+  const tenders: EodTenderTotals = {
+    cash: 0,
+    upi: 0,
+    card: 0,
+    mwallet: 0,
+    mcoins: 0,
+    other: 0,
+  };
+
+  if (sales.length > 0) {
+    const saleIds = sales.map((s) => s.id);
+    for (let i = 0; i < saleIds.length; i += 200) {
+      const chunk = saleIds.slice(i, i + 200);
+      const { data: payments, error: payErr } = await supabase
+        .from("sale_tenders")
+        .select("method, amount")
+        .in("sale_id", chunk);
+      if (payErr) throw fromDbError(payErr);
+      for (const p of payments ?? []) {
+        const amt = Number(p.amount ?? 0);
+        if (p.method === "cash") tenders.cash += amt;
+        else if (p.method === "upi") tenders.upi += amt;
+        else if (p.method === "card") tenders.card += amt;
+        else if (p.method === "mwallet") tenders.mwallet += amt;
+        else if (p.method === "mcoins") tenders.mcoins += amt;
+        else tenders.other += amt;
+      }
+    }
+  }
+
+  tenders.cash = round2(tenders.cash);
+  tenders.upi = round2(tenders.upi);
+  tenders.card = round2(tenders.card);
+  tenders.mwallet = round2(tenders.mwallet);
+  tenders.mcoins = round2(tenders.mcoins);
+  tenders.other = round2(tenders.other);
+
+  const branchMap = new Map<string, EodBranchRow>();
+  const ensureBranch = (
+    locationId: string,
+    locNested: unknown,
+  ): EodBranchRow => {
+    const existing = branchMap.get(locationId);
+    if (existing) return existing;
+    const loc = one(locNested as Nested<{ code: string; name: string }>);
+    const created: EodBranchRow = {
+      locationId,
+      locationCode: loc?.code ?? "—",
+      locationName: loc?.name ?? "Branch",
+      billsCount: 0,
+      grossSales: 0,
+      discountTotal: 0,
+      returnsTotal: 0,
+      netSales: 0,
+      voidCount: 0,
+      voidTotal: 0,
+      dueTotal: 0,
+      cashVariance: 0,
+      closedShifts: 0,
+      openShifts: 0,
+    };
+    branchMap.set(locationId, created);
+    return created;
+  };
+
+  for (const s of sales) {
+    const b = ensureBranch(s.location_id, s.locations);
+    b.billsCount += 1;
+    b.grossSales += Number(s.grand_total ?? 0);
+    b.discountTotal += Number(s.discount_total ?? 0);
+    b.dueTotal += Number(s.due_total ?? 0);
+  }
+
+  for (const r of returnsRes.data ?? []) {
+    const b = ensureBranch(r.location_id, r.locations);
+    b.returnsTotal += Number(r.refund_total ?? 0);
+  }
+
+  for (const v of voidsRes.data ?? []) {
+    const b = ensureBranch(v.location_id, v.locations);
+    b.voidCount += 1;
+    b.voidTotal += Number(v.grand_total ?? 0);
+  }
+
+  for (const sh of [
+    ...(openShiftsRes.data ?? []),
+    ...(closedShiftsRes.data ?? []),
+  ]) {
+    const b = ensureBranch(sh.location_id, sh.locations);
+    if (sh.status === "open") {
+      b.openShifts += 1;
+    } else if (sh.status === "closed") {
+      b.closedShifts += 1;
+      const expected = Number(sh.expected_cash ?? 0);
+      const counted = Number(sh.counted_cash ?? 0);
+      b.cashVariance += counted - expected;
+    }
+  }
+
+  const branches = [...branchMap.values()]
+    .map((b) => ({
+      ...b,
+      grossSales: round2(b.grossSales),
+      discountTotal: round2(b.discountTotal),
+      returnsTotal: round2(b.returnsTotal),
+      netSales: round2(Math.max(0, b.grossSales - b.returnsTotal)),
+      voidTotal: round2(b.voidTotal),
+      dueTotal: round2(b.dueTotal),
+      cashVariance: round2(b.cashVariance),
+    }))
+    .sort((a, b) => b.netSales - a.netSales);
+
+  const totals = {
+    billsCount: branches.reduce((s, b) => s + b.billsCount, 0),
+    grossSales: round2(branches.reduce((s, b) => s + b.grossSales, 0)),
+    discountTotal: round2(branches.reduce((s, b) => s + b.discountTotal, 0)),
+    returnsTotal: round2(branches.reduce((s, b) => s + b.returnsTotal, 0)),
+    netSales: round2(branches.reduce((s, b) => s + b.netSales, 0)),
+    voidCount: branches.reduce((s, b) => s + b.voidCount, 0),
+    voidTotal: round2(branches.reduce((s, b) => s + b.voidTotal, 0)),
+    dueTotal: round2(branches.reduce((s, b) => s + b.dueTotal, 0)),
+    cashVariance: round2(branches.reduce((s, b) => s + b.cashVariance, 0)),
+    expiring30Count: expiringRes.count ?? 0,
+  };
+
+  const fmtInr = (n: number) =>
+    `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const lines = [
+    `*THE MAKEUP STORE — EOD Summary (${opts.day})*`,
+    `Bills: ${totals.billsCount} · Net Sales: ${fmtInr(totals.netSales)}`,
+    `Gross: ${fmtInr(totals.grossSales)} · Discounts: ${fmtInr(totals.discountTotal)} · Returns: ${fmtInr(totals.returnsTotal)}`,
+    `Tenders — Cash: ${fmtInr(tenders.cash)} | UPI: ${fmtInr(tenders.upi)} | Card: ${fmtInr(tenders.card)} | mWallet: ${fmtInr(tenders.mwallet)} | mCoins: ${fmtInr(tenders.mcoins)}`,
+    `Dues Created: ${fmtInr(totals.dueTotal)} · Voids: ${totals.voidCount} (${fmtInr(totals.voidTotal)}) · Cash Variance: ${fmtInr(totals.cashVariance)}`,
+  ];
+  if (branches.length > 0) {
+    lines.push("", "*By Branch:*");
+    for (const b of branches) {
+      lines.push(
+        `• ${b.locationCode} (${b.locationName}): ${b.billsCount} bills, Net ${fmtInr(b.netSales)}, Variance ${fmtInr(b.cashVariance)}`,
+      );
+    }
+  }
+  if (totals.expiring30Count > 0) {
+    lines.push(
+      "",
+      `⚠️ Expiring within 30 days: ${totals.expiring30Count} batch(es)`,
+    );
+  }
+
+  return {
+    day: opts.day,
+    branches,
+    tenders,
+    totals,
+    whatsappText: lines.join("\n"),
+  };
+}
+
+/** Gross margin & profitability grouped by brand, category or branch. */
+export async function getGrossMarginReport(opts: {
+  fromIso: string;
+  toIso: string;
+  locationId?: string;
+  groupBy?: "brand" | "category" | "branch";
+}): Promise<{
+  rows: GrossMarginRow[];
+  totals: {
+    netRevenue: number;
+    costOfGoods: number;
+    grossMargin: number;
+    marginPct: number;
+    discountTotal: number;
+    qtySold: number;
+  };
+  truncated: boolean;
+}> {
+  const supabase = await createClient();
+  const groupBy = opts.groupBy ?? "brand";
+
+  let salesQuery = supabase
+    .from("sales")
+    .select("id, location_id, locations(code, name)", { count: "exact" })
+    .eq("status", "completed")
+    .gte("created_at", opts.fromIso)
+    .lt("created_at", opts.toIso);
+  if (opts.locationId) {
+    salesQuery = salesQuery.eq("location_id", opts.locationId);
+  }
+  const {
+    data: salesData,
+    error: salesErr,
+    count,
+  } = await salesQuery
+    .order("created_at", { ascending: false })
+    .limit(SALES_REPORT_LIMIT);
+  if (salesErr) throw fromDbError(salesErr);
+
+  const sales = salesData ?? [];
+  const locBySale = new Map<string, string>();
+  for (const s of sales) {
+    const loc = one(s.locations as Nested<{ code: string; name: string }>);
+    locBySale.set(s.id, loc ? `${loc.code} · ${loc.name}` : "Branch");
+  }
+
+  const acc = new Map<
+    string,
+    {
+      bills: Set<string>;
+      qtySold: number;
+      netRevenue: number;
+      costOfGoods: number;
+      discountTotal: number;
+    }
+  >();
+
+  if (sales.length > 0) {
+    const saleIds = sales.map((s) => s.id);
+    for (let i = 0; i < saleIds.length; i += 200) {
+      const chunk = saleIds.slice(i, i + 200);
+      const { data: lines, error: linesErr } = await supabase
+        .from("sale_lines")
+        .select(
+          "sale_id, qty, line_total, discount_amount, cost_amount, product_variants(products(brands(name), categories(name)))",
+        )
+        .in("sale_id", chunk);
+      if (linesErr) throw fromDbError(linesErr);
+
+      for (const line of lines ?? []) {
+        const variant = one(
+          line.product_variants as Nested<{
+            products: Nested<{
+              brands: Nested<{ name: string }>;
+              categories: Nested<{ name: string }>;
+            }>;
+          }>,
+        );
+        const product = variant ? one(variant.products) : null;
+        const brand = product ? one(product.brands) : null;
+        const category = product ? one(product.categories) : null;
+
+        const key =
+          groupBy === "branch"
+            ? (locBySale.get(line.sale_id) ?? "Branch")
+            : groupBy === "category"
+              ? (category?.name ?? "Uncategorised")
+              : (brand?.name ?? "Unbranded");
+
+        const cur = acc.get(key) ?? {
+          bills: new Set<string>(),
+          qtySold: 0,
+          netRevenue: 0,
+          costOfGoods: 0,
+          discountTotal: 0,
+        };
+        cur.bills.add(line.sale_id);
+        cur.qtySold += Number(line.qty ?? 0);
+        cur.netRevenue += Number(line.line_total ?? 0);
+        cur.costOfGoods += Number(line.cost_amount ?? 0);
+        cur.discountTotal += Number(line.discount_amount ?? 0);
+        acc.set(key, cur);
+      }
+    }
+  }
+
+  const rows: GrossMarginRow[] = [...acc.entries()]
+    .map(([groupName, v]) => {
+      const netRevenue = round2(v.netRevenue);
+      const costOfGoods = round2(v.costOfGoods);
+      const grossMargin = round2(netRevenue - costOfGoods);
+      const marginPct =
+        netRevenue > 0 ? round2((grossMargin / netRevenue) * 100) : 0;
+      return {
+        groupName,
+        billsCount: v.bills.size,
+        qtySold: v.qtySold,
+        netRevenue,
+        costOfGoods,
+        grossMargin,
+        marginPct,
+        discountTotal: round2(v.discountTotal),
+      };
+    })
+    .sort((a, b) => b.grossMargin - a.grossMargin);
+
+  const totalRev = round2(rows.reduce((s, r) => s + r.netRevenue, 0));
+  const totalCost = round2(rows.reduce((s, r) => s + r.costOfGoods, 0));
+  const totalMargin = round2(totalRev - totalCost);
+
+  return {
+    rows,
+    totals: {
+      netRevenue: totalRev,
+      costOfGoods: totalCost,
+      grossMargin: totalMargin,
+      marginPct: totalRev > 0 ? round2((totalMargin / totalRev) * 100) : 0,
+      discountTotal: round2(rows.reduce((s, r) => s + r.discountTotal, 0)),
+      qtySold: rows.reduce((s, r) => s + r.qtySold, 0),
+    },
+    truncated: (count ?? sales.length) > sales.length,
+  };
+}
+
+/** Shrinkage & Anomaly Radar: voids, high discounts, negative adjustments & cash variances. */
+export async function getAnomalyRadarReport(opts: {
+  fromIso: string;
+  toIso: string;
+  locationId?: string;
+}): Promise<{
+  staffAnomalies: StaffAnomalyRow[];
+  shiftVariances: ShiftVarianceAnomalyRow[];
+  negativeAdjustments: NegativeAdjustmentAnomalyRow[];
+}> {
+  const supabase = await createClient();
+
+  let salesQ = supabase
+    .from("sales")
+    .select("sold_by, status, grand_total, discount_total")
+    .gte("created_at", opts.fromIso)
+    .lt("created_at", opts.toIso);
+
+  let shiftsQ = supabase
+    .from("pos_shifts")
+    .select(
+      "id, shift_no, closed_at, expected_cash, counted_cash, locations(code, name)",
+    )
+    .eq("status", "closed")
+    .gte("closed_at", opts.fromIso)
+    .lt("closed_at", opts.toIso);
+
+  let adjQ = supabase
+    .from("stock_adjustments")
+    .select(
+      "id, adjustment_no, reason, approved_at, proof_image_path, locations(code, name), lines:stock_adjustment_items(qty_delta)",
+    )
+    .eq("status", "posted")
+    .gte("approved_at", opts.fromIso)
+    .lt("approved_at", opts.toIso);
+
+  if (opts.locationId) {
+    salesQ = salesQ.eq("location_id", opts.locationId);
+    shiftsQ = shiftsQ.eq("location_id", opts.locationId);
+    adjQ = adjQ.eq("location_id", opts.locationId);
+  }
+
+  const [salesRes, shiftsRes, adjRes, profilesRes] = await Promise.all([
+    salesQ.limit(SALES_REPORT_LIMIT),
+    shiftsQ.limit(500),
+    adjQ.order("approved_at", { ascending: false }).limit(500),
+    supabase.from("profiles").select("id, full_name, username, email"),
+  ]);
+
+  if (salesRes.error) throw fromDbError(salesRes.error);
+  if (shiftsRes.error) throw fromDbError(shiftsRes.error);
+
+  let adjRows = adjRes.data;
+  if (adjRes.error) {
+    if (adjRes.error.code === "42703" || adjRes.error.code === "PGRST204") {
+      let fallbackAdjQ = supabase
+        .from("stock_adjustments")
+        .select(
+          "id, adjustment_no, reason, approved_at, locations(code, name), lines:stock_adjustment_items(qty_delta)",
+        )
+        .eq("status", "posted")
+        .gte("approved_at", opts.fromIso)
+        .lt("approved_at", opts.toIso);
+      if (opts.locationId) {
+        fallbackAdjQ = fallbackAdjQ.eq("location_id", opts.locationId);
+      }
+      const fb = await fallbackAdjQ
+        .order("approved_at", { ascending: false })
+        .limit(500);
+      if (fb.error) throw fromDbError(fb.error);
+      adjRows = fb.data as unknown as typeof adjRows;
+    } else {
+      throw fromDbError(adjRes.error);
+    }
+  }
+
+  const profileMap = new Map<string, string>();
+  for (const p of profilesRes.data ?? []) {
+    profileMap.set(
+      p.id,
+      p.full_name?.trim() || p.username?.trim() || p.email || p.id.slice(0, 8),
+    );
+  }
+
+  const staffAcc = new Map<
+    string,
+    {
+      completedBills: number;
+      voidedBills: number;
+      grossSales: number;
+      discountTotal: number;
+    }
+  >();
+  for (const s of salesRes.data ?? []) {
+    const actorId = s.sold_by ?? "unknown";
+    const cur = staffAcc.get(actorId) ?? {
+      completedBills: 0,
+      voidedBills: 0,
+      grossSales: 0,
+      discountTotal: 0,
+    };
+    if (s.status === "voided") {
+      cur.voidedBills += 1;
+    } else if (s.status === "completed") {
+      cur.completedBills += 1;
+      cur.grossSales += Number(s.grand_total ?? 0);
+      cur.discountTotal += Number(s.discount_total ?? 0);
+    }
+    staffAcc.set(actorId, cur);
+  }
+
+  const staffAnomalies: StaffAnomalyRow[] = [...staffAcc.entries()]
+    .map(([actorId, v]) => {
+      const totalBills = v.completedBills + v.voidedBills;
+      const voidRatePct =
+        totalBills > 0 ? round2((v.voidedBills / totalBills) * 100) : 0;
+      const discountRatePct =
+        v.grossSales > 0 ? round2((v.discountTotal / v.grossSales) * 100) : 0;
+      return {
+        actorId,
+        actorName: profileMap.get(actorId) ?? "Staff",
+        completedBills: v.completedBills,
+        voidedBills: v.voidedBills,
+        voidRatePct,
+        grossSales: round2(v.grossSales),
+        discountTotal: round2(v.discountTotal),
+        discountRatePct,
+        flagged:
+          voidRatePct >= 5 || discountRatePct >= 15 || v.voidedBills >= 3,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.flagged) - Number(a.flagged) || b.voidedBills - a.voidedBills,
+    );
+
+  const shiftVariances: ShiftVarianceAnomalyRow[] = (shiftsRes.data ?? [])
+    .map((sh) => {
+      const loc = one(sh.locations as Nested<{ code: string; name: string }>);
+      const expectedCash = round2(Number(sh.expected_cash ?? 0));
+      const countedCash = round2(Number(sh.counted_cash ?? 0));
+      return {
+        shiftId: sh.id,
+        shiftNo: sh.shift_no,
+        locationLabel: loc ? `${loc.code} · ${loc.name}` : "Branch",
+        closedAt: sh.closed_at ?? "",
+        expectedCash,
+        countedCash,
+        variance: round2(countedCash - expectedCash),
+      };
+    })
+    .filter((r) => Math.abs(r.variance) >= 1)
+    .sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance));
+
+  const negativeAdjustments: NegativeAdjustmentAnomalyRow[] = (
+    (adjRows ?? []) as unknown as {
+      id: string;
+      adjustment_no: string;
+      reason: string;
+      approved_at: string | null;
+      proof_image_path?: string | null;
+      locations: Nested<{ code: string; name: string }>;
+      lines: { qty_delta: number }[] | null;
+    }[]
+  )
+    .map((a) => {
+      const loc = one(a.locations);
+      const removed = (a.lines ?? [])
+        .filter((l) => Number(l.qty_delta) < 0)
+        .reduce((sum, l) => sum + Math.abs(Number(l.qty_delta)), 0);
+      return {
+        id: a.id,
+        adjustmentNo: a.adjustment_no,
+        locationLabel: loc ? `${loc.code} · ${loc.name}` : "Branch",
+        approvedAt: a.approved_at ?? "",
+        reason: a.reason,
+        unitsRemoved: removed,
+        hasProof: Boolean(a.proof_image_path),
+      };
+    })
+    .filter((a) => a.unitsRemoved > 0);
+
+  return {
+    staffAnomalies,
+    shiftVariances,
+    negativeAdjustments,
+  };
+}
+
+/** Peak-Hour & Day-of-Week Sales Heatmap in IST (Asia/Kolkata). */
+export async function getPeakHoursReport(opts: {
+  fromIso: string;
+  toIso: string;
+  locationId?: string;
+}): Promise<{
+  cells: PeakHourCell[];
+  totalBills: number;
+  totalRevenue: number;
+  peakHourLabel: string;
+  peakDayLabel: string;
+}> {
+  const supabase = await createClient();
+  let query = supabase
+    .from("sales")
+    .select("created_at, grand_total")
+    .eq("status", "completed")
+    .gte("created_at", opts.fromIso)
+    .lt("created_at", opts.toIso);
+  if (opts.locationId) {
+    query = query.eq("location_id", opts.locationId);
+  }
+  const { data, error } = await query.limit(SALES_REPORT_LIMIT);
+  if (error) throw fromDbError(error);
+
+  const dayFmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    weekday: "short",
+  });
+  const hourFmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    hour12: false,
+  });
+
+  const dayIndexMap: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+  const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  const grid = new Map<string, PeakHourCell>();
+  const byHour = Array.from({ length: 24 }, () => ({ bills: 0, revenue: 0 }));
+  const byDay = Array.from({ length: 7 }, () => ({ bills: 0, revenue: 0 }));
+  let totalBills = 0;
+  let totalRevenue = 0;
+
+  for (const s of data ?? []) {
+    const dt = new Date(s.created_at);
+    const dayIdx = dayIndexMap[dayFmt.format(dt)] ?? 0;
+    const rawHour = Number(hourFmt.format(dt)) % 24;
+    const rev = Number(s.grand_total ?? 0);
+
+    const key = `${dayIdx}:${rawHour}`;
+    const cell = grid.get(key) ?? {
+      dayIndex: dayIdx,
+      hour: rawHour,
+      bills: 0,
+      revenue: 0,
+    };
+    cell.bills += 1;
+    cell.revenue = round2(cell.revenue + rev);
+    grid.set(key, cell);
+
+    byHour[rawHour].bills += 1;
+    byHour[rawHour].revenue = round2(byHour[rawHour].revenue + rev);
+    byDay[dayIdx].bills += 1;
+    byDay[dayIdx].revenue = round2(byDay[dayIdx].revenue + rev);
+    totalBills += 1;
+    totalRevenue = round2(totalRevenue + rev);
+  }
+
+  let bestHour = 0;
+  for (let h = 1; h < 24; h++) {
+    if (byHour[h].revenue > byHour[bestHour].revenue) bestHour = h;
+  }
+  let bestDay = 0;
+  for (let d = 1; d < 7; d++) {
+    if (byDay[d].revenue > byDay[bestDay].revenue) bestDay = d;
+  }
+
+  const fmtHour = (h: number) => {
+    const suffix = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12} ${suffix}`;
+  };
+
+  return {
+    cells: [...grid.values()],
+    totalBills,
+    totalRevenue,
+    peakHourLabel: totalBills > 0 ? fmtHour(bestHour) : "—",
+    peakDayLabel: totalBills > 0 ? dayNames[bestDay] : "—",
   };
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -13,7 +14,12 @@ import {
 } from "@/modules/transfers/server";
 import { getPosDashboard, getPosOpenDues } from "@/modules/pos/server";
 import { getOnlineOrderDashboard } from "@/modules/integrations/online-orders";
-import { formatDate, formatMoney } from "@/lib/format";
+import {
+  formatDate,
+  formatDateTime,
+  formatLabel,
+  formatMoney,
+} from "@/lib/format";
 import {
   bucketIndexByDay,
   bucketSpanLabel,
@@ -85,6 +91,8 @@ export async function OverviewTab({
     pendingAdjustmentsCount,
     pendingCountsCount,
     replenishSuggestions,
+    recentSalesRows,
+    recentMovementRows,
   ] = await Promise.all([
     getStockSummary(locationId),
     listBalances(locationId),
@@ -131,6 +139,33 @@ export async function OverviewTab({
     canReplenish && locationId
       ? listReplenishmentSuggestions(locationId)
       : Promise.resolve([]),
+    canUsePos
+      ? createClient().then(async (supabase) => {
+          let q = supabase
+            .from("sales")
+            .select(
+              "id, sale_no, status, grand_total, customer_name, sales_associate_name, created_at, locations(code)",
+            )
+            .order("created_at", { ascending: false })
+            .limit(15);
+          if (locationId) q = q.eq("location_id", locationId);
+          const { data } = await q;
+          return data ?? [];
+        })
+      : Promise.resolve([]),
+    createClient().then(async (supabase) => {
+      let q = supabase
+        .from("inventory_movements")
+        .select(
+          "id, movement_type, qty_delta, reference_no, created_at, locations(code), product_variants(sku, name)",
+        )
+        .neq("movement_type", "pos_sale")
+        .order("created_at", { ascending: false })
+        .limit(15);
+      if (locationId) q = q.eq("location_id", locationId);
+      const { data } = await q;
+      return data ?? [];
+    }),
   ]);
 
   const balances = balanceSnapshot.rows;
@@ -346,84 +381,104 @@ export async function OverviewTab({
     });
   }
 
+  type OverviewStat = {
+    key: string;
+    label: string;
+    value: ReactNode;
+    hint?: ReactNode;
+    href?: string;
+    tone?: "default" | "warning" | "danger" | "success";
+  };
+  const statItems: OverviewStat[] = [];
+  if (posDashboard) {
+    statItems.push({
+      key: "pos-sales",
+      label: "POS sales",
+      value: formatMoney(posDashboard.salesTotal),
+      hint: `${qty(posDashboard.billCount)} bills · avg ${formatMoney(posDashboard.avgBill)}`,
+      href: reportHref("/reports/sales", window, locationId),
+    });
+  }
+  if (posDues) {
+    statItems.push({
+      key: "pos-dues",
+      label: "Open POS dues",
+      value: formatMoney(posDues.total),
+      hint: `${qty(posDues.count)} unpaid bill${posDues.count === 1 ? "" : "s"}`,
+      tone: posDues.count > 0 ? "warning" : "default",
+      href: locationId
+        ? `/pos/sales?stage=due&loc=${locationId}`
+        : "/pos/sales?stage=due",
+    });
+  }
+  if (onlineDashboard) {
+    statItems.push({
+      key: "online-sales",
+      label: "Online sales",
+      value: formatMoney(onlineDashboard.total),
+      hint: `${qty(onlineDashboard.count)} orders · ${qty(onlineDashboard.pendingCount)} pending`,
+      href: "/online-orders",
+    });
+  }
+  statItems.push({
+    key: "available",
+    label: "Available to sell",
+    value: `${qty(unitsAvailable)} pcs`,
+    hint: `${qty(unitsOnHand)} on hand · ${qty(unitsReserved)} reserved`,
+    href: locationId ? `/stock?loc=${locationId}` : "/stock",
+  });
+  statItems.push({
+    key: "stock-value",
+    label: "Stock value at cost",
+    value: formatMoney(stockValue),
+    hint: locationId ? "Selected location" : "Includes in-transit stock",
+    href: reportHref("/reports/stock", window, locationId),
+  });
+  if (!locationId && canUseTransfers) {
+    statItems.push({
+      key: "in-transit",
+      label: "In transit",
+      value: `${qty(unitsInTransit)} pcs`,
+      hint: `${qty(activeTransfers.length)} active transfer${activeTransfers.length === 1 ? "" : "s"}`,
+      href: "/transfers",
+    });
+  }
+  statItems.push({
+    key: "expiring",
+    label: "Expiring (90d)",
+    value: `${qty(expiring90Count + expiredCount)}`,
+    hint:
+      expiredCount > 0
+        ? `${expiredCount} already expired`
+        : `${formatMoney(expiryValue90)} at cost`,
+    tone:
+      expiredCount > 0 ? "danger" : expiring90Count > 0 ? "warning" : "default",
+    href: "/stock/expiry",
+  });
+
   return (
-    <div className="space-y-5">
-      <StatGrid>
-        {posDashboard ? (
-          <Stat
-            label="POS sales"
-            value={formatMoney(posDashboard.salesTotal)}
-            hint={`${qty(posDashboard.billCount)} bills · avg ${formatMoney(posDashboard.avgBill)}`}
-            href={reportHref("/reports/sales", window, locationId)}
-          />
-        ) : null}
-        {posDues ? (
-          <Stat
-            label="Open POS dues"
-            value={formatMoney(posDues.total)}
-            hint={`${qty(posDues.count)} unpaid bill${posDues.count === 1 ? "" : "s"}`}
-            tone={posDues.count > 0 ? "warning" : "default"}
-            href={
-              locationId
-                ? `/pos/sales?stage=due&loc=${locationId}`
-                : "/pos/sales?stage=due"
-            }
-          />
-        ) : null}
-        {onlineDashboard ? (
-          <Stat
-            label="Online sales"
-            value={formatMoney(onlineDashboard.total)}
-            hint={`${qty(onlineDashboard.count)} orders · ${qty(onlineDashboard.pendingCount)} pending`}
-            href="/online-orders"
-          />
-        ) : null}
-        <Stat
-          label="Available to sell"
-          value={`${qty(unitsAvailable)} pcs`}
-          hint={`${qty(unitsOnHand)} on hand · ${qty(unitsReserved)} reserved`}
-          href={locationId ? `/stock?loc=${locationId}` : "/stock"}
-        />
-        <Stat
-          label="Stock value at cost"
-          value={formatMoney(stockValue)}
-          hint={locationId ? "Selected location" : "Includes in-transit stock"}
-          href={reportHref("/reports/stock", window, locationId)}
-        />
-        {!locationId && canUseTransfers ? (
-          <Stat
-            label="In transit"
-            value={`${qty(unitsInTransit)} pcs`}
-            hint={`${qty(activeTransfers.length)} active transfer${activeTransfers.length === 1 ? "" : "s"}`}
-            href="/transfers"
-          />
-        ) : null}
-        <Stat
-          label="Expiring (90d)"
-          value={`${qty(expiring90Count + expiredCount)}`}
-          hint={
-            expiredCount > 0
-              ? `${expiredCount} already expired`
-              : `${formatMoney(expiryValue90)} at cost`
-          }
-          tone={
-            expiredCount > 0
-              ? "danger"
-              : expiring90Count > 0
-                ? "warning"
-                : "default"
-          }
-          href="/stock/expiry"
-        />
-      </StatGrid>
+    <div className="space-y-4 lg:space-y-5">
+      <div className="grid grid-cols-2 gap-2 lg:hidden">
+        {statItems.map(({ key, ...item }) => (
+          <Stat key={key} {...item} compact />
+        ))}
+      </div>
+
+      <div className="hidden lg:block">
+        <StatGrid>
+          {statItems.map(({ key, ...item }) => (
+            <Stat key={key} {...item} />
+          ))}
+        </StatGrid>
+      </div>
 
       <Panel>
         <PanelHeader
           title="Needs attention"
           description={
             insights.length === 0
-              ? "Nothing urgent flagged across stock, dues or transfers."
-              : `${insights.length} item${insights.length === 1 ? "" : "s"} flagged for follow-up.`
+              ? undefined
+              : `${insights.length} item${insights.length === 1 ? "" : "s"} flagged`
           }
         />
         {insights.length === 0 ? (
@@ -433,46 +488,64 @@ export async function OverviewTab({
           />
         ) : (
           <ul className="divide-border divide-y">
-            {insights.map((item) => (
-              <li
-                key={item.key}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <StatusBadge
-                      status={
-                        item.tone === "danger"
-                          ? "expired"
-                          : item.tone === "warning"
-                            ? "expiring"
-                            : "draft"
-                      }
-                      label={
-                        item.tone === "danger"
-                          ? "Action"
-                          : item.tone === "warning"
-                            ? "Watch"
-                            : "Note"
-                      }
-                    />
-                    <p className="text-[13px] font-medium">{item.title}</p>
+            {insights.map((item) => {
+              const content = (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge
+                        status={
+                          item.tone === "danger"
+                            ? "expired"
+                            : item.tone === "warning"
+                              ? "expiring"
+                              : "draft"
+                        }
+                        label={
+                          item.tone === "danger"
+                            ? "Action"
+                            : item.tone === "warning"
+                              ? "Watch"
+                              : "Note"
+                        }
+                      />
+                      <p className="text-[13px] font-medium">{item.title}</p>
+                    </div>
+                    <p className="text-muted-foreground mt-0.5 line-clamp-2 text-[12px]">
+                      {item.detail}
+                    </p>
                   </div>
-                  <p className="text-muted-foreground mt-0.5 text-[12px]">
-                    {item.detail}
-                  </p>
-                </div>
-                {item.href && item.hrefLabel ? (
-                  <Link
-                    href={item.href}
-                    className="text-accent hover:text-accent/80 inline-flex shrink-0 items-center gap-1 text-[12.5px] font-medium"
-                  >
-                    {item.hrefLabel}
-                    <ArrowRight className="size-3.5" aria-hidden />
-                  </Link>
-                ) : null}
-              </li>
-            ))}
+                  {item.hrefLabel ? (
+                    <span className="text-accent hidden shrink-0 items-center gap-1 text-[12.5px] font-medium sm:inline-flex">
+                      {item.hrefLabel}
+                    </span>
+                  ) : null}
+                  {item.href ? (
+                    <ArrowRight
+                      className="text-muted-foreground size-4 shrink-0"
+                      aria-hidden
+                    />
+                  ) : null}
+                </>
+              );
+
+              return (
+                <li key={item.key}>
+                  {item.href ? (
+                    <Link
+                      href={item.href}
+                      className="hover:bg-surface-muted/60 flex min-h-14 items-center gap-3 px-4 py-3 transition-colors sm:px-5"
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    <div className="flex min-h-14 items-center gap-3 px-4 py-3 sm:px-5">
+                      {content}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Panel>
@@ -486,7 +559,7 @@ export async function OverviewTab({
               actions={
                 <Link
                   href={reportHref("/reports/sales", window, locationId)}
-                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                  className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
                 >
                   Sales report <ArrowRight className="size-3" aria-hidden />
                 </Link>
@@ -530,7 +603,7 @@ export async function OverviewTab({
             actions={
               <Link
                 href={reportHref("/reports/movements", window, locationId)}
-                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
               >
                 Movements <ArrowRight className="size-3" aria-hidden />
               </Link>
@@ -559,11 +632,10 @@ export async function OverviewTab({
           <Panel>
             <PanelHeader
               title="Top products"
-              description="By POS revenue in this period."
               actions={
                 <Link
                   href={reportHref("/reports/item-sales", window, locationId)}
-                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                  className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
                 >
                   Item report <ArrowRight className="size-3" aria-hidden />
                 </Link>
@@ -580,11 +652,10 @@ export async function OverviewTab({
         <Panel>
           <PanelHeader
             title="Expiry watch"
-            description="Earliest expiring sellable batches."
             actions={
               <Link
                 href="/stock/expiry"
-                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
               >
                 All batches <ArrowRight className="size-3" aria-hidden />
               </Link>
@@ -626,6 +697,129 @@ export async function OverviewTab({
           )}
         </Panel>
       </div>
+
+      {(() => {
+        type TxnItem = {
+          id: string;
+          href: string;
+          title: string;
+          subtitle: string;
+          rightTop: string;
+          rightBottom: string;
+          status?: string;
+          createdAt: string;
+        };
+        const items: TxnItem[] = [];
+        for (const s of recentSalesRows) {
+          const loc = Array.isArray(s.locations) ? s.locations[0] : s.locations;
+          items.push({
+            id: `sale-${s.id}`,
+            href: `/pos/sales/${s.id}`,
+            title: `POS ${s.sale_no}`,
+            subtitle: [
+              loc?.code ?? "",
+              s.customer_name || "Walk-in",
+              s.sales_associate_name ? `by ${s.sales_associate_name}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            rightTop: formatMoney(Number(s.grand_total ?? 0)),
+            rightBottom: formatDateTime(s.created_at),
+            status: s.status,
+            createdAt: s.created_at,
+          });
+        }
+        for (const m of recentMovementRows) {
+          const loc = Array.isArray(m.locations) ? m.locations[0] : m.locations;
+          const variant = Array.isArray(m.product_variants)
+            ? m.product_variants[0]
+            : m.product_variants;
+          const delta = Number(m.qty_delta ?? 0);
+          items.push({
+            id: `mov-${m.id}`,
+            href: "/reports/movements",
+            title: `${formatLabel(m.movement_type)}${m.reference_no ? ` · ${m.reference_no}` : ""}`,
+            subtitle: [loc?.code ?? "", variant?.sku ?? "", variant?.name ?? ""]
+              .filter(Boolean)
+              .join(" · "),
+            rightTop: `${delta > 0 ? `+${delta}` : delta} pcs`,
+            rightBottom: formatDateTime(m.created_at),
+            createdAt: m.created_at,
+          });
+        }
+        items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const recent = items.slice(0, 20);
+
+        return (
+          <Panel>
+            <PanelHeader
+              title="Recent transactions"
+              description="Latest POS bills, receipts, transfers, adjustments and stock movements."
+              actions={
+                <div className="flex items-center gap-3">
+                  {canUsePos ? (
+                    <Link
+                      href={
+                        locationId
+                          ? `/pos/sales?loc=${locationId}`
+                          : "/pos/sales"
+                      }
+                      className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
+                    >
+                      POS sales <ArrowRight className="size-3" aria-hidden />
+                    </Link>
+                  ) : null}
+                  <Link
+                    href={reportHref("/reports/movements", window, locationId)}
+                    className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
+                  >
+                    All movements <ArrowRight className="size-3" aria-hidden />
+                  </Link>
+                </div>
+              }
+            />
+            {recent.length === 0 ? (
+              <EmptyState
+                title="No recent transactions"
+                description="Completed POS bills and inventory movements will appear here."
+              />
+            ) : (
+              <ul className="divide-border divide-y">
+                {recent.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={item.href}
+                      className="hover:bg-surface-muted/60 flex items-center justify-between gap-3 px-4 py-2.5 transition-colors sm:px-5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[13px] font-medium">
+                            {item.title}
+                          </span>
+                          {item.status ? (
+                            <StatusBadge status={item.status} />
+                          ) : null}
+                        </div>
+                        <p className="text-muted-foreground truncate text-[11.5px]">
+                          {item.subtitle}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-[13px] font-semibold tabular-nums">
+                          {item.rightTop}
+                        </p>
+                        <p className="text-muted-foreground text-[11px] tabular-nums">
+                          {item.rightBottom}
+                        </p>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        );
+      })()}
     </div>
   );
 }

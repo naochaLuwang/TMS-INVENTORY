@@ -21,6 +21,7 @@ import {
   submitCount,
   transitionAdjustment,
   transitionConversion,
+  upsertStorageBin,
 } from "./server";
 import {
   adjustmentSchema,
@@ -42,7 +43,11 @@ import {
   transferSchema,
 } from "./schemas";
 
-export type FormState = { error?: string; correlationId?: string };
+export type FormState = {
+  ok?: boolean;
+  error?: string;
+  correlationId?: string;
+};
 
 function parse(formData: FormData) {
   return Object.fromEntries(formData);
@@ -411,4 +416,27 @@ export async function cancelCountAction(formData: FormData): Promise<void> {
   await cancelCount(parsed.data, crypto.randomUUID());
   revalidatePath("/stock/counts");
   revalidatePath(`/stock/counts/${parsed.data.id}`);
+}
+
+export async function upsertStorageBinAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const locationId = String(formData.get("locationId") ?? "").trim();
+  const code = String(formData.get("code") ?? "")
+    .trim()
+    .toUpperCase();
+  const name = String(formData.get("name") ?? "").trim() || null;
+  const isActive = formData.get("isActive") !== "off";
+
+  if (!locationId || !code || code.length > 40) {
+    return { error: "Select a branch and enter a bin code (1–40 chars)." };
+  }
+  try {
+    await upsertStorageBin({ locationId, code, name, isActive });
+  } catch (error) {
+    return toActionError(error);
+  }
+  revalidatePath("/stock/bins");
+  return { ok: true };
 }

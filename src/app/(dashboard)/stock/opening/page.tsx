@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireCapability } from "@/lib/auth/viewer";
-import { listBalances } from "@/modules/inventory/server";
+import { listSellableStockSummary } from "@/modules/inventory/server";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
@@ -10,9 +10,9 @@ import { BulkOpeningGrid } from "./bulk-opening-grid";
 
 export default async function OpeningStockPage() {
   await requireCapability("inventory.opening_balance");
-  const [{ locations, catalog }, balanceSnapshot] = await Promise.all([
+  const [{ locations, catalog }, stockSummary] = await Promise.all([
     getStockOptions(),
-    listBalances(),
+    listSellableStockSummary(),
   ]);
 
   const blocked =
@@ -22,12 +22,7 @@ export default async function OpeningStockPage() {
         ? "Create or sync products before posting opening stock."
         : null;
 
-  const stockByLocVariant: Record<string, number> = {};
-  for (const row of balanceSnapshot.rows) {
-    if (row.classification !== "sellable") continue;
-    const key = `${row.locationId}:${row.variantId}`;
-    stockByLocVariant[key] = (stockByLocVariant[key] ?? 0) + row.onHand;
-  }
+  const stockByLocVariant = stockSummary.byLocVariant;
 
   return (
     <div className="space-y-5">

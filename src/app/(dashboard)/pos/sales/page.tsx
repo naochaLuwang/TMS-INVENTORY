@@ -29,6 +29,7 @@ import {
   primaryButtonClass,
   secondaryLinkClass,
 } from "@/components/shared/form";
+import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import { LocationPicker } from "../location-picker";
 
 const PAGE_SIZE = 25;
@@ -444,32 +445,45 @@ export default async function PosSalesPage({
               ) : null}
             </div>
 
-            <form
+            <ResponsiveFilterForm
               action="/pos/sales"
-              method="get"
-              className="flex flex-wrap items-end gap-2"
+              variant="plain"
+              sheetTitle="Sale filters"
+              filterCount={
+                [Boolean(fromDay), Boolean(toDay), stage !== "all"].filter(
+                  Boolean,
+                ).length
+              }
+              hasFilters={hasFilters}
+              resetHref={`/pos/sales?loc=${location.id}`}
+              hiddenFields={
+                <>
+                  <input type="hidden" name="loc" value={location.id} />
+                  {stage !== "all" ? (
+                    <input type="hidden" name="stage" value={stage} />
+                  ) : null}
+                </>
+              }
+              search={
+                <div className="w-full space-y-1 sm:min-w-48 sm:flex-1">
+                  <label
+                    htmlFor="sales-q"
+                    className="sm:text-muted-foreground sr-only sm:not-sr-only sm:text-[10px] sm:font-medium sm:tracking-[0.08em] sm:uppercase"
+                  >
+                    Search
+                  </label>
+                  <input
+                    id="sales-q"
+                    name="q"
+                    type="search"
+                    defaultValue={search}
+                    placeholder="Bill no., customer, phone or associate…"
+                    className={`${inputClass} min-h-11 text-[14px] sm:min-h-9 sm:text-[13px]`}
+                  />
+                </div>
+              }
             >
-              <input type="hidden" name="loc" value={location.id} />
-              {stage !== "all" ? (
-                <input type="hidden" name="stage" value={stage} />
-              ) : null}
-              <div className="min-w-48 flex-1 space-y-1">
-                <label
-                  htmlFor="sales-q"
-                  className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
-                >
-                  Search
-                </label>
-                <input
-                  id="sales-q"
-                  name="q"
-                  type="search"
-                  defaultValue={search}
-                  placeholder="Bill no., customer, phone or associate…"
-                  className={inputClass}
-                />
-              </div>
-              <div className="w-[calc(50%-0.25rem)] space-y-1 sm:w-36">
+              <div className="w-full space-y-1 sm:w-36">
                 <label
                   htmlFor="sales-from"
                   className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -484,7 +498,7 @@ export default async function PosSalesPage({
                   className={inputClass}
                 />
               </div>
-              <div className="w-[calc(50%-0.25rem)] space-y-1 sm:w-36">
+              <div className="w-full space-y-1 sm:w-36">
                 <label
                   htmlFor="sales-to"
                   className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
@@ -499,10 +513,7 @@ export default async function PosSalesPage({
                   className={inputClass}
                 />
               </div>
-              <button type="submit" className={primaryButtonClass}>
-                Apply
-              </button>
-            </form>
+            </ResponsiveFilterForm>
 
             <div className="flex flex-wrap items-center gap-1.5">
               {datePresets.map((preset) => {
