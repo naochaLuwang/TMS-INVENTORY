@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { fromDbError } from "@/lib/errors/app-error";
+import { getOnlineOrderDashboard } from "@/modules/integrations/online-orders";
 import { listBalances, listMovementsPage } from "@/modules/inventory/server";
 import type { MovementRow } from "@/modules/inventory/server";
 import {
@@ -1763,6 +1764,7 @@ export async function getEodDigestReport(opts: {
     openShiftsRes,
     closedShiftsRes,
     expiringRes,
+    onlineDashboard,
   ] = await Promise.all([
     salesQuery.limit(SALES_REPORT_LIMIT),
     returnsQuery.limit(SALES_REPORT_LIMIT),
@@ -1770,6 +1772,9 @@ export async function getEodDigestReport(opts: {
     openShiftsQuery.limit(200),
     closedShiftsQuery.limit(500),
     expiringQuery,
+    opts.locationId
+      ? Promise.resolve(null)
+      : getOnlineOrderDashboard(opts.day, opts.day).catch(() => null),
   ]);
 
   if (salesRes.error) throw fromDbError(salesRes.error);
@@ -1905,12 +1910,32 @@ export async function getEodDigestReport(opts: {
     expiring30Count: expiringRes.count ?? 0,
   };
 
+  const online = onlineDashboard
+    ? {
+        ordersCount: onlineDashboard.count - onlineDashboard.cancelledCount,
+        pendingCount: onlineDashboard.pendingCount,
+        total: round2(onlineDashboard.total),
+        paymentBreakdown: onlineDashboard.paymentMix.map((p) => ({
+          method: p.label,
+          total: round2(p.value),
+        })),
+      }
+    : null;
+
   const fmtInr = (n: number) =>
     `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const lines = [
     `*THE MAKEUP STORE — EOD Summary (${opts.day})*`,
-    `Bills: ${totals.billsCount} · Net Sales: ${fmtInr(totals.netSales)}`,
+    ...(online
+      ? [
+          `Total Revenue (POS + Online): ${fmtInr(totals.netSales + online.total)}`,
+          `POS: ${totals.billsCount} bills · Net ${fmtInr(totals.netSales)}`,
+          `Online: ${online.ordersCount} orders · ${fmtInr(online.total)}${online.pendingCount > 0 ? ` (${online.pendingCount} pending)` : ""}`,
+        ]
+      : [
+          `Bills: ${totals.billsCount} · Net Sales: ${fmtInr(totals.netSales)}`,
+        ]),
     `Gross: ${fmtInr(totals.grossSales)} · Discounts: ${fmtInr(totals.discountTotal)} · Returns: ${fmtInr(totals.returnsTotal)}`,
     `Tenders — Cash: ${fmtInr(tenders.cash)} | UPI: ${fmtInr(tenders.upi)} | Card: ${fmtInr(tenders.card)} | mWallet: ${fmtInr(tenders.mwallet)} | mCoins: ${fmtInr(tenders.mcoins)}`,
     `Dues Created: ${fmtInr(totals.dueTotal)} · Voids: ${totals.voidCount} (${fmtInr(totals.voidTotal)}) · Cash Variance: ${fmtInr(totals.cashVariance)}`,
@@ -1935,6 +1960,7 @@ export async function getEodDigestReport(opts: {
     branches,
     tenders,
     totals,
+    online,
     whatsappText: lines.join("\n"),
   };
 }

@@ -219,8 +219,15 @@ export default async function EodDigestPage({
       </Panel>
 
       <StatGrid>
+        {report.online ? (
+          <Stat
+            label="Total sales"
+            value={formatMoney(report.totals.netSales + report.online.total)}
+            hint={`POS ${formatMoney(report.totals.netSales)} · Online ${formatMoney(report.online.total)}`}
+          />
+        ) : null}
         <Stat
-          label="Net sales"
+          label={report.online ? "POS net sales" : "Net sales"}
           value={formatMoney(report.totals.netSales)}
           hint={`${report.totals.billsCount} completed bill(s)`}
         />
@@ -283,6 +290,46 @@ export default async function EodDigestPage({
           ))}
         </div>
       </Panel>
+
+      {report.online ? (
+        <Panel>
+          <PanelHeader
+            title="Online store"
+            description={`${report.online.ordersCount} non-cancelled order(s) · ${report.online.pendingCount} pending`}
+            actions={
+              <Link
+                href="/online-orders"
+                className="text-accent text-[12px] font-medium hover:underline"
+              >
+                Open online orders →
+              </Link>
+            }
+          />
+          <div className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-4 sm:px-5">
+            <div className="border-border bg-muted/30 rounded-lg border px-3 py-2.5">
+              <div className="text-muted-foreground text-[11.5px]">
+                Online sales
+              </div>
+              <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                {formatMoney(report.online.total)}
+              </div>
+            </div>
+            {report.online.paymentBreakdown.map((item) => (
+              <div
+                key={item.method}
+                className="border-border bg-muted/30 rounded-lg border px-3 py-2.5"
+              >
+                <div className="text-muted-foreground text-[11.5px] uppercase">
+                  {item.method}
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                  {formatMoney(item.total)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : null}
 
       <Panel>
         <PanelHeader

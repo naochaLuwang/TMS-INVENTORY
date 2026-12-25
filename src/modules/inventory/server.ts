@@ -57,6 +57,8 @@ export type MovementRow = {
   signedQty: number;
   classification: string;
   createdAt: string;
+  referenceType: string | null;
+  referenceId: string | null;
   referenceNo: string | null;
   reason: string | null;
   locationName: string;
@@ -75,7 +77,7 @@ export type MovementFlowRow = {
 };
 
 const movementSelect =
-  "id, movement_group_id, movement_type, signed_qty, classification, created_at, reference_no, reason, locations!inventory_movements_location_id_fkey!inner(name, is_system), source:locations!inventory_movements_source_location_id_fkey(name), destination:locations!inventory_movements_destination_location_id_fkey(name), product_variants(sku, name), product_batches(batch_no)";
+  "id, movement_group_id, movement_type, signed_qty, classification, created_at, reference_type, reference_id, reference_no, reason, locations!inventory_movements_location_id_fkey!inner(name, is_system), source:locations!inventory_movements_source_location_id_fkey(name), destination:locations!inventory_movements_destination_location_id_fkey(name), product_variants(sku, name), product_batches(batch_no)";
 
 function mapMovement(row: {
   id: string;
@@ -84,6 +86,8 @@ function mapMovement(row: {
   signed_qty: number;
   classification: string;
   created_at: string;
+  reference_type: string | null;
+  reference_id: string | null;
   reference_no: string | null;
   reason: string | null;
   locations: Nested<{ name: string; is_system: boolean }>;
@@ -105,6 +109,8 @@ function mapMovement(row: {
     signedQty: row.signed_qty,
     classification: row.classification,
     createdAt: row.created_at,
+    referenceType: row.reference_type,
+    referenceId: row.reference_id,
     referenceNo: row.reference_no,
     reason: row.reason,
     locationName: location?.name ?? "",

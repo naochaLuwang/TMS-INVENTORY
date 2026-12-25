@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { AppError } from "@/lib/errors/app-error";
 import { istDayKey, shiftDayKey } from "@/lib/date-range";
 
@@ -506,6 +507,30 @@ export async function getOnlineOrder(
     throw new AppError("INTERNAL", "Could not load the online order.", 502);
   }
   return data ? mapOrder(data as unknown as OrderRow) : null;
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolves a TMS hold `id` or `external_order_id` (stored in movement history)
+ * to the bound website `orders.id` so `/online-orders/[id]` can open it.
+ */
+export async function resolveWebsiteOrderIdFromHold(
+  ref: string,
+): Promise<string | null> {
+  const admin = createAdminClient();
+  const base = admin
+    .from("online_stock_holds")
+    .select("website_order_id")
+    .not("website_order_id", "is", null);
+
+  const query = UUID_RE.test(ref)
+    ? base.or(`id.eq.${ref},external_order_id.eq.${ref}`)
+    : base.eq("external_order_id", ref);
+
+  const { data } = await query.limit(1).maybeSingle();
+  return data?.website_order_id ?? null;
 }
 
 export type OnlineCustomerRecord = {

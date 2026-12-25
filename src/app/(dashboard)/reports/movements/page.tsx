@@ -46,7 +46,7 @@ const columns: Column<MovementRow>[] = [
   {
     key: "type",
     header: "Type",
-    cell: (row) => movementTypeLabel(row.movementType),
+    cell: (row) => movementTypeLabel(row.movementType, row.referenceType),
   },
   {
     key: "sku",

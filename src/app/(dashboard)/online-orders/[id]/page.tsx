@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import {
   getOnlineOrder,
   onlineOrderStatusLabel,
+  resolveWebsiteOrderIdFromHold,
 } from "@/modules/integrations/online-orders";
 import {
   listLocationPickupFlags,
@@ -38,7 +39,13 @@ export default async function OnlineOrderInvoicePage({
     listLocations(),
     listLocationPickupFlags(),
   ]);
-  if (!order) notFound();
+  if (!order) {
+    const resolvedOrderId = await resolveWebsiteOrderIdFromHold(id);
+    if (resolvedOrderId && resolvedOrderId !== id) {
+      redirect(`/online-orders/${encodeURIComponent(resolvedOrderId)}`);
+    }
+    notFound();
+  }
 
   const pickupBranches = allLocations.filter(
     (l) => l.type === "branch" && l.is_active && pickupFlags.get(l.id),

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   groupMovements,
+  movementDocumentHref,
+  movementTypeLabel,
   summariseConversion,
   summariseTransfer,
   type GroupableMovement,
@@ -222,5 +224,62 @@ describe("summariseTransfer", () => {
 
     expect(summary.received).toBe(0);
     expect(summary.status).toBe("Returned");
+  });
+});
+
+describe("movementTypeLabel", () => {
+  it("distinguishes online orders and returns from POS sales", () => {
+    expect(movementTypeLabel("sale")).toBe("Sale");
+    expect(movementTypeLabel("sale", "pos_sale")).toBe("Sale");
+    expect(movementTypeLabel("sale", "online_hold")).toBe("Online order");
+    expect(movementTypeLabel("sales_return")).toBe("Sales return");
+    expect(movementTypeLabel("sales_return", "online_hold_return")).toBe(
+      "Online return",
+    );
+  });
+});
+
+describe("movementDocumentHref", () => {
+  it("resolves POS, online order, GRN, transfer, adjustment, and conversion links", () => {
+    expect(
+      movementDocumentHref({ referenceType: "sale", referenceId: "s1" }),
+    ).toBe("/pos/sales/s1");
+    expect(
+      movementDocumentHref({
+        referenceType: "online_hold",
+        referenceId: "h1",
+        referenceNo: "ord-123",
+      }),
+    ).toBe("/online-orders/ord-123");
+    expect(
+      movementDocumentHref({
+        referenceType: "goods_receipt",
+        referenceId: "g1",
+      }),
+    ).toBe("/procurement/goods-receipts/g1");
+    expect(
+      movementDocumentHref({
+        referenceType: "stock_transfer",
+        referenceId: "t1",
+      }),
+    ).toBe("/transfers/t1");
+    expect(
+      movementDocumentHref({
+        referenceType: "stock_adjustment",
+        referenceId: "a1",
+      }),
+    ).toBe("/stock/adjustments/a1");
+    expect(
+      movementDocumentHref({
+        referenceType: "stock_conversion",
+        referenceId: "c1",
+      }),
+    ).toBe("/stock/conversions/c1");
+    expect(
+      movementDocumentHref({
+        referenceType: "opening_balance",
+        referenceId: null,
+      }),
+    ).toBeNull();
   });
 });

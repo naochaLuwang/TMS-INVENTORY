@@ -20,8 +20,55 @@ const labels: Record<string, string> = {
   reversal: "Reversal",
 };
 
-export function movementTypeLabel(movementType: string) {
+export function movementTypeLabel(
+  movementType: string,
+  referenceType?: string | null,
+) {
+  if (movementType === "sale" && referenceType === "online_hold") {
+    return "Online order";
+  }
+  if (
+    movementType === "sales_return" &&
+    referenceType === "online_hold_return"
+  ) {
+    return "Online return";
+  }
   return labels[movementType] ?? movementType.replaceAll("_", " ");
+}
+
+/**
+ * Resolves the in-app document/invoice route for a ledger movement when one
+ * exists (POS sale, online order, GRN, transfer, adjustment, conversion).
+ */
+export function movementDocumentHref(movement: {
+  referenceType?: string | null;
+  referenceId?: string | null;
+  referenceNo?: string | null;
+}): string | null {
+  const { referenceType, referenceId, referenceNo } = movement;
+  if (!referenceType) return null;
+  switch (referenceType) {
+    case "sale":
+    case "sale_void":
+      return referenceId ? `/pos/sales/${referenceId}` : null;
+    case "online_hold":
+    case "online_hold_return":
+    case "online_delivery":
+    case "online_pickup":
+      return referenceNo
+        ? `/online-orders/${encodeURIComponent(referenceNo)}`
+        : null;
+    case "goods_receipt":
+      return referenceId ? `/procurement/goods-receipts/${referenceId}` : null;
+    case "stock_transfer":
+      return referenceId ? `/transfers/${referenceId}` : null;
+    case "stock_adjustment":
+      return referenceId ? `/stock/adjustments/${referenceId}` : null;
+    case "stock_conversion":
+      return referenceId ? `/stock/conversions/${referenceId}` : null;
+    default:
+      return null;
+  }
 }
 
 /** Every ledger movement type with its display label, for filters. */

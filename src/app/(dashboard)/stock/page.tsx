@@ -396,7 +396,7 @@ function movementMobileRow(row: MovementRow) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[12.5px] font-medium">
-            {movementTypeLabel(row.movementType)}
+            {movementTypeLabel(row.movementType, row.referenceType)}
           </p>
           <p className="text-muted-foreground mt-0.5 font-mono text-[11px]">
             {row.sku}
@@ -438,7 +438,7 @@ const movementColumns: Column<MovementRow>[] = [
   {
     key: "type",
     header: "Type",
-    cell: (row) => movementTypeLabel(row.movementType),
+    cell: (row) => movementTypeLabel(row.movementType, row.referenceType),
   },
   {
     key: "sku",

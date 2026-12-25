@@ -28,6 +28,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import {
   groupMovements,
   movementDirection,
+  movementDocumentHref,
   movementRouteLabel,
   movementTypeLabel,
   summariseConversion,
@@ -570,6 +571,11 @@ export default async function ProductPage({
           <>
             <ul className="grid gap-2.5 p-3 sm:gap-3 sm:p-4">
               {movementGroups.map((group) => {
+                const docHref = movementDocumentHref(group.rows[0]);
+                const cardClass = docHref
+                  ? "border-border bg-surface hover:border-foreground/25 hover:bg-muted/40 block rounded-lg border p-3 transition-colors sm:p-3.5"
+                  : "border-border bg-surface rounded-lg border p-3 sm:p-3.5";
+
                 if (group.isTransfer) {
                   const transfer = summariseTransfer(group.rows);
                   const details = [
@@ -584,55 +590,62 @@ export default async function ProductPage({
                     .filter(Boolean)
                     .join(" · ");
 
-                  return (
-                    <li
-                      key={group.key}
-                      className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
-                          <ArrowLeftRight className="size-4" aria-hidden />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-                            <div className="min-w-0">
-                              <p className="text-[13.5px] font-semibold">
-                                Transfer
-                              </p>
-                              <p className="text-muted-foreground text-[12px]">
-                                {transfer.source || "—"} →{" "}
-                                {transfer.destination || "—"}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              {transfer.sent > 0 ? (
-                                <span className="bg-danger-soft text-danger inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
-                                  −{transfer.sent}
-                                  <span className="text-[10px] font-medium tracking-[0.08em] uppercase">
-                                    out
-                                  </span>
-                                </span>
-                              ) : null}
-                              {transfer.received > 0 ? (
-                                <span className="bg-success-soft text-success inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
-                                  +{transfer.received}
-                                  <span className="text-[10px] font-medium tracking-[0.08em] uppercase">
-                                    in
-                                  </span>
-                                </span>
-                              ) : null}
-                              {transfer.status === "Returned" ? (
-                                <span className="bg-warning-soft text-warning rounded-full px-2.5 py-1 text-[11px] font-semibold">
-                                  Returned
-                                </span>
-                              ) : null}
-                            </div>
+                  const cardBody = (
+                    <div className="flex items-start gap-3">
+                      <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
+                        <ArrowLeftRight className="size-4" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                          <div className="min-w-0">
+                            <p className="text-[13.5px] font-semibold">
+                              Transfer
+                            </p>
+                            <p className="text-muted-foreground text-[12px]">
+                              {transfer.source || "—"} →{" "}
+                              {transfer.destination || "—"}
+                            </p>
                           </div>
-                          <p className="text-muted-foreground mt-2 text-[11.5px]">
-                            {details}
-                          </p>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {transfer.sent > 0 ? (
+                              <span className="bg-danger-soft text-danger inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
+                                −{transfer.sent}
+                                <span className="text-[10px] font-medium tracking-[0.08em] uppercase">
+                                  out
+                                </span>
+                              </span>
+                            ) : null}
+                            {transfer.received > 0 ? (
+                              <span className="bg-success-soft text-success inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
+                                +{transfer.received}
+                                <span className="text-[10px] font-medium tracking-[0.08em] uppercase">
+                                  in
+                                </span>
+                              </span>
+                            ) : null}
+                            {transfer.status === "Returned" ? (
+                              <span className="bg-warning-soft text-warning rounded-full px-2.5 py-1 text-[11px] font-semibold">
+                                Returned
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
+                        <p className="text-muted-foreground mt-2 text-[11.5px]">
+                          {details}
+                        </p>
                       </div>
+                    </div>
+                  );
+
+                  return (
+                    <li key={group.key}>
+                      {docHref ? (
+                        <Link href={docHref} className={cardClass}>
+                          {cardBody}
+                        </Link>
+                      ) : (
+                        <div className={cardClass}>{cardBody}</div>
+                      )}
                     </li>
                   );
                 }
@@ -659,37 +672,44 @@ export default async function ProductPage({
                     .filter(Boolean)
                     .join(" · ");
 
-                  return (
-                    <li
-                      key={group.key}
-                      className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
-                          <ArrowLeftRight className="size-4" aria-hidden />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-                            <div className="min-w-0">
-                              <p className="text-[13.5px] font-semibold">
-                                {title}
-                              </p>
-                              <p className="text-muted-foreground text-[12px]">
-                                {subtitle || "—"}
-                              </p>
-                            </div>
-                            <span className="bg-info-soft text-info inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
-                              {conv.qty}
-                              <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
-                                converted
-                              </span>
-                            </span>
+                  const cardBody = (
+                    <div className="flex items-start gap-3">
+                      <span className="bg-info-soft text-info grid size-9 shrink-0 place-items-center rounded-full">
+                        <ArrowLeftRight className="size-4" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                          <div className="min-w-0">
+                            <p className="text-[13.5px] font-semibold">
+                              {title}
+                            </p>
+                            <p className="text-muted-foreground text-[12px]">
+                              {subtitle || "—"}
+                            </p>
                           </div>
-                          <p className="text-muted-foreground mt-2 text-[11.5px]">
-                            {details}
-                          </p>
+                          <span className="bg-info-soft text-info inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums">
+                            {conv.qty}
+                            <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
+                              converted
+                            </span>
+                          </span>
                         </div>
+                        <p className="text-muted-foreground mt-2 text-[11.5px]">
+                          {details}
+                        </p>
                       </div>
+                    </div>
+                  );
+
+                  return (
+                    <li key={group.key}>
+                      {docHref ? (
+                        <Link href={docHref} className={cardClass}>
+                          {cardBody}
+                        </Link>
+                      ) : (
+                        <div className={cardClass}>{cardBody}</div>
+                      )}
                     </li>
                   );
                 }
@@ -709,50 +729,60 @@ export default async function ProductPage({
                   .filter(Boolean)
                   .join(" · ");
 
-                return (
-                  <li
-                    key={group.key}
-                    className="border-border bg-surface rounded-lg border p-3 sm:p-3.5"
-                  >
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`grid size-9 shrink-0 place-items-center rounded-full ${
-                          inbound
-                            ? "bg-success-soft text-success"
-                            : "bg-danger-soft text-danger"
-                        }`}
-                      >
-                        <Icon className="size-4" aria-hidden />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-                          <div className="min-w-0">
-                            <p className="text-[13.5px] font-semibold">
-                              {movementTypeLabel(movement.movementType)}
-                            </p>
-                            <p className="text-muted-foreground text-[12px]">
-                              {movementRouteLabel(movement)}
-                            </p>
-                          </div>
-                          <span
-                            className={`inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${
-                              inbound
-                                ? "bg-success-soft text-success"
-                                : "bg-danger-soft text-danger"
-                            }`}
-                          >
-                            {inbound ? "+" : "−"}
-                            {Math.abs(movement.signedQty)}
-                            <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
-                              {inbound ? "in" : "out"}
-                            </span>
-                          </span>
+                const cardBody = (
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={`grid size-9 shrink-0 place-items-center rounded-full ${
+                        inbound
+                          ? "bg-success-soft text-success"
+                          : "bg-danger-soft text-danger"
+                      }`}
+                    >
+                      <Icon className="size-4" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-semibold">
+                            {movementTypeLabel(
+                              movement.movementType,
+                              movement.referenceType,
+                            )}
+                          </p>
+                          <p className="text-muted-foreground text-[12px]">
+                            {movementRouteLabel(movement)}
+                          </p>
                         </div>
-                        <p className="text-muted-foreground mt-2 text-[11.5px]">
-                          {details}
-                        </p>
+                        <span
+                          className={`inline-flex items-baseline gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${
+                            inbound
+                              ? "bg-success-soft text-success"
+                              : "bg-danger-soft text-danger"
+                          }`}
+                        >
+                          {inbound ? "+" : "−"}
+                          {Math.abs(movement.signedQty)}
+                          <span className="ml-0.5 text-[10px] font-medium tracking-[0.08em] uppercase">
+                            {inbound ? "in" : "out"}
+                          </span>
+                        </span>
                       </div>
+                      <p className="text-muted-foreground mt-2 text-[11.5px]">
+                        {details}
+                      </p>
                     </div>
+                  </div>
+                );
+
+                return (
+                  <li key={group.key}>
+                    {docHref ? (
+                      <Link href={docHref} className={cardClass}>
+                        {cardBody}
+                      </Link>
+                    ) : (
+                      <div className={cardClass}>{cardBody}</div>
+                    )}
                   </li>
                 );
               })}

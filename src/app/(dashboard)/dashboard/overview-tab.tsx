@@ -390,6 +390,15 @@ export async function OverviewTab({
     tone?: "default" | "warning" | "danger" | "success";
   };
   const statItems: OverviewStat[] = [];
+  if (!locationId && posDashboard && onlineDashboard) {
+    statItems.push({
+      key: "total-sales",
+      label: "Total sales",
+      value: formatMoney(posDashboard.salesTotal + onlineDashboard.total),
+      hint: `POS ${formatMoney(posDashboard.salesTotal)} · Online ${formatMoney(onlineDashboard.total)}`,
+      href: reportHref("/reports/sales", window, locationId),
+    });
+  }
   if (posDashboard) {
     statItems.push({
       key: "pos-sales",

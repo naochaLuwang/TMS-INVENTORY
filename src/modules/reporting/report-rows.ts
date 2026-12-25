@@ -143,6 +143,7 @@ export function summariseStockValuation(
 export type MovementReportSource = {
   createdAt: string;
   movementType: string;
+  referenceType?: string | null;
   sku: string;
   variantName: string;
   batchNo: string | null;
@@ -175,7 +176,10 @@ export function movementExportRows(
 ): ExportRow[] {
   return movements.map((movement) => ({
     createdAt: formatDateTime(movement.createdAt),
-    movementType: movementTypeLabel(movement.movementType),
+    movementType: movementTypeLabel(
+      movement.movementType,
+      movement.referenceType,
+    ),
     sku: movement.sku,
     product: movement.variantName,
     batchNo: movement.batchNo,
@@ -1211,6 +1215,12 @@ export type EodDigestReport = {
     cashVariance: number;
     expiring30Count: number;
   };
+  online: {
+    ordersCount: number;
+    pendingCount: number;
+    total: number;
+    paymentBreakdown: Array<{ method: string; total: number }>;
+  } | null;
   whatsappText: string;
 };
 
