@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Store } from "lucide-react";
-import { can, requireCapability } from "@/lib/auth/viewer";
+import { can, isBeautyAdvisorUser, requireCapability } from "@/lib/auth/viewer";
 import {
   getOpenShift,
   getPosSettings,
@@ -177,7 +177,12 @@ export default async function NewSalePage({
           products={products}
           associates={associates}
           settings={settings}
-          canDiscount={can(viewer, "pos.discount")}
+          canDiscount={
+            can(viewer, "pos.discount") && !(await isBeautyAdvisorUser())
+          }
+          canBillDiscount={
+            can(viewer, "pos.discount") || can(viewer, "pos.sell")
+          }
           canOverride={can(viewer, "pos.price_override")}
           todayIst={istDayKey()}
         />

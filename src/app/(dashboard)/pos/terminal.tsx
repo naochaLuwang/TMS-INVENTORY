@@ -321,6 +321,7 @@ export function PosTerminal({
   coupons = [],
   settings,
   canDiscount,
+  canBillDiscount,
   canOverride,
   todayIst,
   nextInvoiceNo,
@@ -335,6 +336,7 @@ export function PosTerminal({
   coupons?: PosCouponOption[];
   settings: PosSettings | null;
   canDiscount: boolean;
+  canBillDiscount?: boolean;
   canOverride: boolean;
   todayIst: string;
   nextInvoiceNo?: string | null;
@@ -572,6 +574,7 @@ export function PosTerminal({
   const [couponPending, setCouponPending] = useState(false);
   const [extraChargeAmount, setExtraChargeAmount] = useState("");
   const [extraChargeLabel, setExtraChargeLabel] = useState("");
+  const [roundUpTotal, setRoundUpTotal] = useState(false);
   const [notes, setNotes] = useState(
     initialExchange ? `Exchange for ${initialExchange.saleNo}` : "",
   );
@@ -813,7 +816,8 @@ export function PosTerminal({
     );
   }, [priced, products, promos]);
 
-  const manualDiscountActive = canDiscount && billDiscountType !== "none";
+  const allowBillDiscount = canBillDiscount ?? canDiscount;
+  const manualDiscountActive = allowBillDiscount && billDiscountType !== "none";
   const appliedPromo =
     !appliedCoupon && !manualDiscountActive ? bestPromo : null;
 
@@ -831,7 +835,40 @@ export function PosTerminal({
       : appliedPromo
         ? appliedPromo.discountAmount
         : 0;
-  const effectiveExtraCharge = Math.max(0, Number(extraChargeAmount) || 0);
+  const manualExtraCharge = Math.max(0, Number(extraChargeAmount) || 0);
+
+  const totalsBeforeRoundUp = useMemo(
+    () =>
+      cartTotals(priced, {
+        billDiscount: {
+          type: effectiveBillDiscountType,
+          value: effectiveBillDiscountValue,
+        },
+        extraCharge: manualExtraCharge,
+      }),
+    [
+      effectiveBillDiscountType,
+      effectiveBillDiscountValue,
+      manualExtraCharge,
+      priced,
+    ],
+  );
+
+  const decimalPart = round2(
+    totalsBeforeRoundUp.total - Math.floor(totalsBeforeRoundUp.total),
+  );
+  const canRoundUp = decimalPart > 0.001;
+  const roundUpDelta =
+    roundUpTotal && canRoundUp
+      ? round2(Math.ceil(totalsBeforeRoundUp.total) - totalsBeforeRoundUp.total)
+      : 0;
+  const effectiveExtraCharge = round2(manualExtraCharge + roundUpDelta);
+  const effectiveExtraLabel =
+    roundUpDelta > 0
+      ? extraChargeLabel.trim()
+        ? `${extraChargeLabel.trim()} + Round up`
+        : "Round up"
+      : extraChargeLabel.trim();
 
   const totals = useMemo(
     () =>
@@ -962,6 +999,17 @@ export function PosTerminal({
       }
     }
 
+    const isMember =
+      customer?.kind === "existing" &&
+      (customer.source === "online" ||
+        Boolean(verifiedWalletToken) ||
+        Boolean(verifiedMcoins));
+    const eligibleCashLike = Math.max(
+      0,
+      totals.total - mwalletUseNum - mcoinsUseNum - giftCardUseNum,
+    );
+    const earnedCoins = isMember ? Math.floor(eligibleCashLike / 100) : 0;
+
     const payload: PosDisplayState = {
       locationId,
       locationName: locationName ?? settings?.receiptHeader ?? "Store",
@@ -987,6 +1035,10 @@ export function PosTerminal({
         ? verifiedWalletToken.walletBalance
         : null,
       verifiedCoinsBalance: verifiedMcoins ? verifiedMcoins.coinBalance : null,
+      couponCode: appliedCoupon?.code ?? null,
+      promoName: appliedPromo?.promoName ?? null,
+      isMember,
+      earnedCoins,
       grandTotal: totals.total,
       payableTotal,
       paymentModeLabel,
@@ -1017,8 +1069,11 @@ export function PosTerminal({
     mcoinsUseNum,
     verifiedWalletToken,
     verifiedMcoins,
+    appliedCoupon?.code,
+    appliedPromo?.promoName,
+    giftCardUseNum,
     tenders,
-    customer?.name,
+    customer,
     nextInvoiceNo,
     settings?.receiptHeader,
     settings?.upiId,
@@ -1049,6 +1104,13 @@ export function PosTerminal({
   const payment = tenderTotals(tenders, remainingAfterLoyalty);
   const tenderTotal = round2(loyaltyUsedTotal + payment.paid);
   const dueTotal = round2(Math.max(0, totals.total - tenderTotal));
+  const estimatedEarnedCoins =
+    customer?.kind === "existing" &&
+    (customer.source === "online" ||
+      Boolean(verifiedWalletToken) ||
+      Boolean(verifiedMcoins))
+      ? Math.floor(Math.max(0, payment.paid) / 100)
+      : 0;
   const tenderOverpaid = payment.overpaid || loyaltyExceedsTotal;
   const needsCustomer = dueTotal > 0.001 && customer === null;
   const usesMwallet =
@@ -1774,7 +1836,7 @@ export function PosTerminal({
       <input
         type="hidden"
         name="extraChargeLabel"
-        value={extraChargeLabel.trim()}
+        value={effectiveExtraLabel}
       />
       <input
         type="hidden"
@@ -3068,7 +3130,7 @@ export function PosTerminal({
                     <span className="text-muted-foreground text-[11px]">
                       Coupon applied
                     </span>
-                  ) : canDiscount ? (
+                  ) : allowBillDiscount ? (
                     <div className="border-border bg-surface-muted inline-flex rounded border p-0.5 text-[10.5px]">
                       {(
                         [
@@ -3101,7 +3163,7 @@ export function PosTerminal({
                   )}
                 </div>
                 {!appliedCoupon &&
-                canDiscount &&
+                allowBillDiscount &&
                 billDiscountType !== "none" ? (
                   <div className="flex items-center gap-2">
                     <input
@@ -3860,6 +3922,26 @@ export function PosTerminal({
                     {formatMoney(totals.total)}
                   </span>
                 </div>
+                {canRoundUp ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground text-[11px]">
+                      Decimal total
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRoundUpTotal((v) => !v)}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors ${
+                        roundUpTotal
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-surface-muted/60 text-foreground hover:bg-surface-muted"
+                      }`}
+                    >
+                      {roundUpTotal
+                        ? `Rounded up (+${formatMoney(roundUpDelta)})`
+                        : `Round up to ${formatMoney(Math.ceil(totalsBeforeRoundUp.total))}`}
+                    </button>
+                  </div>
+                ) : null}
                 <div className="text-muted-foreground flex justify-between text-[11.5px] tabular-nums">
                   <span>Paid</span>
                   <span>{formatMoney(tenderTotal)}</span>
@@ -3868,6 +3950,15 @@ export function PosTerminal({
                   <div className="text-warning flex justify-between text-[12px] font-medium tabular-nums">
                     <span>Due</span>
                     <span>{formatMoney(dueTotal)}</span>
+                  </div>
+                ) : null}
+                {estimatedEarnedCoins > 0 ? (
+                  <div className="text-success flex justify-between text-[12px] font-medium tabular-nums">
+                    <span>mCoins reward</span>
+                    <span>
+                      +{estimatedEarnedCoins} mCoin
+                      {estimatedEarnedCoins === 1 ? "" : "s"}
+                    </span>
                   </div>
                 ) : null}
 

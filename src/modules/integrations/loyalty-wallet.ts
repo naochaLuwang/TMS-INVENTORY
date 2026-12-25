@@ -222,6 +222,72 @@ export async function creditOnlineWalletForPosVoid(input: {
   }
 }
 
+const NON_COIN_EARNING_TENDERS = new Set(["mwallet", "mcoins", "gift_card"]);
+
+/** 1 mCoin per ₹100 of eligible paid tenders (excludes mWallet, mCoins, gift cards). */
+export function computePosEarnedCoins(
+  tenders: readonly { method: string; amount: number }[],
+): number {
+  const eligible = tenders
+    .filter((t) => !NON_COIN_EARNING_TENDERS.has(t.method))
+    .reduce((sum, t) => sum + Math.max(0, Number(t.amount) || 0), 0);
+  return Math.floor(eligible / 100);
+}
+
+export async function awardOnlineCoinsForPosSale(input: {
+  externalCustomerId: string;
+  saleId: string;
+  saleNo: string;
+  eligibleAmount: number;
+}) {
+  const supabase = websiteAdminClient();
+  if (!supabase) return null;
+  const amount = Number(Math.max(0, input.eligibleAmount).toFixed(2));
+  if (amount < 100) return { awarded: 0, balanceAfter: null };
+
+  const { data, error } = await supabase.rpc("pos_award_coins_for_sale", {
+    p_user_id: input.externalCustomerId,
+    p_sale_id: input.saleId,
+    p_sale_no: input.saleNo,
+    p_eligible_amount: amount,
+  });
+  if (error) {
+    throw new AppError("CONFLICT", error.message, 409);
+  }
+  const row = data as { awarded?: number; balance_after?: number } | null;
+  return {
+    awarded: Number(row?.awarded ?? 0),
+    balanceAfter:
+      typeof row?.balance_after === "number" ? row.balance_after : null,
+  };
+}
+
+export async function reverseOnlineCoinsForPosSale(input: {
+  externalCustomerId: string;
+  saleId: string;
+  reversalId: string;
+  ratio: number;
+  note: string;
+}) {
+  const supabase = websiteAdminClient();
+  if (!supabase) return null;
+  const ratio = Math.min(1, Math.max(0, Number(input.ratio) || 0));
+  if (ratio <= 0) return { reversed: 0 };
+
+  const { data, error } = await supabase.rpc("pos_reverse_coins_for_sale", {
+    p_user_id: input.externalCustomerId,
+    p_sale_id: input.saleId,
+    p_reversal_id: input.reversalId,
+    p_ratio: Number(ratio.toFixed(6)),
+    p_note: input.note,
+  });
+  if (error) {
+    throw new AppError("CONFLICT", error.message, 409);
+  }
+  const row = data as { reversed?: number } | null;
+  return { reversed: Number(row?.reversed ?? 0) };
+}
+
 export async function upsertPosStorePurchaseToOnline(input: {
   id: string;
   userId: string;
@@ -232,13 +298,21 @@ export async function upsertPosStorePurchaseToOnline(input: {
   paidTotal: number;
   dueTotal: number;
   returnedTotal: number;
+  discountTotal?: number;
+  billDiscountAmount?: number;
+  extraChargeAmount?: number;
+  extraChargeLabel?: string | null;
+  gstTotal?: number;
+  coinsEarned?: number;
   tenders: { method: string; amount: number }[];
   items: {
     sku: string | null;
+    barcode?: string | null;
     productName: string;
     variantName: string | null;
     qty: number;
     unitPrice: number;
+    discountAmount?: number;
     lineTotal: number;
   }[];
   purchasedAt: string;
@@ -258,16 +332,26 @@ export async function upsertPosStorePurchaseToOnline(input: {
         paid_total: Number(input.paidTotal.toFixed(2)),
         due_total: Number(input.dueTotal.toFixed(2)),
         returned_total: Number(input.returnedTotal.toFixed(2)),
+        discount_total: Number((input.discountTotal ?? 0).toFixed(2)),
+        bill_discount_amount: Number(
+          (input.billDiscountAmount ?? 0).toFixed(2),
+        ),
+        extra_charge_amount: Number((input.extraChargeAmount ?? 0).toFixed(2)),
+        extra_charge_label: input.extraChargeLabel ?? null,
+        gst_total: Number((input.gstTotal ?? 0).toFixed(2)),
+        coins_earned: Math.max(0, Math.floor(input.coinsEarned ?? 0)),
         tenders: input.tenders.map((t) => ({
           method: t.method,
           amount: Number(t.amount.toFixed(2)),
         })),
         items: input.items.map((item) => ({
           sku: item.sku,
+          barcode: item.barcode ?? null,
           product_name: item.productName,
           variant_name: item.variantName,
           qty: item.qty,
           unit_price: Number(item.unitPrice.toFixed(2)),
+          discount_amount: Number((item.discountAmount ?? 0).toFixed(2)),
           line_total: Number(item.lineTotal.toFixed(2)),
         })),
         purchased_at: input.purchasedAt,

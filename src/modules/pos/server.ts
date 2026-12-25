@@ -12,11 +12,14 @@ import {
   type OnlineCustomerOrderRow,
 } from "@/modules/integrations/online-orders";
 import {
+  awardOnlineCoinsForPosSale,
+  computePosEarnedCoins,
   creditOnlineWalletForPosReturn,
   creditOnlineWalletForPosVoid,
   debitOnlineWalletForPosSale,
   fetchOnlineLoyaltyWalletBalance,
   redeemOnlineCoinsForPosSale,
+  reverseOnlineCoinsForPosSale,
   upsertPosStorePurchaseToOnline,
   verifyLoyaltyPosPin,
   verifyWalletBarcodeToken,
@@ -2871,6 +2874,30 @@ async function syncSaleSnapshotToOnline(saleId: string) {
   try {
     const sale = await getSale(saleId);
     if (!sale?.customerExternalId) return;
+
+    const variantIds = [
+      ...new Set(sale.lines.map((l) => l.variantId).filter(Boolean)),
+    ];
+    const barcodeMap = new Map<string, string>();
+    if (variantIds.length > 0) {
+      const supabase = await createClient();
+      const { data: barcodeRows } = await supabase
+        .from("product_barcodes")
+        .select("variant_id, barcode, kind")
+        .in("variant_id", variantIds)
+        .order("created_at", { ascending: true });
+      for (const row of barcodeRows ?? []) {
+        if (!row.variant_id || !row.barcode) continue;
+        const existing = barcodeMap.get(row.variant_id);
+        if (!existing || row.kind !== "internal") {
+          barcodeMap.set(row.variant_id, row.barcode);
+        }
+      }
+    }
+
+    const coinsEarned =
+      sale.status === "completed" ? computePosEarnedCoins(sale.tenders) : 0;
+
     await upsertPosStorePurchaseToOnline({
       id: sale.id,
       userId: sale.customerExternalId,
@@ -2881,20 +2908,47 @@ async function syncSaleSnapshotToOnline(saleId: string) {
       paidTotal: sale.paidTotal,
       dueTotal: sale.dueTotal,
       returnedTotal: sale.returnedTotal,
+      discountTotal: sale.discountTotal,
+      billDiscountAmount: sale.billDiscountAmount,
+      extraChargeAmount: sale.extraChargeAmount,
+      extraChargeLabel: sale.extraChargeLabel,
+      gstTotal: sale.gstTotal,
+      coinsEarned,
       tenders: sale.tenders.map((t) => ({
         method: t.method,
         amount: t.amount,
       })),
       items: sale.lines.map((l) => ({
         sku: l.sku,
+        barcode: barcodeMap.get(l.variantId) ?? null,
         productName: l.productName,
         variantName: l.variantName,
         qty: l.qty,
         unitPrice: l.unitPrice,
+        discountAmount: l.discountAmount,
         lineTotal: l.lineTotal,
       })),
       purchasedAt: sale.createdAt,
     });
+
+    if (sale.status === "completed") {
+      const eligibleAmount = sale.tenders
+        .filter(
+          (t) =>
+            t.method !== "mwallet" &&
+            t.method !== "mcoins" &&
+            t.method !== "gift_card",
+        )
+        .reduce((sum, t) => sum + t.amount, 0);
+      if (eligibleAmount >= 100) {
+        await awardOnlineCoinsForPosSale({
+          externalCustomerId: sale.customerExternalId,
+          saleId: sale.id,
+          saleNo: sale.saleNo,
+          eligibleAmount,
+        });
+      }
+    }
   } catch {
     // Non-fatal: POS sale is already committed.
   }
@@ -2925,6 +2979,17 @@ export async function voidSale(input: VoidSaleInput, idempotencyKey: string) {
           saleId: input.saleId,
           note: `POS bill ${saleBefore.saleNo} voided`,
         });
+      }
+      try {
+        await reverseOnlineCoinsForPosSale({
+          externalCustomerId: saleBefore.customerExternalId,
+          saleId: input.saleId,
+          reversalId: input.saleId,
+          ratio: 1,
+          note: `POS bill ${saleBefore.saleNo} voided`,
+        });
+      } catch {
+        // Non-fatal: POS void is already committed.
       }
     }
 
@@ -2989,6 +3054,25 @@ export async function createSaleReturn(
         returnId: result.return_id,
         note: `POS return ${result.return_no} (bill ${saleMeta.saleNo})`,
       });
+    }
+
+    try {
+      const returnSale = saleMeta ?? (await getSale(input.saleId));
+      if (
+        returnSale?.customerExternalId &&
+        returnSale.grandTotal > 0 &&
+        result.refund_total > 0
+      ) {
+        await reverseOnlineCoinsForPosSale({
+          externalCustomerId: returnSale.customerExternalId,
+          saleId: input.saleId,
+          reversalId: result.return_id,
+          ratio: result.refund_total / returnSale.grandTotal,
+          note: `POS return ${result.return_no} (bill ${returnSale.saleNo})`,
+        });
+      }
+    } catch {
+      // Non-fatal: POS return is already committed.
     }
 
     await syncSaleSnapshotToOnline(input.saleId);

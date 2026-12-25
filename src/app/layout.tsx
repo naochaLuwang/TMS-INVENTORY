@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { themeInitScript } from "@/lib/theme";
@@ -18,9 +18,32 @@ const mono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "The Makeup Store Operations",
+  title: {
+    default: "The Makeup Store Operations",
+    template: "%s · TMS Ops",
+  },
+  applicationName: "TMS Operations",
   description:
     "Inventory, POS and online order operations for THE MAKEUP STORE.",
+  robots: {
+    index: false,
+    follow: false,
+  },
+  appleWebApp: {
+    capable: true,
+    title: "TMS Ops",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f8f7f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#111111" },
+  ],
 };
 
 export default function RootLayout({

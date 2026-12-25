@@ -167,6 +167,41 @@ export function can(viewer: Viewer, permission: Capability): boolean {
   return viewer.permissions.includes(permission);
 }
 
+/** True when the signed-in user is assigned a Beauty Advisor role without owner/manager/admin override. */
+export const isBeautyAdvisorUser = cache(async (): Promise<boolean> => {
+  const viewer = await getViewer();
+  if (viewer.managerElevation.active || can(viewer, "admin.roles")) {
+    return false;
+  }
+  const user = await requireUser();
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("user_roles")
+    .select("roles!inner(code, name)")
+    .eq("user_id", user.id);
+
+  const roles = (data ?? []).map((row) => {
+    const r = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    return {
+      code: (r?.code ?? "").toLowerCase(),
+      name: (r?.name ?? "").toLowerCase(),
+    };
+  });
+  const hasAdvisor = roles.some(
+    (r) =>
+      r.code === "beauty_advisor" ||
+      r.code === "branch_associate" ||
+      r.name.includes("beauty advisor") ||
+      r.name.includes("branch associate"),
+  );
+  const hasHigher = roles.some((r) =>
+    ["owner", "super_admin", "branch_manager", "manager", "admin"].includes(
+      r.code,
+    ),
+  );
+  return hasAdvisor && !hasHigher;
+});
+
 export function canAny(viewer: Viewer, permissions: Capability[]): boolean {
   return permissions.some((permission) => can(viewer, permission));
 }

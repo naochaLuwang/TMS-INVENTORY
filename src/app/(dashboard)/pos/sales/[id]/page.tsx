@@ -372,6 +372,33 @@ export default async function SaleDetailPage({
                   ) : null}
                 </p>
               ))}
+              {sale.customerExternalId &&
+              sale.status === "completed" &&
+              Math.floor(
+                sale.tenders
+                  .filter(
+                    (t) =>
+                      t.method !== "mwallet" &&
+                      t.method !== "mcoins" &&
+                      t.method !== "gift_card",
+                  )
+                  .reduce((sum, t) => sum + t.amount, 0) / 100,
+              ) > 0 ? (
+                <p className="text-success font-medium tabular-nums">
+                  +
+                  {Math.floor(
+                    sale.tenders
+                      .filter(
+                        (t) =>
+                          t.method !== "mwallet" &&
+                          t.method !== "mcoins" &&
+                          t.method !== "gift_card",
+                      )
+                      .reduce((sum, t) => sum + t.amount, 0) / 100,
+                  )}{" "}
+                  mCoins earned
+                </p>
+              ) : null}
             </dd>
           </div>
           {sale.notes ? (

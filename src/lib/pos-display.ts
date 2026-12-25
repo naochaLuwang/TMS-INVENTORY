@@ -20,6 +20,10 @@ export type PosDisplayState = {
   coinsUsed: number;
   verifiedWalletBalance?: number | null;
   verifiedCoinsBalance?: number | null;
+  couponCode?: string | null;
+  promoName?: string | null;
+  isMember?: boolean;
+  earnedCoins?: number;
   grandTotal: number;
   payableTotal: number;
   paymentModeLabel?: string | null;
