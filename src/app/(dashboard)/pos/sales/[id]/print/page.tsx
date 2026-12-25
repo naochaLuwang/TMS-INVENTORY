@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import QRCode from "qrcode";
 import { requireCapability } from "@/lib/auth/viewer";
 import { getPosSettings, getSale } from "@/modules/pos/server";
 import { PRINT_FORMATS, parsePrintFormat } from "@/lib/pos-print";
@@ -26,6 +27,27 @@ export default async function SalePrintPage({
     (Array.isArray(query.autoprint) ? query.autoprint[0] : query.autoprint) ===
     "1";
 
+  let upiQrDataUrl: string | null = null;
+  if (settings?.upiId && settings.showUpiQr !== false) {
+    const payAmount = sale.dueTotal > 0 ? sale.dueTotal : sale.grandTotal;
+    const pa = encodeURIComponent(settings.upiId.trim());
+    const pn = encodeURIComponent(
+      settings.upiPayeeName?.trim() ||
+        settings.receiptHeader?.trim() ||
+        sale.location.name,
+    );
+    const tn = encodeURIComponent(`Invoice ${sale.saleNo}`);
+    const upiUri = `upi://pay?pa=${pa}&pn=${pn}&am=${payAmount.toFixed(2)}&cu=INR&tn=${tn}`;
+    try {
+      upiQrDataUrl = await QRCode.toDataURL(upiUri, {
+        width: 140,
+        margin: 1,
+      });
+    } catch {
+      upiQrDataUrl = null;
+    }
+  }
+
   return (
     <div className="space-y-4">
       <AutoPrint enabled={autoPrint} />
@@ -51,7 +73,12 @@ export default async function SalePrintPage({
         </div>
       </div>
 
-      <ReceiptPrintView sale={sale} settings={settings} format={format} />
+      <ReceiptPrintView
+        sale={sale}
+        settings={settings}
+        format={format}
+        upiQrDataUrl={upiQrDataUrl}
+      />
     </div>
   );
 }

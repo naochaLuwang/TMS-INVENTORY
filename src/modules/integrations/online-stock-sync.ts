@@ -255,11 +255,12 @@ export async function pushOnlineStockToStore(
 
   for (const row of rows) {
     const qty = Math.max(0, Math.floor(Number(row.available_qty ?? 0)));
-    const { error: webErr } = await web
+    const { error: webErr, count } = await web
       .from("product_variants")
-      .update({ stock: qty })
-      .eq("id", row.external_variant_id);
-    if (!webErr) {
+      .update({ stock: qty }, { count: "exact" })
+      .eq("id", row.external_variant_id)
+      .eq("inventory_owner", "tms");
+    if (!webErr && (count ?? 0) > 0) {
       updated += 1;
       await supabase
         .from("external_product_mappings")
@@ -384,11 +385,12 @@ export async function pushOnlineStockFromAdmin(
   let updated = 0;
   for (const m of mappings) {
     const qty = Math.max(0, Math.floor(availByVariant.get(m.variant_id) ?? 0));
-    const { error: webErr } = await web
+    const { error: webErr, count } = await web
       .from("product_variants")
-      .update({ stock: qty })
-      .eq("id", m.external_variant_id);
-    if (!webErr) {
+      .update({ stock: qty }, { count: "exact" })
+      .eq("id", m.external_variant_id)
+      .eq("inventory_owner", "tms");
+    if (!webErr && (count ?? 0) > 0) {
       updated += 1;
       await admin
         .from("external_product_mappings")

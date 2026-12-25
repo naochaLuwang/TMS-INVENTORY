@@ -10,7 +10,13 @@ import {
   saveBluetoothPrinter,
   type PairedBluetoothPrinter,
 } from "@/lib/capacitor/native-hardware";
-import type { PosLocation, PosSettings } from "@/modules/pos/server";
+import { invoiceThemes, type InvoiceTheme } from "@/modules/pos/schemas";
+import type {
+  PosLocation,
+  PosSettings,
+  SaleDetail,
+} from "@/modules/pos/server";
+import { ReceiptPrintView } from "@/components/pos/receipt-print-view";
 import {
   DEFAULT_PRINT_FORMAT,
   PRINT_FORMATS,
@@ -18,7 +24,6 @@ import {
   parsePrintFormat,
   type PrintFormat,
 } from "@/lib/pos-print";
-import { formatMoney } from "@/lib/format";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import {
   Field,
@@ -29,6 +34,32 @@ import {
 } from "@/components/shared/form";
 
 const initialState: FormState = {};
+
+const THEME_META: Record<InvoiceTheme, { label: string; hint: string }> = {
+  classic: {
+    label: "Classic GST",
+    hint: "Bordered BillBook grid & tax table",
+  },
+  modern: {
+    label: "Modern Accent",
+    hint: "Coloured header bar & zebra rows",
+  },
+  luxury: {
+    label: "Luxury Boutique",
+    hint: "Editorial serif & double border",
+  },
+  compact: {
+    label: "Compact",
+    hint: "Dense layout without MRP/Disc columns",
+  },
+};
+
+const ACCENT_SWATCHES = [
+  { label: "Charcoal", value: "#0f172a" },
+  { label: "Rose", value: "#e11d48" },
+  { label: "Gold", value: "#b45309" },
+  { label: "Indigo", value: "#4f46e5" },
+];
 
 export function PosSettingsWorkspace({
   location,
@@ -51,7 +82,35 @@ export function PosSettingsWorkspace({
   const [upiPayeeName, setUpiPayeeName] = useState(
     settings?.upiPayeeName ?? "",
   );
-  const [previewMode, setPreviewMode] = useState<"80mm" | "a5">("80mm");
+  const [invoiceTheme, setInvoiceTheme] = useState<InvoiceTheme>(
+    settings?.invoiceTheme ?? "classic",
+  );
+  const [invoiceAccent, setInvoiceAccent] = useState(
+    settings?.invoiceAccent ?? "#0f172a",
+  );
+  const [invoiceTitle, setInvoiceTitle] = useState(
+    settings?.invoiceTitle ?? "Tax Invoice",
+  );
+  const [showLogo, setShowLogo] = useState(settings?.showLogo ?? true);
+  const [showMrpSavings, setShowMrpSavings] = useState(
+    settings?.showMrpSavings ?? true,
+  );
+  const [showGstSplit, setShowGstSplit] = useState(
+    settings?.showGstSplit ?? true,
+  );
+  const [showAssociate, setShowAssociate] = useState(
+    settings?.showAssociate ?? true,
+  );
+  const [showAmountWords, setShowAmountWords] = useState(
+    settings?.showAmountWords ?? true,
+  );
+  const [showUpiQr, setShowUpiQr] = useState(settings?.showUpiQr ?? true);
+  const [termsText, setTermsText] = useState(settings?.termsText ?? "");
+  const [bankDetails, setBankDetails] = useState(settings?.bankDetails ?? "");
+  const [signatureLabel, setSignatureLabel] = useState(
+    settings?.signatureLabel ?? "Authorised Signatory",
+  );
+  const [previewMode, setPreviewMode] = useState<"80mm" | "a5" | "a4">("a4");
   const [printFormat, setPrintFormat] =
     useState<PrintFormat>(DEFAULT_PRINT_FORMAT);
   const [nativePrinterSupported, setNativePrinterSupported] = useState(false);
@@ -106,11 +165,9 @@ export function PosSettingsWorkspace({
     }
   }
 
-  const effectiveHeader = receiptHeader.trim() || location.name;
-
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-start">
-      <div className="space-y-5">
+    <div className="space-y-5">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)] lg:items-start">
         <Panel>
           <PanelHeader
             title="Receipt details"
@@ -192,6 +249,166 @@ export function PosSettingsWorkspace({
                   value={upiPayeeName}
                   onChange={(event) => setUpiPayeeName(event.target.value)}
                   placeholder="THE MAKEUP STORE"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+
+            <div className="border-border space-y-4 border-t pt-4">
+              <p className="text-[12.5px] font-semibold">
+                BillBook Invoice Theme &amp; Content (A4 / A5)
+              </p>
+              <input type="hidden" name="invoiceTheme" value={invoiceTheme} />
+              <div className="grid gap-2 sm:grid-cols-2">
+                {invoiceThemes.map((t) => {
+                  const active = invoiceTheme === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setInvoiceTheme(t)}
+                      className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                        active
+                          ? "border-accent bg-accent-soft/50"
+                          : "border-border bg-surface hover:bg-surface-muted"
+                      }`}
+                    >
+                      <span className="block text-[12.5px] font-semibold">
+                        {THEME_META[t].label}
+                      </span>
+                      <span className="text-muted-foreground block text-[11px]">
+                        {THEME_META[t].hint}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Invoice Title" htmlFor="invoice-title">
+                  <input
+                    id="invoice-title"
+                    name="invoiceTitle"
+                    maxLength={60}
+                    value={invoiceTitle}
+                    onChange={(e) => setInvoiceTitle(e.target.value)}
+                    placeholder="Tax Invoice"
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Accent Colour" htmlFor="invoice-accent">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="hidden"
+                      name="invoiceAccent"
+                      value={invoiceAccent}
+                    />
+                    {ACCENT_SWATCHES.map((s) => (
+                      <button
+                        key={s.value}
+                        type="button"
+                        onClick={() => setInvoiceAccent(s.value)}
+                        title={s.label}
+                        className={`size-7 rounded-full border-2 ${
+                          invoiceAccent === s.value
+                            ? "border-foreground scale-110"
+                            : "border-transparent"
+                        }`}
+                        style={{ backgroundColor: s.value }}
+                      />
+                    ))}
+                  </div>
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-[12.5px] sm:grid-cols-3">
+                {[
+                  {
+                    name: "showLogo",
+                    label: "Store logo",
+                    checked: showLogo,
+                    set: setShowLogo,
+                  },
+                  {
+                    name: "showMrpSavings",
+                    label: "MRP & savings",
+                    checked: showMrpSavings,
+                    set: setShowMrpSavings,
+                  },
+                  {
+                    name: "showGstSplit",
+                    label: "CGST / SGST split",
+                    checked: showGstSplit,
+                    set: setShowGstSplit,
+                  },
+                  {
+                    name: "showAssociate",
+                    label: "Sales associate",
+                    checked: showAssociate,
+                    set: setShowAssociate,
+                  },
+                  {
+                    name: "showAmountWords",
+                    label: "Amount in words",
+                    checked: showAmountWords,
+                    set: setShowAmountWords,
+                  },
+                  {
+                    name: "showUpiQr",
+                    label: "UPI Pay QR",
+                    checked: showUpiQr,
+                    set: setShowUpiQr,
+                  },
+                ].map((opt) => (
+                  <label
+                    key={opt.name}
+                    className="border-border flex items-center gap-2 rounded-md border px-2.5 py-2"
+                  >
+                    <input
+                      type="checkbox"
+                      name={opt.name}
+                      checked={opt.checked}
+                      onChange={(e) => opt.set(e.target.checked)}
+                      className="border-border accent-accent size-4 rounded"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Terms & Conditions" htmlFor="terms-text">
+                  <textarea
+                    id="terms-text"
+                    name="termsText"
+                    maxLength={600}
+                    value={termsText}
+                    onChange={(e) => setTermsText(e.target.value)}
+                    placeholder="Opened cosmetics cannot be exchanged."
+                    className={textareaClass}
+                  />
+                </Field>
+                <Field label="Bank Details (optional)" htmlFor="bank-details">
+                  <textarea
+                    id="bank-details"
+                    name="bankDetails"
+                    maxLength={400}
+                    value={bankDetails}
+                    onChange={(e) => setBankDetails(e.target.value)}
+                    placeholder="HDFC Bank · A/C 123456789 · IFSC HDFC0001234"
+                    className={textareaClass}
+                  />
+                </Field>
+              </div>
+
+              <Field label="Signature Label" htmlFor="signature-label">
+                <input
+                  id="signature-label"
+                  name="signatureLabel"
+                  maxLength={80}
+                  value={signatureLabel}
+                  onChange={(e) => setSignatureLabel(e.target.value)}
+                  placeholder="Authorised Signatory"
                   className={inputClass}
                 />
               </Field>
@@ -355,119 +572,136 @@ export function PosSettingsWorkspace({
               >
                 A5 BillBook
               </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode("a4")}
+                className={`rounded px-2 py-1 transition-colors ${
+                  previewMode === "a4"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                A4 BillBook
+              </button>
             </div>
           }
         />
-        <div className="bg-surface-muted/50 px-4 py-5 sm:px-5">
-          {previewMode === "80mm" ? (
-            <div className="mx-auto max-w-[270px] rounded border border-black/15 bg-white p-3.5 text-[11px] leading-snug text-black shadow-sm">
-              <div className="border-b border-dashed border-black/35 pb-2 text-center">
-                <p className="text-[13px] font-bold">{effectiveHeader}</p>
-                {location.address ? (
-                  <p className="mt-0.5 text-[9.5px] text-black/75">
-                    {location.address}
-                  </p>
-                ) : null}
-                {phone.trim() ? (
-                  <p className="text-[9.5px] text-black/75">
-                    Ph: {phone.trim()}
-                  </p>
-                ) : null}
-                {gstin.trim() ? (
-                  <p className="text-[9.5px] text-black/75">
-                    GSTIN: {gstin.trim().toUpperCase()}
-                  </p>
-                ) : null}
-                <p className="mt-1 text-[9px] font-semibold tracking-wider uppercase">
-                  Tax Invoice
-                </p>
-              </div>
-              <div className="space-y-0.5 border-b border-dashed border-black/35 py-1.5 text-[9.5px]">
-                <div className="flex justify-between">
-                  <span>Bill:</span>
-                  <span className="font-mono font-semibold">POS-000124</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Customer:</span>
-                  <span>Walk-in</span>
-                </div>
-              </div>
-              <div className="space-y-1 border-b border-dashed border-black/35 py-1.5 text-[10px]">
-                <div className="flex justify-between">
-                  <span>Velvet Matte Lipstick × 1</span>
-                  <span className="tabular-nums">{formatMoney(499)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Hydra Setting Mist × 1</span>
-                  <span className="tabular-nums">{formatMoney(650)}</span>
-                </div>
-              </div>
-              <div className="flex justify-between border-b border-dashed border-black/35 py-1.5 text-[12px] font-bold tabular-nums">
-                <span>TOTAL</span>
-                <span>{formatMoney(1149)}</span>
-              </div>
-              <p className="pt-2 text-center text-[9.5px] text-black/75">
-                {footerNote.trim() || "Thank you for shopping with us!"}
-              </p>
-            </div>
-          ) : (
-            <div className="mx-auto max-w-sm rounded border border-black/40 bg-white text-[10.5px] leading-snug text-black shadow-sm">
-              <div className="flex items-center justify-between border-b border-black/40 bg-black/[0.04] px-2.5 py-1">
-                <span className="text-[10px] font-bold tracking-wider uppercase">
-                  Tax Invoice
-                </span>
-                <span className="text-[9.5px] text-black/70">
-                  Original for Recipient
-                </span>
-              </div>
-              <div className="grid grid-cols-2 border-b border-black/40">
-                <div className="border-r border-black/40 p-2">
-                  <p className="text-[12px] font-bold">{effectiveHeader}</p>
-                  {location.address ? (
-                    <p className="mt-0.5 text-[9.5px] text-black/75">
-                      {location.address}
-                    </p>
-                  ) : null}
-                  {phone.trim() ? (
-                    <p className="text-[9.5px] text-black/75">
-                      Ph: {phone.trim()}
-                    </p>
-                  ) : null}
-                  {gstin.trim() ? (
-                    <p className="font-mono text-[9.5px] text-black/80">
-                      GSTIN: {gstin.trim().toUpperCase()}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-0.5 p-2 text-[9.5px]">
-                  <div className="flex justify-between">
-                    <span className="text-black/70">Invoice:</span>
-                    <span className="font-mono font-bold">POS-000124</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-black/70">Branch:</span>
-                    <span>{location.code}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="border-b border-black/40 px-2.5 py-2 text-[10px]">
-                <div className="flex justify-between">
-                  <span>1. Velvet Matte Lipstick (×1)</span>
-                  <span className="tabular-nums">{formatMoney(499)}</span>
-                </div>
-                <div className="mt-1 flex justify-between font-bold tabular-nums">
-                  <span>Grand Total</span>
-                  <span>{formatMoney(499)}</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between px-2.5 py-1.5 text-[9.5px] text-black/75">
-                <span className="truncate">
-                  {footerNote.trim() || "Thank you for your business!"}
-                </span>
-                <span className="shrink-0">Authorized Signatory</span>
-              </div>
-            </div>
-          )}
+        <div className="bg-surface-muted/50 overflow-x-auto px-4 py-5 sm:px-5">
+          <div className="mx-auto w-fit shadow-sm">
+            <ReceiptPrintView
+              format={previewMode}
+              settings={{
+                locationId: location.id,
+                receiptHeader: receiptHeader.trim() || null,
+                gstin: gstin.trim() || null,
+                phone: phone.trim() || null,
+                footerNote: footerNote.trim() || null,
+                upiId: upiId.trim() || null,
+                upiPayeeName: upiPayeeName.trim() || null,
+                invoiceTheme,
+                invoiceAccent,
+                invoiceTitle: invoiceTitle.trim() || "Tax Invoice",
+                showLogo,
+                showMrpSavings,
+                showGstSplit,
+                showAssociate,
+                showAmountWords,
+                showUpiQr,
+                termsText: termsText.trim() || null,
+                bankDetails: bankDetails.trim() || null,
+                signatureLabel: signatureLabel.trim() || "Authorised Signatory",
+              }}
+              sale={
+                {
+                  id: "preview",
+                  saleNo: "POS-000124",
+                  status: "completed",
+                  locationId: location.id,
+                  shiftId: "preview-shift",
+                  customerId: null,
+                  customerExternalId: null,
+                  customerName: "Priya Sharma",
+                  customerPhone: "9876543210",
+                  customerGstin: null,
+                  salesAssociateId: null,
+                  salesAssociateName: "Ananya",
+                  billDiscountType: "none",
+                  billDiscountValue: 0,
+                  billDiscountAmount: 0,
+                  extraChargeAmount: 0,
+                  extraChargeLabel: null,
+                  notes: null,
+                  taxableTotal: 973.73,
+                  gstTotal: 175.27,
+                  discountTotal: 50,
+                  grandTotal: 1149,
+                  paidTotal: 1149,
+                  dueTotal: 0,
+                  soldBy: "preview",
+                  createdAt: "2026-12-25T08:00:00Z",
+                  voidedAt: null,
+                  voidReason: null,
+                  location: {
+                    code: location.code,
+                    name: location.name,
+                    address: location.address,
+                  },
+                  lines: [
+                    {
+                      id: "line-1",
+                      variantId: "v1",
+                      sku: "MUS-001042",
+                      productName: "Velvet Matte Lipstick",
+                      variantName: "Ruby Kiss",
+                      hsnCode: "3304",
+                      gstRate: 18,
+                      qty: 1,
+                      mrp: 549,
+                      unitPrice: 499,
+                      discountAmount: 50,
+                      taxableValue: 422.88,
+                      gstAmount: 76.12,
+                      lineTotal: 499,
+                      costAmount: 250,
+                      priceOverride: false,
+                      returnedQty: 0,
+                      refundedAmount: 0,
+                    },
+                    {
+                      id: "line-2",
+                      variantId: "v2",
+                      sku: "MUS-002118",
+                      productName: "Hydra Setting Mist",
+                      variantName: "Hydra Setting Mist",
+                      hsnCode: "3304",
+                      gstRate: 18,
+                      qty: 1,
+                      mrp: 650,
+                      unitPrice: 650,
+                      discountAmount: 0,
+                      taxableValue: 550.85,
+                      gstAmount: 99.15,
+                      lineTotal: 650,
+                      costAmount: 320,
+                      priceOverride: false,
+                      returnedQty: 0,
+                      refundedAmount: 0,
+                    },
+                  ],
+                  tenders: [
+                    {
+                      id: "t1",
+                      method: "upi",
+                      amount: 1149,
+                      reference: "UPI-REF-4821",
+                    },
+                  ],
+                  returns: [],
+                  returnedTotal: 0,
+                } satisfies SaleDetail
+              }
+            />
+          </div>
         </div>
       </Panel>
     </div>

@@ -54,10 +54,13 @@ export default async function OverviewPage({
 }) {
   const params = await searchParams;
   const tab = parseDashboardTab(params.tab);
+  const rawRange = firstParam(params.range);
+  const rawFrom = firstParam(params.from);
+  const rawTo = firstParam(params.to);
   const window = resolveReportWindow({
-    range: firstParam(params.range),
-    from: firstParam(params.from),
-    to: firstParam(params.to),
+    range: rawRange ?? (!rawFrom && !rawTo ? "today" : undefined),
+    from: rawFrom,
+    to: rawTo,
   });
   const renderedAt = new Date();
 

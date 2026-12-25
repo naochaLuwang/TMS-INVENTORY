@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { optionalText, uuid } from "@/lib/validation/common";
+import { checkbox, optionalText, uuid } from "@/lib/validation/common";
 
 const POS_MONEY_MAX = 100_000_000;
 
@@ -332,6 +332,14 @@ export const returnSaleSchema = z.object({
   reason: z.string().trim().min(3, "Give a reason.").max(200),
 });
 
+export const invoiceThemes = [
+  "classic",
+  "modern",
+  "luxury",
+  "compact",
+] as const;
+export type InvoiceTheme = (typeof invoiceThemes)[number];
+
 export const posSettingsSchema = z.object({
   locationId: uuid,
   receiptHeader: optionalText(120),
@@ -340,6 +348,27 @@ export const posSettingsSchema = z.object({
   footerNote: optionalText(200),
   upiId: optionalText(100),
   upiPayeeName: optionalText(80),
+  invoiceTheme: z.enum(invoiceThemes).default("classic"),
+  invoiceAccent: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Invalid accent colour.")
+    .default("#0f172a"),
+  invoiceTitle: z.string().trim().min(1).max(60).default("Tax Invoice"),
+  showLogo: checkbox,
+  showMrpSavings: checkbox,
+  showGstSplit: checkbox,
+  showAssociate: checkbox,
+  showAmountWords: checkbox,
+  showUpiQr: checkbox,
+  termsText: optionalText(600),
+  bankDetails: optionalText(400),
+  signatureLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .default("Authorised Signatory"),
 });
 
 export const createPosPromoSchema = z.object({

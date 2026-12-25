@@ -871,6 +871,8 @@ export async function listCashMovements(
   }));
 }
 
+export type InvoiceTheme = "classic" | "modern" | "luxury" | "compact";
+
 export type PosSettings = {
   locationId: string;
   receiptHeader: string | null;
@@ -879,25 +881,61 @@ export type PosSettings = {
   footerNote: string | null;
   upiId: string | null;
   upiPayeeName: string | null;
+  invoiceTheme: InvoiceTheme;
+  invoiceAccent: string;
+  invoiceTitle: string;
+  showLogo: boolean;
+  showMrpSavings: boolean;
+  showGstSplit: boolean;
+  showAssociate: boolean;
+  showAmountWords: boolean;
+  showUpiQr: boolean;
+  termsText: string | null;
+  bankDetails: string | null;
+  signatureLabel: string;
 };
 
 export async function getPosSettings(
   locationId: string,
 ): Promise<PosSettings | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("pos_settings")
     .select(
-      "location_id, receipt_header, gstin, phone, footer_note, upi_id, upi_payee_name",
+      "location_id, receipt_header, gstin, phone, footer_note, upi_id, upi_payee_name, invoice_theme, invoice_accent, invoice_title, show_logo, show_mrp_savings, show_gst_split, show_associate, show_amount_words, show_upi_qr, terms_text, bank_details, signature_label",
     )
     .eq("location_id", locationId)
     .maybeSingle();
+
+  if (error && (error.code === "42703" || error.code === "PGRST204")) {
+    const fb = await supabase
+      .from("pos_settings")
+      .select(
+        "location_id, receipt_header, gstin, phone, footer_note, upi_id, upi_payee_name",
+      )
+      .eq("location_id", locationId)
+      .maybeSingle();
+    data = fb.data as typeof data;
+    error = fb.error;
+  }
 
   if (error) throw fromDbError(error);
   if (!data) return null;
   const row = data as typeof data & {
     upi_id?: string | null;
     upi_payee_name?: string | null;
+    invoice_theme?: InvoiceTheme | null;
+    invoice_accent?: string | null;
+    invoice_title?: string | null;
+    show_logo?: boolean | null;
+    show_mrp_savings?: boolean | null;
+    show_gst_split?: boolean | null;
+    show_associate?: boolean | null;
+    show_amount_words?: boolean | null;
+    show_upi_qr?: boolean | null;
+    terms_text?: string | null;
+    bank_details?: string | null;
+    signature_label?: string | null;
   };
   return {
     locationId: row.location_id,
@@ -907,6 +945,18 @@ export async function getPosSettings(
     footerNote: row.footer_note,
     upiId: row.upi_id ?? null,
     upiPayeeName: row.upi_payee_name ?? null,
+    invoiceTheme: row.invoice_theme ?? "classic",
+    invoiceAccent: row.invoice_accent ?? "#0f172a",
+    invoiceTitle: row.invoice_title ?? "Tax Invoice",
+    showLogo: row.show_logo ?? true,
+    showMrpSavings: row.show_mrp_savings ?? true,
+    showGstSplit: row.show_gst_split ?? true,
+    showAssociate: row.show_associate ?? true,
+    showAmountWords: row.show_amount_words ?? true,
+    showUpiQr: row.show_upi_qr ?? true,
+    termsText: row.terms_text ?? null,
+    bankDetails: row.bank_details ?? null,
+    signatureLabel: row.signature_label ?? "Authorised Signatory",
   };
 }
 
@@ -2960,6 +3010,18 @@ export async function savePosSettings(input: PosSettingsInput) {
         footer_note: input.footerNote || null,
         upi_id: input.upiId || null,
         upi_payee_name: input.upiPayeeName || null,
+        invoice_theme: input.invoiceTheme,
+        invoice_accent: input.invoiceAccent,
+        invoice_title: input.invoiceTitle,
+        show_logo: input.showLogo,
+        show_mrp_savings: input.showMrpSavings,
+        show_gst_split: input.showGstSplit,
+        show_associate: input.showAssociate,
+        show_amount_words: input.showAmountWords,
+        show_upi_qr: input.showUpiQr,
+        terms_text: input.termsText || null,
+        bank_details: input.bankDetails || null,
+        signature_label: input.signatureLabel,
         updated_by: user?.id ?? null,
       } as never,
       { onConflict: "location_id" },

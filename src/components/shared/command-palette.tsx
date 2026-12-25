@@ -241,7 +241,11 @@ function PaletteDialog({
     }
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("tms:close-overlays", onClose);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("tms:close-overlays", onClose);
+    };
   }, [results, activeIndex, onClose, router]);
 
   return (

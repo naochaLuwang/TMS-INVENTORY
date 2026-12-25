@@ -6,6 +6,11 @@ function copyCookies(from: NextResponse, to: NextResponse) {
 }
 
 export default async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  if (pathname.startsWith("/api/v1/integrations/")) {
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -33,7 +38,6 @@ export default async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
   const isAuthRoute = pathname === "/sign-in" || pathname.startsWith("/auth");
   const isPublicRoute = pathname === "/" || isAuthRoute;
 

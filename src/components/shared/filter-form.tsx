@@ -41,9 +41,14 @@ export function ResponsiveFilterForm({
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setOpen(false);
     }
+    function onCloseOverlays() {
+      setOpen(false);
+    }
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("tms:close-overlays", onCloseOverlays);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("tms:close-overlays", onCloseOverlays);
       document.body.style.overflow = previousOverflow;
     };
   }, [open]);

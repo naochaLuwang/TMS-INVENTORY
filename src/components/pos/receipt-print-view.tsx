@@ -1,4 +1,5 @@
 import type { PosSettings, SaleDetail } from "@/modules/pos/server";
+import { amountInWordsINR } from "@/lib/amount-in-words";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import type { PrintFormat } from "@/lib/pos-print";
 
@@ -19,10 +20,12 @@ export function ReceiptPrintView({
   sale,
   settings,
   format,
+  upiQrDataUrl,
 }: {
   sale: SaleDetail;
   settings: PosSettings | null;
   format: PrintFormat;
+  upiQrDataUrl?: string | null;
 }) {
   const storeTitle = settings?.receiptHeader || sale.location.name;
 
@@ -56,6 +59,7 @@ export function ReceiptPrintView({
           settings={settings}
           storeTitle={storeTitle}
           a4={format === "a4"}
+          upiQrDataUrl={upiQrDataUrl}
         />
       )}
     </div>
@@ -261,45 +265,101 @@ function BillBookInvoice({
   settings,
   storeTitle,
   a4,
+  upiQrDataUrl,
 }: {
   sale: SaleDetail;
   settings: PosSettings | null;
   storeTitle: string;
   a4: boolean;
+  upiQrDataUrl?: string | null;
 }) {
+  const theme = settings?.invoiceTheme ?? "classic";
+  const accent = settings?.invoiceAccent ?? "#0f172a";
+  const invoiceTitle = settings?.invoiceTitle?.trim() || "Tax Invoice";
+  const showLogo = settings?.showLogo ?? true;
+  const showMrpSavings = settings?.showMrpSavings ?? true;
+  const showGstSplit = settings?.showGstSplit ?? true;
+  const showAssociate = settings?.showAssociate ?? true;
+  const showAmountWords = settings?.showAmountWords ?? true;
+  const showUpiQr = settings?.showUpiQr ?? true;
+  const signatureLabel =
+    settings?.signatureLabel?.trim() || "Authorised Signatory";
+
   const containerClass = a4
     ? "mx-auto max-w-[190mm] text-[12px]"
     : "mx-auto max-w-[136mm] text-[10.5px]";
 
+  const isModern = theme === "modern";
+  const isLuxury = theme === "luxury";
+  const isCompact = theme === "compact";
+
+  const outerBorder = isModern
+    ? "rounded-lg border border-black/20 overflow-hidden"
+    : isLuxury
+      ? "border-2 border-black/75"
+      : "border border-black/60";
+
+  const totalSavings = sale.lines.reduce((sum, l) => {
+    const mrpDiff =
+      l.mrp != null && l.mrp > l.unitPrice ? (l.mrp - l.unitPrice) * l.qty : 0;
+    return sum + mrpDiff + l.discountAmount;
+  }, 0);
+
   return (
     <article
-      className={`${containerClass} border border-black/60 bg-white leading-snug text-black`}
+      className={`${containerClass} ${outerBorder} bg-white leading-snug text-black`}
     >
-      <div className="flex items-center justify-between border-b border-black/60 bg-black/[0.04] px-3 py-1.5">
-        <span className="text-[11px] font-bold tracking-[0.1em] uppercase">
-          Tax Invoice
+      <div
+        className="flex items-center justify-between border-b border-black/30 px-3 py-1.5"
+        style={
+          isModern
+            ? { backgroundColor: accent, color: "#ffffff" }
+            : isLuxury
+              ? { borderBottomColor: accent, backgroundColor: "#faf8f5" }
+              : { backgroundColor: "rgba(0,0,0,0.04)" }
+        }
+      >
+        <span
+          className={`text-[11px] font-bold tracking-[0.1em] uppercase ${
+            isLuxury ? "font-serif tracking-[0.16em]" : ""
+          }`}
+        >
+          {invoiceTitle}
         </span>
-        <span className="text-[10px] text-black/75">
-          Original for Recipient
-        </span>
+        <span className="text-[10px] opacity-80">Original for Recipient</span>
       </div>
 
-      <header className="grid grid-cols-2 border-b border-black/60">
-        <div className="border-r border-black/60 p-2.5">
-          <p className={a4 ? "text-[15px] font-bold" : "text-[13px] font-bold"}>
-            {storeTitle}
-          </p>
-          {sale.location.address ? (
-            <p className="mt-0.5 text-black/80">{sale.location.address}</p>
+      <header className="grid grid-cols-2 border-b border-black/40">
+        <div className="flex items-start gap-2.5 border-r border-black/40 p-2.5">
+          {showLogo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src="/logo-mark.png"
+              alt={storeTitle}
+              className="mt-0.5 size-9 shrink-0 rounded object-contain"
+            />
           ) : null}
-          {settings?.phone ? (
-            <p className="text-black/80">Phone: {settings.phone}</p>
-          ) : null}
-          {settings?.gstin ? (
-            <p className="font-mono text-[10px] text-black/85">
-              GSTIN: {settings.gstin}
+          <div className="min-w-0">
+            <p
+              className={`${
+                a4 ? "text-[15px]" : "text-[13px]"
+              } font-bold ${isLuxury ? "font-serif" : ""}`}
+              style={isLuxury || isModern ? { color: accent } : undefined}
+            >
+              {storeTitle}
             </p>
-          ) : null}
+            {sale.location.address ? (
+              <p className="mt-0.5 text-black/80">{sale.location.address}</p>
+            ) : null}
+            {settings?.phone ? (
+              <p className="text-black/80">Phone: {settings.phone}</p>
+            ) : null}
+            {settings?.gstin ? (
+              <p className="font-mono text-[10px] text-black/85">
+                GSTIN: {settings.gstin}
+              </p>
+            ) : null}
+          </div>
         </div>
         <div className="space-y-0.5 p-2.5">
           <div className="flex justify-between gap-2">
@@ -310,7 +370,7 @@ function BillBookInvoice({
             <span className="text-black/70">Date:</span>
             <span>{formatDateTime(sale.createdAt)}</span>
           </div>
-          {sale.salesAssociateName ? (
+          {showAssociate && sale.salesAssociateName ? (
             <div className="flex justify-between gap-2">
               <span className="text-black/70">Associate:</span>
               <span>{sale.salesAssociateName}</span>
@@ -318,13 +378,15 @@ function BillBookInvoice({
           ) : null}
           <div className="flex justify-between gap-2">
             <span className="text-black/70">Status:</span>
-            <span className="capitalize">{sale.status}</span>
+            <span className="font-medium capitalize">
+              {sale.dueTotal > 0 ? "Partial / Due" : sale.status}
+            </span>
           </div>
         </div>
       </header>
 
       {sale.customerName || sale.customerPhone || sale.customerGstin ? (
-        <section className="border-b border-black/60 px-2.5 py-1.5">
+        <section className="border-b border-black/40 px-2.5 py-1.5">
           <span className="font-semibold">Bill To: </span>
           <span>{sale.customerName || "Walk-in Customer"}</span>
           {sale.customerPhone ? <span> · {sale.customerPhone}</span> : null}
@@ -336,25 +398,50 @@ function BillBookInvoice({
 
       <table className="w-full border-collapse">
         <thead>
-          <tr className="border-b border-black/60 bg-black/[0.04] text-[9.5px] uppercase">
-            <th className="w-7 border-r border-black/40 px-1.5 py-1.5 text-center font-semibold">
+          <tr
+            className="border-b border-black/50 text-[9.5px] uppercase"
+            style={
+              isModern
+                ? { backgroundColor: `${accent}14`, color: accent }
+                : { backgroundColor: "rgba(0,0,0,0.04)" }
+            }
+          >
+            <th className="w-7 border-r border-black/30 px-1.5 py-1.5 text-center font-semibold">
               #
             </th>
-            <th className="border-r border-black/40 px-2 py-1.5 text-left font-semibold">
+            <th className="border-r border-black/30 px-2 py-1.5 text-left font-semibold">
               Item
             </th>
-            <th className="w-12 border-r border-black/40 px-1.5 py-1.5 text-right font-semibold">
+            <th className="w-12 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
               Qty
             </th>
-            <th className="w-18 border-r border-black/40 px-1.5 py-1.5 text-right font-semibold">
+            {showMrpSavings && !isCompact ? (
+              <th className="w-16 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
+                MRP
+              </th>
+            ) : null}
+            <th className="w-18 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
               Rate
             </th>
-            <th className="w-16 border-r border-black/40 px-1.5 py-1.5 text-right font-semibold">
-              Disc
-            </th>
-            <th className="w-16 border-r border-black/40 px-1.5 py-1.5 text-right font-semibold">
-              GST
-            </th>
+            {!isCompact ? (
+              <th className="w-16 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
+                Disc
+              </th>
+            ) : null}
+            {showGstSplit ? (
+              <>
+                <th className="w-14 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
+                  CGST
+                </th>
+                <th className="w-14 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
+                  SGST
+                </th>
+              </>
+            ) : (
+              <th className="w-16 border-r border-black/30 px-1.5 py-1.5 text-right font-semibold">
+                GST
+              </th>
+            )}
             <th className="w-20 px-2 py-1.5 text-right font-semibold">
               Amount
             </th>
@@ -362,11 +449,16 @@ function BillBookInvoice({
         </thead>
         <tbody>
           {sale.lines.map((line, index) => (
-            <tr key={line.id} className="border-b border-black/30">
-              <td className="border-r border-black/30 px-1.5 py-1.5 text-center tabular-nums">
+            <tr
+              key={line.id}
+              className={`border-b border-black/25 ${
+                isModern && index % 2 === 1 ? "bg-black/[0.02]" : ""
+              }`}
+            >
+              <td className="border-r border-black/25 px-1.5 py-1.5 text-center tabular-nums">
                 {index + 1}
               </td>
-              <td className="border-r border-black/30 px-2 py-1.5">
+              <td className="border-r border-black/25 px-2 py-1.5">
                 <p className="font-medium">{line.productName}</p>
                 <p className="font-mono text-[9.5px] text-black/70">
                   {line.sku}
@@ -376,20 +468,38 @@ function BillBookInvoice({
                   {line.gstRate > 0 ? ` · ${line.gstRate}%` : ""}
                 </p>
               </td>
-              <td className="border-r border-black/30 px-1.5 py-1.5 text-right tabular-nums">
+              <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
                 {line.qty}
               </td>
-              <td className="border-r border-black/30 px-1.5 py-1.5 text-right tabular-nums">
+              {showMrpSavings && !isCompact ? (
+                <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
+                  {line.mrp != null ? formatMoney(line.mrp) : "—"}
+                </td>
+              ) : null}
+              <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
                 {formatMoney(line.unitPrice)}
               </td>
-              <td className="border-r border-black/30 px-1.5 py-1.5 text-right tabular-nums">
-                {line.discountAmount > 0
-                  ? formatMoney(line.discountAmount)
-                  : "—"}
-              </td>
-              <td className="border-r border-black/30 px-1.5 py-1.5 text-right tabular-nums">
-                {formatMoney(line.gstAmount)}
-              </td>
+              {!isCompact ? (
+                <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
+                  {line.discountAmount > 0
+                    ? formatMoney(line.discountAmount)
+                    : "—"}
+                </td>
+              ) : null}
+              {showGstSplit ? (
+                <>
+                  <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
+                    {formatMoney(line.gstAmount / 2)}
+                  </td>
+                  <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
+                    {formatMoney(line.gstAmount / 2)}
+                  </td>
+                </>
+              ) : (
+                <td className="border-r border-black/25 px-1.5 py-1.5 text-right tabular-nums">
+                  {formatMoney(line.gstAmount)}
+                </td>
+              )}
               <td className="px-2 py-1.5 text-right font-medium tabular-nums">
                 {formatMoney(line.lineTotal)}
               </td>
@@ -398,29 +508,63 @@ function BillBookInvoice({
         </tbody>
       </table>
 
-      <div className="grid grid-cols-[1fr_54mm] border-b border-black/60">
-        <div className="flex flex-col justify-between border-r border-black/60 p-2.5">
-          <div>
-            <p className="text-[9.5px] font-semibold text-black/70 uppercase">
-              Payment Details
-            </p>
-            <div className="mt-1 space-y-0.5 tabular-nums">
-              {sale.tenders.map((tender) => (
-                <p key={tender.id}>
-                  {tender.method.toUpperCase()} · {formatMoney(tender.amount)}
-                  {tender.reference ? ` (${tender.reference})` : ""}
-                </p>
-              ))}
+      <div className="grid grid-cols-[1fr_58mm] border-b border-black/40">
+        <div className="flex flex-col justify-between gap-2 border-r border-black/40 p-2.5">
+          <div className="space-y-1.5">
+            {showAmountWords ? (
+              <p className="text-[10px]">
+                <span className="font-semibold">Amount in Words: </span>
+                <span>{amountInWordsINR(sale.grandTotal)}</span>
+              </p>
+            ) : null}
+            <div>
+              <p className="text-[9.5px] font-semibold text-black/70 uppercase">
+                Payment Details
+              </p>
+              <div className="mt-0.5 space-y-0.5 tabular-nums">
+                {sale.tenders.map((tender) => (
+                  <p key={tender.id}>
+                    {tender.method.toUpperCase()} · {formatMoney(tender.amount)}
+                    {tender.reference ? ` (${tender.reference})` : ""}
+                  </p>
+                ))}
+              </div>
             </div>
+            {settings?.bankDetails ? (
+              <p className="text-[9.5px] whitespace-pre-line text-black/80">
+                <span className="font-semibold">Bank: </span>
+                {settings.bankDetails}
+              </p>
+            ) : null}
             {sale.notes ? (
-              <p className="mt-2 text-black/75">Notes: {sale.notes}</p>
+              <p className="text-black/75">Notes: {sale.notes}</p>
             ) : null}
           </div>
-          {settings?.footerNote ? (
-            <p className="mt-3 text-[9.5px] text-black/75">
-              {settings.footerNote}
-            </p>
-          ) : null}
+
+          <div className="flex items-end justify-between gap-2">
+            <div className="space-y-1 text-[9.5px] text-black/75">
+              {settings?.termsText ? (
+                <p className="whitespace-pre-line">
+                  <span className="font-semibold text-black/85">Terms: </span>
+                  {settings.termsText}
+                </p>
+              ) : null}
+              {settings?.footerNote ? <p>{settings.footerNote}</p> : null}
+            </div>
+            {showUpiQr && upiQrDataUrl ? (
+              <div className="shrink-0 text-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={upiQrDataUrl}
+                  alt="Scan to pay via UPI"
+                  className="size-16 border border-black/20 p-0.5"
+                />
+                <span className="block text-[8px] font-medium text-black/70">
+                  Scan &amp; Pay
+                </span>
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <dl className="space-y-1 p-2.5 tabular-nums">
@@ -428,10 +572,23 @@ function BillBookInvoice({
             <dt className="text-black/75">Taxable</dt>
             <dd>{formatMoney(sale.taxableTotal)}</dd>
           </div>
-          <div className="flex justify-between">
-            <dt className="text-black/75">GST (incl.)</dt>
-            <dd>{formatMoney(sale.gstTotal)}</dd>
-          </div>
+          {showGstSplit ? (
+            <>
+              <div className="flex justify-between">
+                <dt className="text-black/75">CGST</dt>
+                <dd>{formatMoney(sale.gstTotal / 2)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-black/75">SGST</dt>
+                <dd>{formatMoney(sale.gstTotal / 2)}</dd>
+              </div>
+            </>
+          ) : (
+            <div className="flex justify-between">
+              <dt className="text-black/75">GST (incl.)</dt>
+              <dd>{formatMoney(sale.gstTotal)}</dd>
+            </div>
+          )}
           {sale.discountTotal > 0 ? (
             <div className="flex justify-between">
               <dt className="text-black/75">Discount</dt>
@@ -446,7 +603,10 @@ function BillBookInvoice({
               <dd>+{formatMoney(sale.extraChargeAmount)}</dd>
             </div>
           ) : null}
-          <div className="flex justify-between border-t border-black/60 pt-1 text-[12.5px] font-bold">
+          <div
+            className="flex justify-between border-t border-black/50 pt-1 text-[12.5px] font-bold"
+            style={isModern ? { color: accent } : undefined}
+          >
             <dt>Grand Total</dt>
             <dd>{formatMoney(sale.grandTotal)}</dd>
           </div>
@@ -455,19 +615,24 @@ function BillBookInvoice({
             <dd>{formatMoney(sale.paidTotal)}</dd>
           </div>
           {sale.dueTotal > 0 ? (
-            <div className="flex justify-between font-bold">
+            <div className="flex justify-between font-bold text-red-700">
               <dt>Balance Due</dt>
               <dd>{formatMoney(sale.dueTotal)}</dd>
+            </div>
+          ) : null}
+          {showMrpSavings && totalSavings > 0 ? (
+            <div className="border-t border-dashed border-black/30 pt-1 text-center text-[9.5px] font-semibold">
+              You Saved {formatMoney(totalSavings)}
             </div>
           ) : null}
         </dl>
       </div>
 
       <footer className="flex items-end justify-between px-3 py-2 text-[9.5px] text-black/75">
-        <span>Thank you for your business!</span>
-        <span className="border-t border-black/40 pt-1">
-          Authorized Signatory
+        <span>
+          {settings?.footerNote?.trim() || "Thank you for your business!"}
         </span>
+        <span className="border-t border-black/40 pt-1">{signatureLabel}</span>
       </footer>
     </article>
   );

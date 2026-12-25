@@ -35,11 +35,11 @@ Use this checklist to safely verify end-to-end stock synchronization between **T
    - A matching `barcode` on `themakeupstore`
 4. Set `TMS_INVENTORY_INTEGRATION_ENABLED=true` on `themakeupstore` (Hostinger) and restart/redeploy.
    - _All 1,886 variants still default to `inventory_owner = 'website'`, so live orders remain unaffected._
-5. In **THE MAKEUP STORE Supabase SQL Editor**, switch **only your 1 test SKU** to TMS ownership:
+5. In **THE MAKEUP STORE Supabase SQL Editor**, switch **only your 1 test SKU** to TMS ownership by barcode:
    ```sql
    update public.product_variants
    set inventory_owner = 'tms'
-   where sku = 'YOUR-TEST-SKU';
+   where barcode = 'YOUR-TEST-BARCODE';
    ```
 
 ---
@@ -93,11 +93,11 @@ Use this checklist to safely verify end-to-end stock synchronization between **T
 ## 4. Instant Rollback (If Needed at Any Time)
 
 1. Set `TMS_INVENTORY_INTEGRATION_ENABLED=false` on `themakeupstore` in Hostinger and restart, **OR**
-2. Revert the test SKU in `THE MAKEUP STORE` SQL Editor:
+2. Revert the test variant in `THE MAKEUP STORE` SQL Editor:
    ```sql
    update public.product_variants
    set inventory_owner = 'website'
-   where sku = 'YOUR-TEST-SKU';
+   where barcode = 'YOUR-TEST-BARCODE';
    ```
 3. Zero customer data or order history is lost.
 

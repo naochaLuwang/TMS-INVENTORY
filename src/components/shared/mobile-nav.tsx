@@ -107,9 +107,15 @@ export function MobileNav({
     function onCloseOverlays() {
       closeMore();
     }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") closeMore();
+    }
     window.addEventListener("tms:close-overlays", onCloseOverlays);
-    return () =>
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
       window.removeEventListener("tms:close-overlays", onCloseOverlays);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   function onSheetTouchStart(event: React.TouchEvent<HTMLDivElement>) {
@@ -156,7 +162,7 @@ export function MobileNav({
     <>
       <nav
         aria-label="Primary"
-        className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur select-none lg:hidden"
+        className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-50 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur select-none lg:hidden"
       >
         <ul
           className="grid"
@@ -171,10 +177,15 @@ export function MobileNav({
               <li key={tab.href}>
                 <Link
                   href={tab.href}
-                  onClick={() => hapticImpact("light")}
+                  onClick={() => {
+                    hapticImpact("light");
+                    closeMore();
+                  }}
                   aria-current={active ? "page" : undefined}
                   className={`flex h-14 flex-col items-center justify-center gap-1 text-[10.5px] font-medium transition-transform active:scale-95 ${
-                    active ? "text-accent" : "text-muted-foreground"
+                    active && !moreOpen
+                      ? "text-accent"
+                      : "text-muted-foreground"
                   }`}
                 >
                   <Icon className="size-[18px]" aria-hidden />
@@ -188,10 +199,13 @@ export function MobileNav({
               type="button"
               onClick={() => {
                 hapticImpact("light");
-                setMoreOpen(true);
+                if (moreOpen) closeMore();
+                else setMoreOpen(true);
               }}
               aria-expanded={moreOpen}
-              className="text-muted-foreground flex h-14 w-full flex-col items-center justify-center gap-1 text-[10.5px] font-medium transition-transform active:scale-95"
+              className={`flex h-14 w-full flex-col items-center justify-center gap-1 text-[10.5px] font-medium transition-transform active:scale-95 ${
+                moreOpen ? "text-accent" : "text-muted-foreground"
+              }`}
             >
               <MoreHorizontal className="size-[18px]" aria-hidden />
               More
@@ -220,7 +234,7 @@ export function MobileNav({
             style={{
               transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
             }}
-            className={`bg-surface border-border absolute inset-x-0 bottom-0 max-h-[82vh] overflow-y-auto rounded-t-2xl border-t pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl ${
+            className={`bg-surface border-border absolute inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-h-[75dvh] overflow-y-auto rounded-t-2xl border-t pb-3 shadow-2xl ${
               dragging ? "transition-none" : "transition-transform duration-200"
             }`}
           >
@@ -238,7 +252,7 @@ export function MobileNav({
               </div>
               <button
                 type="button"
-                onClick={() => setMoreOpen(false)}
+                onClick={closeMore}
                 aria-label="Close"
                 className="text-muted-foreground hover:text-foreground rounded-md p-1.5 active:scale-95"
               >
@@ -260,7 +274,7 @@ export function MobileNav({
                           href={item.href}
                           onClick={() => {
                             hapticImpact("light");
-                            setMoreOpen(false);
+                            closeMore();
                           }}
                           className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] transition-transform active:scale-[0.98] ${
                             active
