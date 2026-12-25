@@ -24,6 +24,7 @@ export async function getStockOptions(): Promise<{
       sku: item.sku,
       name: item.name,
       productName: item.productName,
+      brandName: item.brandName,
       trackBatches: item.trackBatches,
       trackExpiry: item.trackExpiry,
       barcodes: item.barcodes,

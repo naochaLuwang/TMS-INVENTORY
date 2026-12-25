@@ -1010,6 +1010,10 @@ export type CountRow = {
   locationCode: string;
   notes: string | null;
   isBlind: boolean;
+  assignedTo: string | null;
+  assignedToName: string | null;
+  sectionLabel: string | null;
+  brandFilter: string | null;
   startedByName: string;
   startedAt: string;
   submittedAt: string | null;
@@ -1022,6 +1026,7 @@ export type CountItem = {
   id: string;
   sku: string;
   variantName: string;
+  brand: string | null;
   batchNo: string | null;
   classification: string;
   expectedQty: number;
@@ -1031,7 +1036,7 @@ export type CountItem = {
 export type CountDetail = CountRow & { items: CountItem[] };
 
 const countSelect =
-  "id, count_no, status, location_id, notes, is_blind, started_at, submitted_at, approved_at, cancelled_reason, adjustment_id, locations(name, code), starter:profiles!stock_count_sessions_started_by_fkey(full_name, email)";
+  "id, count_no, status, location_id, notes, is_blind, assigned_to, section_label, brand_filter, started_at, submitted_at, approved_at, cancelled_reason, adjustment_id, locations(name, code), starter:profiles!stock_count_sessions_started_by_fkey(full_name, email)";
 
 type CountDbRow = {
   id: string;
@@ -1040,6 +1045,9 @@ type CountDbRow = {
   location_id: string;
   notes: string | null;
   is_blind?: boolean;
+  assigned_to?: string | null;
+  section_label?: string | null;
+  brand_filter?: string | null;
   started_at: string;
   submitted_at: string | null;
   approved_at: string | null;
@@ -1049,9 +1057,13 @@ type CountDbRow = {
   starter: Nested<{ full_name: string | null; email: string | null }>;
 };
 
-function mapCount(row: CountDbRow): CountRow {
+function mapCount(
+  row: CountDbRow,
+  assigneeNames?: Map<string, string>,
+): CountRow {
   const location = one(row.locations);
   const starter = one(row.starter);
+  const assignedTo = row.assigned_to ?? null;
 
   return {
     id: row.id,
@@ -1062,6 +1074,12 @@ function mapCount(row: CountDbRow): CountRow {
     locationCode: location?.code ?? "",
     notes: row.notes,
     isBlind: Boolean(row.is_blind),
+    assignedTo,
+    assignedToName: assignedTo
+      ? (assigneeNames?.get(assignedTo) ?? null)
+      : null,
+    sectionLabel: row.section_label ?? null,
+    brandFilter: row.brand_filter ?? null,
     startedByName: starter?.full_name ?? starter?.email ?? "—",
     startedAt: row.started_at,
     submittedAt: row.submitted_at,
@@ -1069,6 +1087,23 @@ function mapCount(row: CountDbRow): CountRow {
     cancelledReason: row.cancelled_reason,
     adjustmentId: row.adjustment_id,
   };
+}
+
+async function resolveAssociateNames(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  ids: (string | null | undefined)[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  const map = new Map<string, string>();
+  if (unique.length === 0) return map;
+  const { data } = await supabase
+    .from("pos_sales_associates")
+    .select("id, name")
+    .in("id", unique);
+  for (const row of data ?? []) {
+    map.set(row.id, row.name);
+  }
+  return map;
 }
 
 const countSelectFallback =
@@ -1082,7 +1117,11 @@ export async function listCounts(): Promise<CountRow[]> {
     .order("started_at", { ascending: false })
     .limit(100);
 
-  if (error?.code === "42703" || error?.code === "PGRST204") {
+  if (
+    error?.code === "42703" ||
+    error?.code === "PGRST204" ||
+    error?.code === "PGRST200"
+  ) {
     const fb = await supabase
       .from("stock_count_sessions")
       .select(countSelectFallback)
@@ -1093,7 +1132,12 @@ export async function listCounts(): Promise<CountRow[]> {
   }
 
   if (error) throw fromDbError(error);
-  return (data ?? []).map((row) => mapCount(row as CountDbRow));
+  const rows = (data ?? []) as unknown as CountDbRow[];
+  const assigneeNames = await resolveAssociateNames(
+    supabase,
+    rows.map((r) => r.assigned_to),
+  );
+  return rows.map((row) => mapCount(row, assigneeNames));
 }
 
 export async function getCount(id: string): Promise<CountDetail | null> {
@@ -1104,7 +1148,11 @@ export async function getCount(id: string): Promise<CountDetail | null> {
     .eq("id", id)
     .maybeSingle();
 
-  if (error?.code === "42703" || error?.code === "PGRST204") {
+  if (
+    error?.code === "42703" ||
+    error?.code === "PGRST204" ||
+    error?.code === "PGRST200"
+  ) {
     const fb = await supabase
       .from("stock_count_sessions")
       .select(countSelectFallback)
@@ -1120,7 +1168,7 @@ export async function getCount(id: string): Promise<CountDetail | null> {
   const { data: items, error: itemsError } = await supabase
     .from("stock_count_items")
     .select(
-      "id, classification, expected_qty, counted_qty, product_variants(sku, name), product_batches(batch_no)",
+      "id, classification, expected_qty, counted_qty, product_variants(sku, name, products(brands(name))), product_batches(batch_no)",
     )
     .eq("session_id", id)
     .order("variant_id");
@@ -1129,8 +1177,14 @@ export async function getCount(id: string): Promise<CountDetail | null> {
 
   const lines: CountItem[] = (items ?? []).map((row) => {
     const variant = one(
-      row.product_variants as Nested<{ sku: string; name: string }>,
+      row.product_variants as Nested<{
+        sku: string;
+        name: string;
+        products: Nested<{ brands: Nested<{ name: string }> }>;
+      }>,
     );
+    const product = variant ? one(variant.products) : null;
+    const brandRow = product ? one(product.brands) : null;
     const batch = one(
       row.product_batches as Nested<{ batch_no: string | null }>,
     );
@@ -1138,6 +1192,7 @@ export async function getCount(id: string): Promise<CountDetail | null> {
       id: row.id as string,
       sku: variant?.sku ?? "",
       variantName: variant?.name ?? "",
+      brand: brandRow?.name ?? null,
       batchNo: batch?.batch_no ?? null,
       classification: row.classification as string,
       expectedQty: row.expected_qty as number,
@@ -1145,7 +1200,55 @@ export async function getCount(id: string): Promise<CountDetail | null> {
     };
   });
 
-  return { ...mapCount(data as CountDbRow), items: lines };
+  const countRow = data as unknown as CountDbRow;
+  const assigneeNames = await resolveAssociateNames(supabase, [
+    countRow.assigned_to,
+  ]);
+  return { ...mapCount(countRow, assigneeNames), items: lines };
+}
+
+export type CountAssociateOption = {
+  id: string;
+  name: string;
+  locationIds: string[];
+};
+
+export async function getCountAssignmentOptions(): Promise<{
+  associates: CountAssociateOption[];
+  brands: string[];
+}> {
+  const supabase = await createClient();
+  const [associatesRes, brandsRes] = await Promise.all([
+    supabase
+      .from("pos_sales_associates")
+      .select("id, name, location_id")
+      .eq("is_active", true)
+      .order("name")
+      .limit(300),
+    supabase
+      .from("brands")
+      .select("name")
+      .eq("is_active", true)
+      .order("name")
+      .limit(1000),
+  ]);
+
+  const associates: CountAssociateOption[] = (associatesRes.data ?? []).map(
+    (a) => ({
+      id: a.id,
+      name: a.name,
+      locationIds: a.location_id ? [a.location_id] : [],
+    }),
+  );
+
+  const brandSet = new Set<string>();
+  for (const row of brandsRes.data ?? []) {
+    const b = row.name?.trim();
+    if (b) brandSet.add(b);
+  }
+  const brands = [...brandSet].sort((a, b) => a.localeCompare(b));
+
+  return { associates, brands };
 }
 
 export async function startCount(
@@ -1159,14 +1262,23 @@ export async function startCount(
       p_notes: (input.notes ?? null) as unknown as string,
       p_idempotency_key: idempotencyKey,
       p_is_blind: input.isBlind,
+      p_assigned_to: (input.assignedTo ?? null) as unknown as string,
+      p_section_label: (input.sectionLabel ?? null) as unknown as string,
+      p_brand_filter: (input.brandFilter ?? null) as unknown as string,
     } as never);
 
-    if (error?.code === "PGRST202" && !input.isBlind) {
+    if (
+      error?.code === "PGRST202" &&
+      !input.assignedTo &&
+      !input.sectionLabel &&
+      !input.brandFilter
+    ) {
       const fallback = await supabase.rpc("start_stock_count", {
         p_location_id: input.locationId,
         p_notes: (input.notes ?? null) as unknown as string,
         p_idempotency_key: idempotencyKey,
-      });
+        p_is_blind: input.isBlind,
+      } as never);
       if (fallback.error) throw fromDbError(fallback.error);
       return fallback.data as unknown as {
         session_id: string;

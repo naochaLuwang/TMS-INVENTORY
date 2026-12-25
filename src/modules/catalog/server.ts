@@ -72,6 +72,7 @@ export type CatalogRow = {
   size: string | null;
   mrp: number | null;
   productName: string;
+  brandName: string;
   trackBatches: boolean;
   trackExpiry: boolean;
   barcodes: string[];
@@ -232,7 +233,7 @@ export async function listCatalog(): Promise<CatalogRow[]> {
   const { data, error } = await supabase
     .from("product_variants")
     .select(
-      "id, sku, name, shade, size, mrp, products(name, track_batches, track_expiry), product_barcodes(barcode), product_batches(id, batch_no, expiry_date)",
+      "id, sku, name, shade, size, mrp, products(name, track_batches, track_expiry, brands(name)), product_barcodes(barcode), product_batches(id, batch_no, expiry_date)",
     )
     .order("sku");
 
@@ -244,8 +245,10 @@ export async function listCatalog(): Promise<CatalogRow[]> {
         name: string;
         track_batches: boolean;
         track_expiry: boolean;
+        brands: Nested<{ name: string }>;
       }>,
     );
+    const brand = product ? one(product.brands) : null;
     const barcodes = (row.product_barcodes ?? []) as { barcode: string }[];
     const batches = (row.product_batches ?? []) as {
       id: string;
@@ -261,6 +264,7 @@ export async function listCatalog(): Promise<CatalogRow[]> {
       size: row.size as string | null,
       mrp: row.mrp as number | null,
       productName: product?.name ?? "",
+      brandName: brand?.name ?? "",
       trackBatches: product?.track_batches ?? false,
       trackExpiry: product?.track_expiry ?? false,
       barcodes: barcodes.map((item) => item.barcode),

@@ -33,6 +33,7 @@ export function BulkOpeningGrid({
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const [referenceNo, setReferenceNo] = useState("");
   const [search, setSearch] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "zero" | "edited">(
     "all",
   );
@@ -62,9 +63,21 @@ export function BulkOpeningGrid({
     [drafts, locationId, stockByLocVariant],
   );
 
+  const brands = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of catalog) {
+      const b = item.brandName?.trim();
+      if (b) set.add(b);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [catalog]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return catalog.filter((item) => {
+      if (brandFilter && (item.brandName?.trim() ?? "") !== brandFilter) {
+        return false;
+      }
       const currentQty = stockByLocVariant[`${locationId}:${item.id}`] ?? 0;
       const draftQty = Number(drafts[item.id]?.qty ?? 0);
       if (filterMode === "zero" && currentQty > 0) return false;
@@ -73,11 +86,20 @@ export function BulkOpeningGrid({
       return (
         item.productName.toLowerCase().includes(q) ||
         item.name.toLowerCase().includes(q) ||
+        (item.brandName ?? "").toLowerCase().includes(q) ||
         item.sku.toLowerCase().includes(q) ||
         item.barcodes.some((b) => b.toLowerCase().includes(q))
       );
     });
-  }, [catalog, search, filterMode, locationId, stockByLocVariant, drafts]);
+  }, [
+    catalog,
+    brandFilter,
+    search,
+    filterMode,
+    locationId,
+    stockByLocVariant,
+    drafts,
+  ]);
 
   function updateDraft(variantId: string, patch: Partial<DraftEntry>) {
     setDrafts((prev) => {
@@ -179,6 +201,28 @@ export function BulkOpeningGrid({
               className={`${inputClass} pl-8`}
             />
           </div>
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="bulk-opening-brand"
+            className="text-muted-foreground text-[10.5px] font-medium tracking-[0.06em] uppercase"
+          >
+            Brand
+          </label>
+          <select
+            id="bulk-opening-brand"
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className={selectClass}
+          >
+            <option value="">All brands</option>
+            {brands.map((brand) => (
+              <option key={brand} value={brand}>
+                {brand}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="space-y-1">

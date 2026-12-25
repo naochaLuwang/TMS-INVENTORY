@@ -12,6 +12,7 @@ export type CatalogOption = {
   sku: string;
   name: string;
   productName: string;
+  brandName?: string;
   trackBatches: boolean;
   trackExpiry: boolean;
   barcodes: string[];

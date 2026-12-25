@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { can, canAny, getViewer } from "@/lib/auth/viewer";
-import { listCounts } from "@/modules/inventory/server";
+import {
+  getCountAssignmentOptions,
+  listCounts,
+} from "@/modules/inventory/server";
 import { formatDateTime } from "@/lib/format";
 import { backLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
@@ -38,6 +41,29 @@ const columns: Column<Row>[] = [
     cell: (row) => row.locationName,
   },
   {
+    key: "scope",
+    header: "Section / Brand",
+    cell: (row) => {
+      const parts = [row.sectionLabel, row.brandFilter].filter(Boolean);
+      return parts.length > 0 ? (
+        <span className="text-[12.5px] font-medium">{parts.join(" · ")}</span>
+      ) : (
+        <span className="text-muted-foreground text-[12px]">Full location</span>
+      );
+    },
+  },
+  {
+    key: "assigned",
+    header: "Assigned to",
+    hideOnMobile: true,
+    cell: (row) =>
+      row.assignedToName ? (
+        <span>{row.assignedToName}</span>
+      ) : (
+        <span className="text-muted-foreground">Anyone</span>
+      ),
+  },
+  {
     key: "started",
     header: "Started by",
     hideOnMobile: true,
@@ -60,9 +86,10 @@ export default async function CountsPage() {
     redirect("/dashboard");
   }
 
-  const [counts, options] = await Promise.all([
+  const [counts, options, assignOptions] = await Promise.all([
     listCounts(),
     getStockOptions(),
+    getCountAssignmentOptions(),
   ]);
   const canCount = can(viewer, "inventory.count");
 
@@ -87,14 +114,18 @@ export default async function CountsPage() {
             title="Start a count"
             description="Snapshots every balance at the location. Stock does not change until the count is approved."
           />
-          <CountStartForm locations={options.locations} />
+          <CountStartForm
+            locations={options.locations}
+            associates={assignOptions.associates}
+            brands={assignOptions.brands}
+          />
         </Panel>
       ) : null}
 
       <Panel>
         <PanelHeader
           title="All counts"
-          description="One open count per location. Approval posts a single adjustment for the variance."
+          description="Assign separate sections or brands to associates for parallel counting. Approval posts a single adjustment for the variance."
         />
         <DataTable
           columns={columns}

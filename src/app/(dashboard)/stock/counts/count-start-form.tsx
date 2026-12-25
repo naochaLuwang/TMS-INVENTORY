@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { startCountAction, type FormState } from "@/modules/inventory/actions";
+import type { CountAssociateOption } from "@/modules/inventory/server";
 import {
   Field,
   FormError,
@@ -13,10 +14,23 @@ import type { LocationOption } from "../stock-line-fields";
 
 const initialState: FormState = {};
 
-export function CountStartForm({ locations }: { locations: LocationOption[] }) {
+export function CountStartForm({
+  locations,
+  associates,
+  brands,
+}: {
+  locations: LocationOption[];
+  associates: CountAssociateOption[];
+  brands: string[];
+}) {
   const [state, action, pending] = useActionState(
     startCountAction,
     initialState,
+  );
+  const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
+
+  const locationAssociates = associates.filter(
+    (a) => a.locationIds.length === 0 || a.locationIds.includes(locationId),
   );
 
   return (
@@ -30,11 +44,63 @@ export function CountStartForm({ locations }: { locations: LocationOption[] }) {
           name="locationId"
           required
           className={selectClass}
-          defaultValue={locations[0]?.id}
+          value={locationId}
+          onChange={(e) => setLocationId(e.target.value)}
         >
           {locations.map((location) => (
             <option key={location.id} value={location.id}>
               {location.code} · {location.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="Assign to associate (optional)"
+        htmlFor="count-assigned-to"
+        hint="Assign this count section to a specific staff member."
+      >
+        <select
+          id="count-assigned-to"
+          name="assignedTo"
+          className={selectClass}
+          defaultValue=""
+        >
+          <option value="">Anyone at location</option>
+          {locationAssociates.map((associate) => (
+            <option key={associate.id} value={associate.id}>
+              {associate.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="Section / aisle (optional)"
+        htmlFor="count-section"
+        hint="e.g. Skincare Aisle, Lipstick Wall, Shelf B2"
+      >
+        <input
+          id="count-section"
+          name="sectionLabel"
+          maxLength={80}
+          placeholder="e.g. Skincare Aisle"
+          className={inputClass}
+        />
+      </Field>
+      <Field
+        label="Brand (optional)"
+        htmlFor="count-brand"
+        hint="Count only products from one brand, or leave on All brands."
+      >
+        <select
+          id="count-brand"
+          name="brandFilter"
+          className={selectClass}
+          defaultValue=""
+        >
+          <option value="">All brands</option>
+          {brands.map((brand) => (
+            <option key={brand} value={brand}>
+              {brand}
             </option>
           ))}
         </select>

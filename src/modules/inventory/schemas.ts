@@ -120,6 +120,12 @@ export const transferSchema = z
 export const countStartSchema = z.object({
   locationId: uuid,
   notes: optionalText(300),
+  assignedTo: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    uuid.optional(),
+  ),
+  sectionLabel: optionalText(80),
+  brandFilter: optionalText(100),
   isBlind: z
     .preprocess((v) => v === true || v === "true" || v === "on", z.boolean())
     .default(false),

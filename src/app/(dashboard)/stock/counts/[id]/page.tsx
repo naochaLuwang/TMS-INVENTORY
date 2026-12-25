@@ -154,6 +154,21 @@ export default async function CountDetailPage({
                     Blind count
                   </span>
                 ) : null}
+                {count.sectionLabel ? (
+                  <span className="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-medium">
+                    Section: {count.sectionLabel}
+                  </span>
+                ) : null}
+                {count.brandFilter ? (
+                  <span className="bg-muted text-foreground rounded px-1.5 py-0.5 text-[11px] font-medium">
+                    Brand: {count.brandFilter}
+                  </span>
+                ) : null}
+                {count.assignedToName ? (
+                  <span className="text-foreground font-medium">
+                    Assigned to {count.assignedToName}
+                  </span>
+                ) : null}
                 <span>
                   {count.locationCode} · {count.locationName}
                 </span>
