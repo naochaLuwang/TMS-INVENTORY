@@ -141,14 +141,18 @@ export function CashMovementForm({ shiftId }: { shiftId: string }) {
   );
 }
 
-const DENOMINATIONS = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
+const DENOMINATIONS = [500, 200, 100, 50, 20, 10] as const;
 
 export function CloseShiftForm({
   shiftId,
   expectedCash,
+  locationCode,
+  invoiceNo,
 }: {
   shiftId: string;
   expectedCash: number;
+  locationCode?: string;
+  invoiceNo?: string | null;
 }) {
   const [state, action, pending] = useActionState(
     closeShiftAction,
@@ -182,6 +186,18 @@ export function CloseShiftForm({
       <input type="hidden" name="countedCash" value={countedCash.toFixed(2)} />
       <input type="hidden" name="notes" value={finalNotes} />
 
+      {locationCode || invoiceNo ? (
+        <div className="border-border bg-surface-muted/50 text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]">
+          {locationCode ? (
+            <span className="text-foreground font-semibold">
+              {locationCode}
+            </span>
+          ) : null}
+          {locationCode && invoiceNo ? <span aria-hidden>·</span> : null}
+          {invoiceNo ? <span>{invoiceNo}</span> : null}
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12.5px] font-medium">Counting mode</span>
         <div className="border-border bg-surface-muted inline-flex rounded-md border p-0.5 text-[11.5px] font-medium">
@@ -212,7 +228,7 @@ export function CloseShiftForm({
 
       {useDenoms ? (
         <div className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {DENOMINATIONS.map((denom) => {
               const qty = counts[denom] ?? 0;
               return (
@@ -220,10 +236,10 @@ export function CloseShiftForm({
                   key={denom}
                   className="border-border bg-muted/20 rounded-md border p-2"
                 >
-                  <div className="flex items-center justify-between text-[11.5px]">
-                    <span className="font-semibold">₹{denom}</span>
+                  <div className="flex items-center justify-between gap-1 text-[11.5px]">
+                    <span className="shrink-0 font-semibold">₹{denom}</span>
                     {qty > 0 ? (
-                      <span className="text-muted-foreground tabular-nums">
+                      <span className="text-muted-foreground min-w-0 truncate tabular-nums">
                         ₹{(denom * qty).toLocaleString("en-IN")}
                       </span>
                     ) : null}

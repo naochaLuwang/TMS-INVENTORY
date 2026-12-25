@@ -7,7 +7,7 @@ import { PresetsWorkspace } from "./presets-workspace";
 
 export default async function PresetDiscountsPage() {
   await requireCapability("catalog.write");
-  const { brands, categories, products } = await listCatalogPresetDiscounts();
+  const { brands, products } = await listCatalogPresetDiscounts();
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -19,16 +19,12 @@ export default async function PresetDiscountsPage() {
           <PageHeader
             eyebrow="Catalogue"
             title="Preset discounts"
-            subtitle="Automatic percentage off selling price at POS. Resolution: SKU → product → category → brand; 0 disables and blank inherits."
+            subtitle="Set automatic POS discounts by brand or per SKU. 0% disables; blank inherits."
           />
         </div>
       </div>
 
-      <PresetsWorkspace
-        brands={brands}
-        categories={categories}
-        products={products}
-      />
+      <PresetsWorkspace brands={brands} products={products} />
     </div>
   );
 }

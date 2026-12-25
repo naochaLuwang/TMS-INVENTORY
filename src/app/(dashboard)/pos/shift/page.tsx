@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import {
+  getNextPosInvoicePreview,
   getOpenShift,
   getShiftSummary,
   listCashMovements,
@@ -200,9 +201,10 @@ export default async function PosShiftPage({
     );
   }
 
-  const [openShift, recentShifts] = await Promise.all([
+  const [openShift, recentShifts, invoiceNo] = await Promise.all([
     getOpenShift(location.id),
     listRecentShifts(location.id),
+    getNextPosInvoicePreview(location.id),
   ]);
   const [summary, movements, loyaltyActivity] = openShift
     ? await Promise.all([
@@ -614,6 +616,8 @@ export default async function PosShiftPage({
                 <CloseShiftForm
                   shiftId={openShift.id}
                   expectedCash={summary.expectedCash}
+                  locationCode={location.code}
+                  invoiceNo={invoiceNo}
                 />
               </Panel>
             ) : null}

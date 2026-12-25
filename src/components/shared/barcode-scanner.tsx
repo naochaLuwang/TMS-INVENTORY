@@ -5,6 +5,7 @@ import {
   hasNativeScanner,
   scanNativeBarcode,
 } from "@/lib/capacitor/native-hardware";
+import { hapticImpact, hapticNotification } from "@/lib/native/haptics";
 import { Field, inputClass, secondaryLinkClass } from "./form";
 
 type Detector = {
@@ -96,9 +97,9 @@ export function BarcodeScanner({
     lastScanRef.current = { code: trimmed, at: now };
     onScanRef.current(trimmed);
     setAnnouncement(`Scanned ${trimmed}`);
+    hapticImpact("medium");
     if (fromCamera) {
       playScanBeep();
-      navigator.vibrate?.(40);
     }
   }
 
@@ -118,7 +119,10 @@ export function BarcodeScanner({
         emitScan(code, true);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Scan failed.";
-        if (!/cancel/i.test(msg)) setError(msg);
+        if (!/cancel/i.test(msg)) {
+          setError(msg);
+          hapticNotification("error");
+        }
       }
       return;
     }

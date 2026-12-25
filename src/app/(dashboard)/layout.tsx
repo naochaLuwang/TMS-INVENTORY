@@ -6,6 +6,8 @@ import { DesktopSidebar } from "@/components/shared/desktop-sidebar";
 import { TopBar } from "@/components/shared/top-bar";
 import { MobileNav } from "@/components/shared/mobile-nav";
 import { CapacitorBridge } from "@/components/shared/capacitor-bridge";
+import { PullToRefresh } from "@/components/shared/pull-to-refresh";
+import { RealtimeNotifications } from "@/components/shared/realtime-notifications";
 import { displayUsername } from "@/lib/auth/username";
 
 export default async function DashboardLayout({
@@ -26,10 +28,13 @@ export default async function DashboardLayout({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <CapacitorBridge />
+        <RealtimeNotifications userId={user.id} enabled={!viewer.posKiosk} />
         <TopBar
           accountLabel={username}
           permissions={viewer.permissions}
           managerElevation={viewer.managerElevation}
+          unreadNotifications={viewer.unreadNotifications}
+          posKiosk={viewer.posKiosk}
           accountSlot={
             <form action={signOut}>
               <button
@@ -43,12 +48,18 @@ export default async function DashboardLayout({
           }
         />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 lg:pb-10">
-          {children}
-        </main>
+        <PullToRefresh>
+          <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 lg:pb-10">
+            {children}
+          </main>
+        </PullToRefresh>
       </div>
 
-      <MobileNav permissions={viewer.permissions} posKiosk={viewer.posKiosk} />
+      <MobileNav
+        permissions={viewer.permissions}
+        posKiosk={viewer.posKiosk}
+        username={username}
+      />
     </div>
   );
 }

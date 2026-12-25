@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BadgeCheck,
   Gift,
+  History,
   LogOut,
   MapPin,
   ScanLine,
@@ -81,6 +82,13 @@ export default async function AdminLayout({
           >
             <MapPin className="size-4" aria-hidden />
             Locations
+          </Link>
+          <Link
+            href="/admin/audit"
+            className="text-muted-foreground hover:bg-surface-muted hover:text-foreground flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px]"
+          >
+            <History className="size-4" aria-hidden />
+            Audit logs
           </Link>
         </nav>
 

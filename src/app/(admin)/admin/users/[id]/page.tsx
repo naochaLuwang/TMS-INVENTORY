@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StaffForm } from "../staff-form";
+import { DeleteStaffButton } from "../delete-staff-button";
 import {
   getStaff,
   isConsoleManaged,
@@ -20,7 +21,7 @@ export default async function EditStaffPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdmin();
+  const viewer = await requireAdmin();
   const { id } = await params;
   const staff = await getStaff(id);
   if (!staff) notFound();
@@ -76,6 +77,18 @@ export default async function EditStaffPage({
         />
         <RoleCapabilityMatrix matrix={matrix} />
       </Panel>
+
+      {!locked && staff.id !== viewer.id ? (
+        <Panel>
+          <PanelHeader title="Danger zone" />
+          <div className="px-4 py-4 sm:px-5">
+            <DeleteStaffButton
+              userId={staff.id}
+              label={staff.fullName || staff.username || "this user"}
+            />
+          </div>
+        </Panel>
+      ) : null}
     </div>
   );
 }

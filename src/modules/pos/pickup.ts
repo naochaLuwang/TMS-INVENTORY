@@ -81,9 +81,33 @@ export type BranchPickupOrder = {
   reservedLocationId: string | null;
 };
 
+export function branchMatchesLabel(
+  branch: { code: string; name: string },
+  shippingLabel: string | null | undefined,
+): boolean {
+  const label = (shippingLabel ?? "").toLowerCase().trim();
+  if (!label) return false;
+  const code = branch.code.toLowerCase();
+  const name = branch.name.toLowerCase();
+
+  // 1. Check code match (exact or substring)
+  if (label.includes(code) || code.includes(label)) return true;
+
+  // 2. Check if label contains any word from the branch name
+  //    e.g. label "wangkhei store pickup" matches name word "wangkhei"
+  const nameWords = name.split(" ");
+  if (nameWords.some((word) => label.includes(word))) return true;
+
+  // 3. Check full name/label inclusion (original fallback)
+  if (label.includes(name) || name.includes(label)) return true;
+
+  return false;
+}
+
 export async function listActivePickupOrders(
   locationId: string,
   locationName: string,
+  locationCode: string,
 ): Promise<BranchPickupOrder[]> {
   if (
     !process.env.WEBSITE_SUPABASE_URL ||
@@ -105,6 +129,13 @@ export async function listActivePickupOrders(
 
   if (error || !data) return [];
 
+  console.error("[pickup] website orders", data);
+  console.error("[pickup] location", {
+    locationId,
+    locationName,
+    locationCode,
+  });
+
   const supabase = await createClient();
   const orderIds = data.map((o) => String(o.id));
   const { data: fulfillments } =
@@ -114,6 +145,8 @@ export async function listActivePickupOrders(
           .select("external_order_id, location_id, status")
           .in("external_order_id", orderIds)
       : { data: [] };
+
+  console.error("[pickup] fulfillments", fulfillments);
 
   const fulfillmentByOrder = new Map<
     string,
@@ -126,7 +159,7 @@ export async function listActivePickupOrders(
     });
   }
 
-  const locWord = locationName.toLowerCase().split(" ")[0] ?? "";
+  const location = { code: locationCode, name: locationName };
 
   return data
     .filter((row) => {
@@ -135,7 +168,7 @@ export async function listActivePickupOrders(
         return false;
       }
       const label = String(row.shipping_label ?? "").toLowerCase();
-      if (!f && label && locWord && !label.includes(locWord)) {
+      if (!f && label && !branchMatchesLabel(location, row.shipping_label)) {
         return false;
       }
       return true;

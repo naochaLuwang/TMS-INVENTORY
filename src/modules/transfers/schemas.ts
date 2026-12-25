@@ -42,9 +42,13 @@ export const requestTransferSchema = z
     message: "Choose a different destination.",
   });
 
-export const availabilityQuerySchema = z.object({
-  sourceLocationId: uuid,
+export const TRANSFER_REQUEST_CANDIDATE_PAGE_SIZE = 25;
+
+export const candidateQuerySchema = z.object({
+  destinationLocationId: uuid,
   query: z.string().trim().max(80).optional(),
+  outOfStockOnly: z.boolean().optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
 });
 
 export const receiveLineSchema = z.object({
@@ -83,7 +87,7 @@ export const resolveDiscrepancySchema = z.object({
 
 export type CreateTransferInput = z.infer<typeof createTransferSchema>;
 export type RequestTransferInput = z.infer<typeof requestTransferSchema>;
-export type AvailabilityQueryInput = z.infer<typeof availabilityQuerySchema>;
+export type CandidateQueryInput = z.infer<typeof candidateQuerySchema>;
 export type ReceiveTransferInput = z.infer<typeof receiveTransferSchema>;
 export type CloseTransferInput = z.infer<typeof closeTransferSchema>;
 export type TransitionTransferInput = z.infer<typeof transitionTransferSchema>;

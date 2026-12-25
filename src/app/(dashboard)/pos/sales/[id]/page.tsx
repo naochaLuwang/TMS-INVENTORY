@@ -244,66 +244,68 @@ export default async function SaleDetailPage({
           </dl>
         ) : null}
 
-        <table className="mt-5 w-full border-collapse text-[12.5px]">
-          <thead>
-            <tr className="border-border border-y">
-              <th className="text-muted-foreground bg-surface-muted py-2 pl-2 text-left text-[10px] font-medium tracking-[0.08em] uppercase">
-                Item
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Qty
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Price
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Discount
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                GST
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 pr-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Total
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {sale.lines.map((line) => (
-              <tr key={line.id} className="border-border border-b">
-                <td className="py-2 pl-2">
-                  <p className="font-medium">{line.productName}</p>
-                  <p className="text-muted-foreground font-mono text-[11px]">
-                    {line.sku}
-                    {line.variantName !== line.productName
-                      ? ` · ${line.variantName}`
-                      : ""}
-                    {line.gstRate > 0 ? ` · ${line.gstRate}%` : ""}
-                  </p>
-                  {line.returnedQty > 0 ? (
-                    <p className="text-warning text-[11px]">
-                      {line.returnedQty} returned
-                    </p>
-                  ) : null}
-                </td>
-                <td className="py-2 text-right tabular-nums">{line.qty}</td>
-                <td className="py-2 text-right tabular-nums">
-                  {formatMoney(line.unitPrice)}
-                </td>
-                <td className="py-2 text-right tabular-nums">
-                  {line.discountAmount > 0
-                    ? formatMoney(line.discountAmount)
-                    : "—"}
-                </td>
-                <td className="py-2 text-right tabular-nums">
-                  {formatMoney(line.gstAmount)}
-                </td>
-                <td className="py-2 pr-2 text-right font-medium tabular-nums">
-                  {formatMoney(line.lineTotal)}
-                </td>
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]">
+            <thead>
+              <tr className="border-border border-y">
+                <th className="text-muted-foreground bg-surface-muted py-2 pl-2 text-left text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Item
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Qty
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Price
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Discount
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  GST
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 pr-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Total
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {sale.lines.map((line) => (
+                <tr key={line.id} className="border-border border-b">
+                  <td className="py-2 pl-2">
+                    <p className="font-medium">{line.productName}</p>
+                    <p className="text-muted-foreground font-mono text-[11px]">
+                      {line.sku}
+                      {line.variantName !== line.productName
+                        ? ` · ${line.variantName}`
+                        : ""}
+                      {line.gstRate > 0 ? ` · ${line.gstRate}%` : ""}
+                    </p>
+                    {line.returnedQty > 0 ? (
+                      <p className="text-warning text-[11px]">
+                        {line.returnedQty} returned
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="py-2 text-right tabular-nums">{line.qty}</td>
+                  <td className="py-2 text-right tabular-nums">
+                    {formatMoney(line.unitPrice)}
+                  </td>
+                  <td className="py-2 text-right tabular-nums">
+                    {line.discountAmount > 0
+                      ? formatMoney(line.discountAmount)
+                      : "—"}
+                  </td>
+                  <td className="py-2 text-right tabular-nums">
+                    {formatMoney(line.gstAmount)}
+                  </td>
+                  <td className="py-2 pr-2 text-right font-medium tabular-nums">
+                    {formatMoney(line.lineTotal)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <dl className="mt-4 ml-auto max-w-xs space-y-1 text-[12.5px]">
           <div className="flex justify-between">

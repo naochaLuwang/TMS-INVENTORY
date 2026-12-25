@@ -8,7 +8,11 @@ import {
   listReplenishmentSuggestions,
 } from "@/modules/replenishment/server";
 import type { ReorderRuleRow } from "@/modules/replenishment/server";
-import { backLinkClass, selectClass } from "@/components/shared/form";
+import {
+  backLinkClass,
+  secondaryLinkClass,
+  selectClass,
+} from "@/components/shared/form";
 import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -141,6 +145,14 @@ export default async function ReplenishmentPage({
             eyebrow="Inventory"
             title="Replenishment"
             subtitle="Set a reorder point per product and location, see what fell below it, and request stock from another location."
+            actions={
+              <Link
+                href="/procurement/requisitions/new"
+                className={secondaryLinkClass}
+              >
+                Raise purchase requisition
+              </Link>
+            }
           />
         </div>
       </div>

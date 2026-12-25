@@ -1,51 +1,44 @@
-import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { pushOnlineStockFromAdmin } from "@/modules/integrations/online-stock-sync";
-
-const bodySchema = z.object({
-  externalOrderId: z.string().trim().min(1),
-});
-
-function authorized(request: Request): boolean {
-  const expected = process.env.TMS_INTEGRATION_SECRET;
-  const provided = request.headers.get("x-tms-integration-secret") ?? "";
-  if (!expected || !provided) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(provided);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+import { AppError } from "@/lib/errors/app-error";
+import { releaseOnlineHoldSchema } from "@/modules/integrations/online-hold-contract";
+import { releaseOnlineHold } from "@/modules/integrations/online-hold";
+import {
+  integrationErrorResponse,
+  isIntegrationAuthorized,
+} from "@/modules/integrations/online-hold-http";
 
 export async function POST(request: Request) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const rawBody = await request.text();
+  if (!(await isIntegrationAuthorized(request, rawBody))) {
+    return integrationErrorResponse(
+      new AppError("UNAUTHENTICATED", "Unauthorized.", 401),
+    );
   }
 
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(rawBody);
   } catch {
-    return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
-  }
-
-  const parsed = bodySchema.safeParse(raw);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "VALIDATION_FAILED" }, { status: 400 });
-  }
-
-  const admin = createAdminClient();
-  const { data, error } = await admin.rpc("system_release_online_delivery", {
-    p_external_order_id: parsed.data.externalOrderId,
-  });
-
-  if (error) {
-    return NextResponse.json(
-      { error: "RELEASE_FAILED", message: error.message },
-      { status: 500 },
+    return integrationErrorResponse(
+      new AppError("VALIDATION_FAILED", "Invalid JSON body.", 400),
     );
   }
 
-  await pushOnlineStockFromAdmin();
-  return NextResponse.json({ ok: true, result: data });
+  const parsed = releaseOnlineHoldSchema.safeParse(raw);
+  if (!parsed.success) {
+    return integrationErrorResponse(
+      new AppError(
+        "VALIDATION_FAILED",
+        parsed.error.issues[0]?.message ?? "Invalid input.",
+        400,
+      ),
+    );
+  }
+
+  try {
+    const data = await releaseOnlineHold(parsed.data);
+    return NextResponse.json({ data });
+  } catch (error) {
+    return integrationErrorResponse(error);
+  }
 }

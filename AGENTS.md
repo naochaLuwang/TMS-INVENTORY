@@ -34,7 +34,13 @@ conversions with approval) and Phase 4.4 (notification centre and approval
 inbox) are built. Phase 4.5 (replenishment: reorder rules, suggestion list and
 transfer requests raised from them) is built; full-count freeze and blind entry
 are deferred. Phase 5 started with the reporting slice (stock valuation and
-movement history with CSV/XLSX export); integrations are not started. Native POS
+movement history with CSV/XLSX export); online-store integration core is built
+TMS-side (per-location stock holds with FEFO/expiry/idempotency, commit/release/
+consume, expiry sweep, outbox, service-role routes); the website remains
+untouched and still uses its own stock counter until the gated adapter phase.
+Integrations are otherwise not started, but
+online-order shipping labels (`/online-orders/labels`, 4 × 6 in, CODE128 ref +
+tracking QR) are built. Native POS
 is built: shifts with opening float, cash movements and drawer reconciliation;
 FEFO checkout with GST-inclusive line maths, split tenders, line discounts and
 price overrides gated by permission; printed receipts; void and prorated

@@ -87,7 +87,6 @@ export default async function OverviewPage({
   const canCreateTransfer =
     can(viewer, "inventory.transfer") && viewer.locationCount >= 2;
   const canRequestTransfer = can(viewer, "transfer.request");
-  const canReceive = can(viewer, "inventory.receive");
   const canUsePos = can(viewer, "pos.read") || can(viewer, "pos.sell");
   const canReadOnline = can(viewer, "pos.read");
   const canSell = can(viewer, "pos.sell");
@@ -165,7 +164,6 @@ export default async function OverviewPage({
             </span>
           }
           actions={
-            canReceive ||
             canCreateTransfer ||
             canRequestTransfer ||
             canSell ||
@@ -179,11 +177,6 @@ export default async function OverviewPage({
                 {canReadOnline ? (
                   <Link href="/online-orders" className={secondaryLinkClass}>
                     Online orders
-                  </Link>
-                ) : null}
-                {canReceive ? (
-                  <Link href="/stock/receipt" className={secondaryLinkClass}>
-                    Receive stock
                   </Link>
                 ) : null}
                 {canCreateTransfer ? (

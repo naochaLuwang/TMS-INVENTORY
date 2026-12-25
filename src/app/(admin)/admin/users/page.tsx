@@ -5,8 +5,10 @@ import {
   getManagerPasscodes,
   isAdminStaff,
   isConsoleManaged,
+  isCurrentViewerOwner,
   listStaff,
 } from "@/modules/staff/server";
+import { DeleteStaffButton } from "./delete-staff-button";
 import { ManagerPasscodeCard } from "./manager-passcode-card";
 import { buttonLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
@@ -16,78 +18,100 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 
 type StaffRow = Awaited<ReturnType<typeof listStaff>>[number];
 
-const columns: Column<StaffRow>[] = [
-  {
-    key: "name",
-    header: "Staff",
-    primary: true,
-    cell: (row) => (
-      <span className="block min-w-0">
-        <span className="font-medium">{row.fullName || "Unnamed"}</span>
-        <span className="text-muted-foreground block truncate text-[12px]">
-          @{row.username ?? row.email ?? "unknown"}
-        </span>
-      </span>
-    ),
-  },
-  {
-    key: "type",
-    header: "Type",
-    cell: (row) =>
-      isAdminStaff(row) ? (
-        <span className="text-accent font-medium">Admin</span>
-      ) : (
-        <span>
-          {row.roles.map((role) => role.name).join(", ") || "No role"}
+function getColumns(
+  viewerId: string,
+  canManageOwner: boolean,
+): Column<StaffRow>[] {
+  return [
+    {
+      key: "name",
+      header: "Staff",
+      primary: true,
+      cell: (row) => (
+        <span className="block min-w-0">
+          <span className="font-medium">{row.fullName || "Unnamed"}</span>
+          <span className="text-muted-foreground block truncate text-[12px]">
+            @{row.username ?? row.email ?? "unknown"}
+          </span>
         </span>
       ),
-  },
-  {
-    key: "locations",
-    header: "Locations",
-    cell: (row) =>
-      row.locations.length > 0 ? (
-        <span className="text-muted-foreground">
-          {row.locations.map((location) => location.code).join(", ")}
-        </span>
-      ) : (
-        <span className="text-muted-foreground">All (admin)</span>
+    },
+    {
+      key: "type",
+      header: "Type",
+      cell: (row) =>
+        isAdminStaff(row) ? (
+          <span className="text-accent font-medium">Admin</span>
+        ) : (
+          <span>
+            {row.roles.map((role) => role.name).join(", ") || "No role"}
+          </span>
+        ),
+    },
+    {
+      key: "locations",
+      header: "Locations",
+      cell: (row) =>
+        row.locations.length > 0 ? (
+          <span className="text-muted-foreground">
+            {row.locations.map((location) => location.code).join(", ")}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">All (admin)</span>
+        ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (row) => (
+        <StatusBadge status={row.isActive ? "active" : "inactive"} />
       ),
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (row) => (
-      <StatusBadge status={row.isActive ? "active" : "inactive"} />
-    ),
-  },
-  {
-    key: "actions",
-    header: "",
-    align: "right",
-    cell: (row) =>
-      isConsoleManaged(row) ? (
-        <span className="text-muted-foreground text-[12px]">
-          Managed in SQL
-        </span>
-      ) : (
-        <Link
-          href={`/admin/users/${row.id}`}
-          className="text-accent text-[12.5px] font-medium hover:underline"
-        >
-          Edit
-        </Link>
-      ),
-  },
-];
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (row) => {
+        const isOwnerRow = row.roles.some((r) => r.code === "owner");
+        const locked = isConsoleManaged(row) || (isOwnerRow && !canManageOwner);
+        if (locked) {
+          return (
+            <span className="text-muted-foreground text-[12px]">
+              {isConsoleManaged(row) ? "Managed in SQL" : "Owner"}
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex items-start justify-end gap-3">
+            <Link
+              href={`/admin/users/${row.id}`}
+              className="text-accent text-[12.5px] font-medium hover:underline"
+            >
+              Edit
+            </Link>
+            {row.id !== viewerId ? (
+              <DeleteStaffButton
+                userId={row.id}
+                label={row.fullName || row.username || "this user"}
+                compact
+              />
+            ) : null}
+          </span>
+        );
+      },
+    },
+  ];
+}
 
 export default async function AdminUsersPage() {
-  await requireAdmin();
-  const [staff, allLocations, passcodes] = await Promise.all([
+  const viewer = await requireAdmin();
+  const [staff, allLocations, passcodes, canManageOwner] = await Promise.all([
     listStaff(),
     listLocations(),
     getManagerPasscodes(),
+    isCurrentViewerOwner(),
   ]);
+  const columns = getColumns(viewer.id, canManageOwner);
   const locations = allLocations.filter(
     (l) => !l.is_system && l.type !== "in_transit",
   );

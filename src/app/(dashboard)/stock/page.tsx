@@ -26,7 +26,6 @@ import { Pager } from "@/components/ui/pager";
 import { BatchPriceEditor } from "@/components/shared/batch-price-editor";
 import { ResponsiveFilterForm } from "@/components/shared/filter-form";
 import {
-  buttonLinkClass,
   inputClass,
   secondaryLinkClass,
   selectClass,
@@ -162,6 +161,129 @@ const productColumns: Column<StockProductRow>[] = [
   },
 ];
 
+function productMobileRow(row: StockProductRow) {
+  const shown = row.locations.slice(0, 3);
+  const rest = row.locations.length - shown.length;
+  return (
+    <div className="px-3 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-muted-foreground font-mono text-[11px] font-medium">
+            {row.sku}
+          </p>
+          <Link
+            href={`/stock?view=batches&q=${encodeURIComponent(row.sku)}`}
+            className="block truncate text-[13.5px] font-semibold hover:underline"
+          >
+            {row.productName}
+          </Link>
+          {row.variantName && row.variantName !== row.productName ? (
+            <p className="text-muted-foreground truncate text-[11.5px]">
+              {row.variantName}
+            </p>
+          ) : null}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-[15px] font-semibold tabular-nums">
+            {qty(row.onHand)}
+            <span className="text-muted-foreground ml-1 text-[11px] font-normal">
+              on hand
+            </span>
+          </p>
+          <p className="text-muted-foreground text-[11.5px] tabular-nums">
+            Available {qty(row.available)}
+            {row.reserved > 0 ? ` · ${row.reserved} reserved` : ""}
+          </p>
+        </div>
+      </div>
+      <p className="text-muted-foreground mt-1.5 truncate text-[11.5px] tabular-nums">
+        {shown
+          .map((location) => `${location.code} ${qty(location.onHand)}`)
+          .join(" · ")}
+        {rest > 0 ? ` · +${rest}` : ""}
+      </p>
+    </div>
+  );
+}
+
+function batchPriceCell(row: BalanceRow, canEditBatchPrice: boolean) {
+  return canEditBatchPrice && row.batchId ? (
+    <BatchPriceEditor
+      batchId={row.batchId}
+      variantId={row.variantId}
+      batchNo={row.batchNo}
+      currentPrice={row.hasBatchPriceOverride ? row.sellingPrice : null}
+      fallbackPrice={row.hasBatchPriceOverride ? null : row.sellingPrice}
+    />
+  ) : (
+    <div className="text-right tabular-nums">
+      <p className="font-medium">
+        {row.sellingPrice !== null ? formatMoney(row.sellingPrice) : "—"}
+      </p>
+      <p
+        className={`text-[10.5px] ${
+          row.hasBatchPriceOverride
+            ? "text-accent font-medium"
+            : "text-muted-foreground"
+        }`}
+      >
+        {row.hasBatchPriceOverride ? "Batch price" : "Default"}
+      </p>
+    </div>
+  );
+}
+
+function batchMobileRow(row: BalanceRow, canEditBatchPrice: boolean) {
+  return (
+    <div className="px-3 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-muted-foreground font-mono text-[11px] font-medium">
+            {row.sku} · {row.locationCode}
+          </p>
+          <p className="truncate text-[13.5px] font-semibold">
+            {row.productId ? (
+              <Link
+                href={`/catalogue/${row.productId}`}
+                className="hover:underline"
+              >
+                {row.productName}
+              </Link>
+            ) : (
+              row.productName
+            )}
+          </p>
+          {row.variantName && row.variantName !== row.productName ? (
+            <p className="text-muted-foreground truncate text-[11.5px]">
+              {row.variantName}
+            </p>
+          ) : null}
+          <p className="text-muted-foreground mt-0.5 truncate text-[11.5px] tabular-nums">
+            Batch {row.batchNo ?? "—"}
+            {row.expiryDate ? ` · Exp ${formatDate(row.expiryDate)}` : ""}
+          </p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-[15px] font-semibold tabular-nums">
+            {qty(row.onHand)}
+            <span className="text-muted-foreground ml-1 text-[11px] font-normal">
+              on hand
+            </span>
+          </p>
+          <p className="text-muted-foreground text-[11.5px] tabular-nums">
+            Available {qty(row.onHand - row.reserved)}
+            {row.reserved > 0 ? ` · ${row.reserved} reserved` : ""}
+          </p>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span className="text-muted-foreground text-[11px]">Price</span>
+        {batchPriceCell(row, canEditBatchPrice)}
+      </div>
+    </div>
+  );
+}
+
 function getBatchColumns(canEditBatchPrice: boolean): Column<BalanceRow>[] {
   return [
     {
@@ -226,31 +348,7 @@ function getBatchColumns(canEditBatchPrice: boolean): Column<BalanceRow>[] {
       key: "salesPrice",
       header: "Sales price",
       align: "right",
-      cell: (row) =>
-        canEditBatchPrice && row.batchId ? (
-          <BatchPriceEditor
-            batchId={row.batchId}
-            variantId={row.variantId}
-            batchNo={row.batchNo}
-            currentPrice={row.hasBatchPriceOverride ? row.sellingPrice : null}
-            fallbackPrice={row.hasBatchPriceOverride ? null : row.sellingPrice}
-          />
-        ) : (
-          <div className="text-right tabular-nums">
-            <p className="font-medium">
-              {row.sellingPrice !== null ? formatMoney(row.sellingPrice) : "—"}
-            </p>
-            <p
-              className={`text-[10.5px] ${
-                row.hasBatchPriceOverride
-                  ? "text-accent font-medium"
-                  : "text-muted-foreground"
-              }`}
-            >
-              {row.hasBatchPriceOverride ? "Batch price" : "Default"}
-            </p>
-          </div>
-        ),
+      cell: (row) => batchPriceCell(row, canEditBatchPrice),
     },
     {
       key: "onHand",
@@ -289,6 +387,41 @@ function getBatchColumns(canEditBatchPrice: boolean): Column<BalanceRow>[] {
       ),
     },
   ];
+}
+
+function movementMobileRow(row: MovementRow) {
+  const reference = row.referenceNo ?? row.reason;
+  return (
+    <div className="px-3 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[12.5px] font-medium">
+            {movementTypeLabel(row.movementType)}
+          </p>
+          <p className="text-muted-foreground mt-0.5 font-mono text-[11px]">
+            {row.sku}
+          </p>
+          <p className="text-muted-foreground mt-0.5 truncate text-[12px]">
+            {movementRouteLabel(row)}
+          </p>
+          {reference ? (
+            <p className="text-muted-foreground mt-0.5 truncate text-[11px]">
+              {reference}
+            </p>
+          ) : null}
+        </div>
+        <div className="shrink-0 text-right">
+          <MovementQuantity
+            movementType={row.movementType}
+            signedQty={row.signedQty}
+          />
+          <p className="text-muted-foreground mt-1 text-[11px] tabular-nums">
+            {formatDateTime(row.createdAt)}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const movementColumns: Column<MovementRow>[] = [
@@ -388,10 +521,6 @@ export default async function StockPage({
   const emptyStockAction = can(viewer, "inventory.opening_balance") ? (
     <Link href="/stock/opening" className={secondaryLinkClass}>
       Post opening stock
-    </Link>
-  ) : can(viewer, "inventory.receive") ? (
-    <Link href="/stock/receipt" className={secondaryLinkClass}>
-      Receive stock
     </Link>
   ) : undefined;
 
@@ -533,8 +662,19 @@ export default async function StockPage({
     });
 
   const secondaryHeaderActions = [
+    canAny(viewer, ["inventory.adjust", "inventory.adjust.approve"])
+      ? { href: "/stock/adjustments", label: "Adjustments" }
+      : null,
+    canAny(viewer, ["inventory.count", "inventory.count.approve"])
+      ? { href: "/stock/counts", label: "Counts" }
+      : null,
+    { href: "/stock/expiry", label: "Expiry" },
+    { href: "/stock/bins", label: "Bins" },
     can(viewer, "inventory.opening_balance")
       ? { href: "/stock/opening", label: "Opening stock" }
+      : null,
+    can(viewer, "inventory.receive")
+      ? { href: "/stock/receipt", label: "Receive stock" }
       : null,
     canAny(viewer, ["inventory.convert", "inventory.convert.approve"])
       ? { href: "/stock/conversions", label: "Conversions" }
@@ -546,67 +686,43 @@ export default async function StockPage({
       ? { href: "/stock/quarantine", label: "Quarantine" }
       : null,
   ].filter((item): item is { href: string; label: string } => item !== null);
+  const canEditBatchPrice = canAny(viewer, [
+    "catalog.write",
+    "inventory.adjust",
+  ]);
 
   return (
-    <div className="space-y-6 sm:space-y-7">
+    <div className="space-y-5 sm:space-y-7">
       <PageHeader
         eyebrow="Inventory"
         title="Stock"
-        subtitle="Find a product, see where it sits, and read the ledger behind it."
         meta={
           <span>
-            {location
-              ? `${location.code} · ${location.name}`
-              : "All your locations"}{" "}
-            · snapshot as of {formatDateTime(new Date().toISOString())}
+            {location ? `${location.code} · ${location.name}` : "All locations"}
           </span>
         }
         actions={
           <>
-            {canAny(viewer, [
-              "inventory.adjust",
-              "inventory.adjust.approve",
-            ]) ? (
-              <Link href="/stock/adjustments" className={secondaryLinkClass}>
-                Adjustments
-              </Link>
-            ) : null}
-            {canAny(viewer, ["inventory.count", "inventory.count.approve"]) ? (
-              <Link href="/stock/counts" className={secondaryLinkClass}>
-                Counts
-              </Link>
-            ) : null}
-            <Link href="/stock/expiry" className={secondaryLinkClass}>
-              Expiry
-            </Link>
-            <Link href="/stock/bins" className={secondaryLinkClass}>
-              Bins
-            </Link>
             {secondaryHeaderActions.length > 0 ? (
               <details className="relative">
                 <summary
-                  className={`${secondaryLinkClass} cursor-pointer list-none gap-1 [&::-webkit-details-marker]:hidden`}
+                  className={`${secondaryLinkClass} h-11 cursor-pointer list-none gap-1 sm:h-9 [&::-webkit-details-marker]:hidden`}
                 >
                   More
                   <ChevronDown className="size-3.5" aria-hidden />
                 </summary>
-                <div className="border-border bg-surface shadow-raised absolute right-0 z-30 mt-1.5 w-44 rounded-md border py-1">
+                <div className="border-border bg-surface shadow-raised absolute left-0 z-40 mt-1.5 w-52 rounded-md border py-1 sm:right-0 sm:left-auto">
                   {secondaryHeaderActions.map((item) => (
                     <Link
                       key={item.href}
                       href={item.href}
-                      className="hover:bg-surface-muted block px-3 py-1.5 text-[12.5px]"
+                      className="hover:bg-surface-muted flex min-h-11 items-center px-3 text-[13px] sm:min-h-8 sm:text-[12.5px]"
                     >
                       {item.label}
                     </Link>
                   ))}
                 </div>
               </details>
-            ) : null}
-            {can(viewer, "inventory.receive") ? (
-              <Link href="/stock/receipt" className={buttonLinkClass}>
-                Receive stock
-              </Link>
             ) : null}
           </>
         }
@@ -672,7 +788,7 @@ export default async function StockPage({
                 defaultValue={q}
                 placeholder={
                   view === "batches"
-                    ? "SKU, product, shade or batch"
+                    ? "SKU, product or batch"
                     : "SKU, product or shade"
                 }
                 className={`${inputClass} min-h-11 text-[14px] sm:min-h-9 sm:text-[13px]`}
@@ -770,15 +886,14 @@ export default async function StockPage({
 
         {movements.searchLimited ? (
           <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12.5px]">
-            More than 150 products match that search, so these movements cover
-            the first 150. Type more characters to narrow it.
+            Showing first 150 matches. Refine the search to narrow it.
           </p>
         ) : null}
 
         {balances.truncated ? (
           <p className="border-warning/30 bg-warning/10 text-warning rounded-md border px-3 py-2 text-[12.5px]">
-            Only the first 5,000 balance rows could be read, so these totals may
-            be incomplete. Narrow the list with a search or a location.
+            Showing first 5,000 balances. Totals may be incomplete; narrow with
+            a filter.
           </p>
         ) : null}
       </div>
@@ -792,61 +907,8 @@ export default async function StockPage({
                 ? "Stock by batch"
                 : "Movements"
           }
-          description={
-            view === "products"
-              ? `One row per product with every location combined · sorted by value at cost · showing ${products.from}–${products.to} of ${products.total}`
-              : view === "batches"
-                ? `One row per product, location, batch and classification · showing ${batches.from}–${batches.to} of ${batches.total}`
-                : `Newest first · showing ${movements.total === 0 ? 0 : (movementPage - 1) * STOCK_PAGE_SIZE + 1}–${Math.min(movementPage * STOCK_PAGE_SIZE, movements.total)} of ${movements.total}`
-          }
           actions={
-            view === "batches" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <SegmentedLinks
-                  label="Batch price filter"
-                  items={[
-                    {
-                      label: "All batches",
-                      href: stockHref({
-                        view: "batches",
-                        q,
-                        loc: locationId,
-                        page: 1,
-                        multi: false,
-                        cls: clsFilter,
-                        stock: stockFilter,
-                        sort,
-                      }),
-                      active: !multiOnly,
-                    },
-                    {
-                      label: `Multiple prices (${multiPriceCount})`,
-                      href: stockHref({
-                        view: "batches",
-                        q,
-                        loc: locationId,
-                        page: 1,
-                        multi: true,
-                        cls: clsFilter,
-                        stock: stockFilter,
-                        sort,
-                      }),
-                      active: multiOnly,
-                    },
-                  ]}
-                />
-                <Link
-                  href={
-                    locationId
-                      ? `/reports/stock?loc=${locationId}`
-                      : "/reports/stock"
-                  }
-                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
-                >
-                  Valuation report <ArrowRight className="size-3" aria-hidden />
-                </Link>
-              </div>
-            ) : (
+            view === "batches" ? undefined : (
               <Link
                 href={
                   view === "movements"
@@ -857,7 +919,7 @@ export default async function StockPage({
                       ? `/reports/stock?loc=${locationId}`
                       : "/reports/stock"
                 }
-                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+                className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
               >
                 {view === "movements" ? "Movement report" : "Valuation report"}{" "}
                 <ArrowRight className="size-3" aria-hidden />
@@ -865,6 +927,53 @@ export default async function StockPage({
             )
           }
         />
+        {view === "batches" ? (
+          <div className="border-border flex flex-wrap items-center gap-2 border-b px-4 py-2.5 sm:px-5">
+            <SegmentedLinks
+              label="Batch price filter"
+              items={[
+                {
+                  label: "All batches",
+                  href: stockHref({
+                    view: "batches",
+                    q,
+                    loc: locationId,
+                    page: 1,
+                    multi: false,
+                    cls: clsFilter,
+                    stock: stockFilter,
+                    sort,
+                  }),
+                  active: !multiOnly,
+                },
+                {
+                  label: `Multiple prices (${multiPriceCount})`,
+                  href: stockHref({
+                    view: "batches",
+                    q,
+                    loc: locationId,
+                    page: 1,
+                    multi: true,
+                    cls: clsFilter,
+                    stock: stockFilter,
+                    sort,
+                  }),
+                  active: multiOnly,
+                },
+              ]}
+            />
+            <Link
+              href={
+                locationId
+                  ? `/reports/stock?loc=${locationId}`
+                  : "/reports/stock"
+              }
+              className="text-muted-foreground hover:text-foreground hidden items-center gap-1 text-[12px] sm:inline-flex"
+            >
+              Valuation report <ArrowRight className="size-3" aria-hidden />
+            </Link>
+          </div>
+        ) : null}
 
         {view === "products" ? (
           <>
@@ -873,11 +982,12 @@ export default async function StockPage({
               rows={products.items}
               getKey={(row) => row.variantId}
               caption="Stock by product"
+              mobileRow={productMobileRow}
               emptyTitle={hasFilters ? "No product matches" : "No stock yet"}
               emptyDescription={
                 hasFilters
-                  ? "Try another SKU, product or shade, or clear the location filter."
-                  : "Post opening stock or receive a purchase order to create balances."
+                  ? "Try another search or clear the location filter."
+                  : "Post opening stock or receive a purchase order."
               }
               emptyAction={
                 hasFilters ? (
@@ -902,17 +1012,16 @@ export default async function StockPage({
         {view === "batches" ? (
           <>
             <DataTable
-              columns={getBatchColumns(
-                canAny(viewer, ["catalog.write", "inventory.adjust"]),
-              )}
+              columns={getBatchColumns(canEditBatchPrice)}
               rows={batches.items}
               getKey={(row) => row.id}
               caption="Stock by batch"
+              mobileRow={(row) => batchMobileRow(row, canEditBatchPrice)}
               emptyTitle={hasFilters ? "No batch matches" : "No stock yet"}
               emptyDescription={
                 hasFilters
-                  ? "Try another SKU, product or shade, or clear the location filter."
-                  : "Post opening stock or receive a purchase order to create balances."
+                  ? "Try another search or clear the location filter."
+                  : "Post opening stock or receive a purchase order."
               }
               emptyAction={
                 hasFilters ? (
@@ -941,11 +1050,12 @@ export default async function StockPage({
               rows={movements.rows}
               getKey={(row) => row.id}
               caption="Stock movements"
+              mobileRow={movementMobileRow}
               emptyTitle={q ? "No movement matches" : "No movements yet"}
               emptyDescription={
                 q
-                  ? "Search matches the SKU, product, reference or reason."
-                  : "Every receipt, transfer and adjustment is recorded here."
+                  ? "Try another SKU, product or reference."
+                  : "Receipts, transfers and adjustments appear here."
               }
               emptyAction={
                 q ? (

@@ -74,17 +74,6 @@ export type MovementFlowRow = {
   sku: string;
 };
 
-export type TransferRow = {
-  movementGroupId: string;
-  createdAt: string;
-  sourceLocationName: string;
-  destinationLocationName: string;
-  referenceNo: string | null;
-  reason: string | null;
-  lineCount: number;
-  totalQty: number;
-};
-
 const movementSelect =
   "id, movement_group_id, movement_type, signed_qty, classification, created_at, reference_no, reason, locations!inventory_movements_location_id_fkey!inner(name, is_system), source:locations!inventory_movements_source_location_id_fkey(name), destination:locations!inventory_movements_destination_location_id_fkey(name), product_variants(sku, name), product_batches(batch_no)";
 
@@ -592,30 +581,6 @@ export async function listMovementFlow(
   });
 
   return { rows: rows.slice(0, limit), truncated: rows.length > limit };
-}
-
-export async function listTransfers(): Promise<TransferRow[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("transfer_log")
-    .select(
-      "movement_group_id, created_at, source_location_name, destination_location_name, reference_no, reason, line_count, total_qty",
-    )
-    .order("created_at", { ascending: false })
-    .limit(100);
-
-  if (error) throw fromDbError(error);
-
-  return (data ?? []).map((row) => ({
-    movementGroupId: row.movement_group_id as string,
-    createdAt: row.created_at as string,
-    sourceLocationName: row.source_location_name as string,
-    destinationLocationName: row.destination_location_name as string,
-    referenceNo: row.reference_no as string | null,
-    reason: row.reason as string | null,
-    lineCount: Number(row.line_count),
-    totalQty: Number(row.total_qty),
-  }));
 }
 
 export type AdjustmentStatus = "submitted" | "posted" | "rejected";

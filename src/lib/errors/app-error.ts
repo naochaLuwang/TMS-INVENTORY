@@ -9,6 +9,7 @@ export type ErrorCode =
   | "BATCH_EXPIRED"
   | "INVALID_TRANSITION"
   | "IDEMPOTENCY_MISMATCH"
+  | "HOLD_EXPIRED"
   | "STATION_LOCKED"
   | "RATE_LIMITED"
   | "INTERNAL";
@@ -65,6 +66,10 @@ const knownErrors: Record<string, { code: ErrorCode; message: string }> = {
   IDEMPOTENCY_MISMATCH: {
     code: "IDEMPOTENCY_MISMATCH",
     message: "This request was already submitted with different data.",
+  },
+  HOLD_EXPIRED: {
+    code: "HOLD_EXPIRED",
+    message: "This stock hold has expired.",
   },
   LOCATION_FROZEN: {
     code: "CONFLICT",

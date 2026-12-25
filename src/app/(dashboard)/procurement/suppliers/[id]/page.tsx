@@ -88,16 +88,19 @@ export default async function SupplierDetailPage({
           hint={formatMoney(openPoValue)}
         />
         <Stat
-          label="Total POs"
-          value={supplier.orders.length.toLocaleString("en-IN")}
+          label="Posted purchases"
+          value={formatMoney(supplier.ledgerSummary.totalInvoiced)}
+          hint={`${supplier.invoices.length} direct invoice${supplier.invoices.length === 1 ? "" : "s"}`}
         />
         <Stat
-          label="Purchase invoices"
-          value={supplier.invoices.length.toLocaleString("en-IN")}
+          label="Return credits"
+          value={formatMoney(supplier.ledgerSummary.totalReturned)}
+          hint={`${supplier.returns.length} return${supplier.returns.length === 1 ? "" : "s"}`}
         />
         <Stat
-          label="Returns"
-          value={supplier.returns.length.toLocaleString("en-IN")}
+          label="Net payable"
+          value={formatMoney(supplier.ledgerSummary.netPayable)}
+          hint="Posted receipts minus returns"
         />
       </StatGrid>
 

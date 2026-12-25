@@ -366,8 +366,6 @@ export type CatalogPresetProductRow = {
   brandId: string | null;
   brandName: string | null;
   brandPreset: number | null;
-  categoryId: string | null;
-  categoryName: string | null;
   categoryPreset: number | null;
   productPreset: number | null;
   variantPreset: number | null;
@@ -377,17 +375,12 @@ export type CatalogPresetProductRow = {
 
 export async function listCatalogPresetDiscounts(): Promise<{
   brands: CatalogPresetDiscountRow[];
-  categories: CatalogPresetDiscountRow[];
   products: CatalogPresetProductRow[];
 }> {
   const supabase = await createClient();
-  const [brandResult, categoryResult, variantResult] = await Promise.all([
+  const [brandResult, variantResult] = await Promise.all([
     supabase
       .from("brands")
-      .select("id, name, preset_discount_percent")
-      .order("name"),
-    supabase
-      .from("categories")
       .select("id, name, preset_discount_percent")
       .order("name"),
     supabase
@@ -401,7 +394,6 @@ export async function listCatalogPresetDiscounts(): Promise<{
       .limit(3000),
   ]);
   if (brandResult.error) throw fromDbError(brandResult.error);
-  if (categoryResult.error) throw fromDbError(categoryResult.error);
   if (variantResult.error) throw fromDbError(variantResult.error);
 
   function mapRows(
@@ -480,8 +472,6 @@ export async function listCatalogPresetDiscounts(): Promise<{
         brand?.preset_discount_percent == null
           ? null
           : Number(brand.preset_discount_percent),
-      categoryId: prod.category_id,
-      categoryName: cat?.name ?? null,
       categoryPreset:
         cat?.preset_discount_percent == null
           ? null
@@ -501,7 +491,6 @@ export async function listCatalogPresetDiscounts(): Promise<{
 
   return {
     brands: mapRows(brandResult.data),
-    categories: mapRows(categoryResult.data),
     products,
   };
 }

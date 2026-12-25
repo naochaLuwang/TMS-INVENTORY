@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { Bell, Search } from "lucide-react";
 import { CommandPalette } from "./command-palette";
 import { BrandLockup } from "./brand";
 import { ManagerUnlockControl } from "./manager-unlock-control";
@@ -14,11 +14,15 @@ export function TopBar({
   accountSlot,
   permissions,
   managerElevation = { active: false, expiresAt: null },
+  unreadNotifications = 0,
+  posKiosk = false,
 }: {
   accountLabel: string;
   accountSlot: ReactNode;
   permissions: Capability[];
   managerElevation?: { active: boolean; expiresAt: string | null };
+  unreadNotifications?: number;
+  posKiosk?: boolean;
 }) {
   const alreadyHasManagerAccess =
     permissions.includes("admin.roles") ||
@@ -39,7 +43,7 @@ export function TopBar({
 
   return (
     <>
-      <header className="border-border bg-surface/85 sticky top-0 z-20 border-b backdrop-blur">
+      <header className="border-border bg-surface/85 sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
           <Link
             href="/dashboard"
@@ -60,26 +64,44 @@ export function TopBar({
             </kbd>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Search or jump to"
-            className="border-border text-muted-foreground hover:text-foreground grid size-8 place-items-center rounded-md border sm:hidden"
-          >
-            <Search className="size-4" aria-hidden />
-          </button>
-
           <div className="ml-auto flex min-w-0 items-center gap-2.5">
             <ManagerUnlockControl
               active={managerElevation.active}
               expiresAt={managerElevation.expiresAt}
               alreadyHasManagerAccess={alreadyHasManagerAccess}
             />
-            <span className="text-muted-foreground hidden max-w-[220px] truncate text-[12px] sm:inline">
+            {!posKiosk ? (
+              <Link
+                href="/notifications"
+                aria-label={
+                  unreadNotifications > 0
+                    ? `Notifications (${unreadNotifications} unread)`
+                    : "Notifications"
+                }
+                title="Notifications"
+                className="border-border text-muted-foreground hover:text-foreground relative grid size-8 shrink-0 place-items-center rounded-md border transition-colors active:scale-95"
+              >
+                <Bell className="size-4" aria-hidden />
+                {unreadNotifications > 0 ? (
+                  <span className="bg-accent text-accent-foreground absolute -top-1 -right-1 grid min-w-4 place-items-center rounded-full px-1 text-[9.5px] leading-4 font-semibold tabular-nums">
+                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                  </span>
+                ) : null}
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Search or jump to"
+              className="border-border text-muted-foreground hover:text-foreground grid size-8 shrink-0 place-items-center rounded-md border sm:hidden"
+            >
+              <Search className="size-4" aria-hidden />
+            </button>
+            <span className="text-muted-foreground hidden max-w-[220px] truncate text-[12px] lg:inline">
               @{accountLabel}
             </span>
-            <ThemeToggle />
-            {accountSlot}
+            <ThemeToggle className="hidden lg:grid" />
+            <div className="hidden lg:block">{accountSlot}</div>
           </div>
         </div>
       </header>

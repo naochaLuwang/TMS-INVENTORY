@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  availabilityQuerySchema,
+  candidateQuerySchema,
   closeTransferSchema,
   createTransferSchema,
   receiveTransferSchema,
@@ -147,10 +147,31 @@ describe("resolveDiscrepancySchema", () => {
   });
 });
 
-describe("availabilityQuerySchema", () => {
-  it("requires a valid source location", () => {
+describe("candidateQuerySchema", () => {
+  it("requires a valid destination and a positive page", () => {
     expect(
-      availabilityQuerySchema.safeParse({ sourceLocationId: "nope" }).success,
+      candidateQuerySchema.safeParse({
+        destinationLocationId: "nope",
+      }).success,
     ).toBe(false);
+    expect(
+      candidateQuerySchema.safeParse({
+        destinationLocationId: ids.destination,
+        page: 0,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("coerces the page and keeps an optional query", () => {
+    const result = candidateQuerySchema.safeParse({
+      destinationLocationId: ids.destination,
+      query: "  serum ",
+      page: "2",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.query).toBe("serum");
+      expect(result.data.page).toBe(2);
+    }
   });
 });

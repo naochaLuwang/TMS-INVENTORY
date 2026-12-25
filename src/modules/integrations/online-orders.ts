@@ -305,6 +305,22 @@ export async function listOnlineOrders(
   return ((data ?? []) as unknown as OrderRow[]).map(mapOrder);
 }
 
+/** Batch fetch for label printing. Ids must already be validated/capped by the caller. */
+export async function listOnlineOrdersByIds(
+  ids: string[],
+): Promise<OnlineOrderDetail[]> {
+  if (ids.length === 0) return [];
+  const supabase = websiteClient();
+  const { data, error } = await supabase
+    .from("orders")
+    .select(ORDER_SELECT)
+    .in("id", ids);
+  if (error) {
+    throw new AppError("INTERNAL", "Could not load online store orders.", 502);
+  }
+  return ((data ?? []) as unknown as OrderRow[]).map(mapOrder);
+}
+
 export type OnlineOrderTabSummary = {
   counts: Record<OnlineOrderTab, number>;
   pendingValue: number;

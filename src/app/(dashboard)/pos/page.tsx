@@ -83,7 +83,7 @@ export default async function PosPage({
   const [shift, nextInvoiceNo, pickupFlags] = station
     ? await Promise.all([
         getOpenShift(location.id),
-        getNextPosInvoicePreview(),
+        getNextPosInvoicePreview(location.id),
         listLocationPickupFlags(),
       ])
     : [null, null, new Map<string, boolean>()];
@@ -91,7 +91,7 @@ export default async function PosPage({
   const pickupEnabled = pickupFlags.get(location.id) ?? false;
   const pickupOrders =
     station && pickupEnabled
-      ? await listActivePickupOrders(location.id, location.name)
+      ? await listActivePickupOrders(location.id, location.name, location.code)
       : [];
 
   const header = (
@@ -125,7 +125,7 @@ export default async function PosPage({
         ) : null}
         {nextInvoiceNo ? (
           <span className="border-border bg-surface-muted text-foreground hidden rounded border px-2 py-0.5 font-mono text-[11.5px] font-medium sm:inline">
-            Next: {nextInvoiceNo}
+            Invoice: {nextInvoiceNo}
           </span>
         ) : null}
         {location.inventoryFrozen ? (

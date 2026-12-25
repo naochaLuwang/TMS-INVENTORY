@@ -259,11 +259,9 @@ Built (scope reduced to the conservation-critical flow):
 - [x] Discrepancy resolution: `resolve_transfer_discrepancy` RPC + service + Server
       Action + inline resolution form on the transfer detail page.
 - [ ] Pick list / carton labels, bins and putaway — deferred with the packing stage.
-- Note: the old immediate `post_transfer` RPC and its server/UI helpers are
-  retained (unused by the new UI) for compatibility; remove once no caller needs
-  the single-step transfer. Stock already moved through it is listed read-only
-  under "Single-step transfers" on `/transfers`, so ledger history is never
-  hidden by the document flow.
+- Note: the old immediate `post_transfer` RPC and its DB view remain retained
+  for compatibility; their unused server/UI helpers were removed. Stock already
+  moved through it remains in the ledger but is no longer listed on `/transfers`.
 
 ## UI redesign (foundations complete)
 
@@ -325,15 +323,18 @@ stock; only a manager who controls the source stock can approve it.
 - [x] `list_network_locations` and `list_network_availability` (security definer,
       fixed `search_path`, authenticated only, `transfer.request` required). The
       availability result omits unit cost, batch and actor data; excludes expired
-      batches and the in-transit location.
+      batches and the in-transit location. `list_transfer_request_candidates`
+      (`20261224000100`) adds destination-scoped candidates with other-location
+      availability and server search/pagination.
 - [x] `transition_transfer` permission split: submit (request/transfer + source
       access), approve/reject (`transfer.approve` + source access), pack
       (`inventory.transfer` + source access).
 - [x] `reserve_transfer` / `dispatch_transfer` now need source access only;
       `close_transfer` / `resolve_transfer_discrepancy` accept either side when the
       caller holds `inventory.transfer`.
-- [x] Screens: `/transfers/request` (source picker, live availability search, line
-      quantities, reason); "Awaiting your approval" panel on `/transfers`; detail
+- [x] Screens: `/transfers/request` (destination-first product finder with
+      network availability, server search/pagination, source chips, line
+      quantities and reason); "Awaiting your approval" panel on `/transfers`; detail
       actions gated by capability (approve/reject vs pick/dispatch vs receive);
       "Stock across locations" panel on product detail; overview insight when
       requests await the viewer's approval. "Request stock" link shown only to
@@ -553,8 +554,8 @@ dead end.
       the viewer may access. Header and empty-state actions follow the role, and
       single-location accounts see “Request stock” instead of transfer creation.
 - [x] Transfer detail and challan pages apply the same module-access guard as
-      navigation. Earlier single-step transfer history stays available behind a
-      collapsed disclosure instead of competing with the two-phase workflow.
+      navigation. Earlier single-step transfer history is no longer surfaced on
+      `/transfers`; the two-phase workflow is the only transfer UI.
 - [x] Verified: typecheck, lint, format, 57 unit tests and build pass; DB smoke
       suites still pass (`phase3` 14/14, `phase35` 15/15, `phase37` 4/4,
       `phase4` 11/11). Browser verification is still pending.
@@ -907,12 +908,41 @@ Goal: real reports over the ledger with exports, and no invented sales metrics.
 - [ ] Sales-dependent reports (fast/slow movers, turnover) can now draw on
       native sales but are not built yet.
 
-### Phase 5.2 — Integrations (not started)
+### Phase 5.2 — Integrations (in progress: online store)
 
-E-commerce/POS/HRM adapters (CSV first), external product mappings, inbound
-`integration_events` with idempotency, an outbox with leases and retries, and
-reconciliation. Blocked on a verified external endpoint and credentials; no
-adapter is written against an invented API.
+TMS-only online hold core is built:
+
+- `online_stock_holds` + `integration_outbox` (additive; RLS, service-role RPCs only).
+- `online_reserve_hold`, `online_commit_hold`, `online_release_hold`,
+  `online_consume_hold` RPCs: strict variant/barcode mapping, FEFO allocation,
+  expiry eligibility in IST, idempotency, held → committed → consumed lifecycle,
+  release/expiry, signed sale movement on consume, and outbox events.
+- Integration routes under `/api/v1/integrations/online-orders/{reserve,commit,release,consume}`
+  use `TMS_INTEGRATION_SECRET` (shared header, upgrade to HMAC in the website
+  adapter phase).
+- Real-PostgreSQL smoke test `supabase/tests/online_holds_smoke.sql`; two-connection
+  last-unit contention was verified manually (one hold succeeds, one
+  `INSUFFICIENT_STOCK`).
+
+Website audit (Phase 0, read-only; website repo not modified):
+
+- Website `commit_secure_checkout` decrements `product_variants.stock` (and gift
+  product stock) in its checkout transaction; `pos`/admin/restock paths also write
+  stock directly. Website stock decrement must be disabled for TMS-owned stock.
+- Website Razorpay webhook verifies `x-razorpay-signature`, then updates only
+  `orders.payment_status` (plus COD-to-prepaid RPC); it does not call TMS.
+- Website DB has `protect_checkout_finances` and `protect_checkout_items` triggers
+  guarding checkout financial fields, plus loyalty/tier/fulfillment triggers; order
+  status actions also send push/WhatsApp, release points and restock on cancel.
+- Website already calls TMS reserve (delivery only, after commit, fire-and-forget)
+  and release (cancel) when `TMS_INVENTORY_URL` + `TMS_INTEGRATION_SECRET` are set;
+  it ignores the response, does not reserve pickup orders, and still uses its own
+  stock counter. No website code or DB was changed by TMS.
+
+Deferred: website adapter (fail-closed flag, checkout hold, Razorpay commit,
+pickup + delivery, status outbox consumer), stock display push enablement, returns,
+reconciliation, and HMAC request signing. Blocked on a verified website staging
+copy/audit of trigger side effects before enabling writes.
 
 ### App routing (built)
 
@@ -956,22 +986,23 @@ deployment/rollback runbook, readiness review.
 
 ## Architectural decisions (ADR-lite)
 
-| ID  | Decision                                                                            | Why                                                                                                                   |
-| --- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| D1  | Separate repository/app from `themakeupstore`                                       | Live commerce must not be modified; independent deploy and data                                                       |
-| D2  | Modular monolith, one Next.js app                                                   | No microservice need; shared transaction boundary and types                                                           |
-| D3  | Supabase JS + RPC only; no ORM                                                      | Atomic SQL is the requirement; an ORM adds a second transaction model                                                 |
-| D4  | One atomic RPC per stock operation                                                  | Prevents partial stock state and HTTP-composed transactions                                                           |
-| D5  | Append-only signed ledger + guarded balances                                        | Auditability and reconciliation; corrections via reversals                                                            |
-| D6  | Valuation: moving weighted average per SKU×location                                 | Simple, consistent, no cost-layer complexity in v1; `inventory_cost_layers` deferred until FIFO valuation is required |
-| D7  | Physical picking: FEFO for expiring stock, FIFO otherwise                           | Shelf-life safety; valuation stays independent                                                                        |
-| D8  | Integer quantities, `NUMERIC` money, UTC timestamps, IST business date              | Exactness and correct expiry/day boundaries                                                                           |
-| D9  | Balance identity via unique index with `NULLS NOT DISTINCT`                         | Postgres 15+; avoids sentinel rows for optional batch/bin                                                             |
-| D10 | RBAC via tables (roles, permissions, role_permissions, user_roles) + user_locations | Configurable approvals and location scope without code changes                                                        |
-| D11 | Idempotency records in private schema, scoped to actor + operation                  | Replay-safe mutations; not exposed via Data API                                                                       |
-| D12 | Expiry eligibility checked in every allocation RPC, cron only for alerts            | Correctness cannot depend on a scheduled job                                                                          |
-| D13 | Cloud dev Supabase project; Docker local stack optional                             | Docker absent; project isolation still required                                                                       |
-| D14 | Sales-dependent reporting marked incomplete until integration data exists           | No fabricated metrics                                                                                                 |
+| ID  | Decision                                                                            | Why                                                                                                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Separate repository/app from `themakeupstore`                                       | Live commerce must not be modified; independent deploy and data                                                                                                                                                |
+| D2  | Modular monolith, one Next.js app                                                   | No microservice need; shared transaction boundary and types                                                                                                                                                    |
+| D3  | Supabase JS + RPC only; no ORM                                                      | Atomic SQL is the requirement; an ORM adds a second transaction model                                                                                                                                          |
+| D4  | One atomic RPC per stock operation                                                  | Prevents partial stock state and HTTP-composed transactions                                                                                                                                                    |
+| D5  | Append-only signed ledger + guarded balances                                        | Auditability and reconciliation; corrections via reversals                                                                                                                                                     |
+| D6  | Valuation: moving weighted average per SKU×location                                 | Simple, consistent, no cost-layer complexity in v1; `inventory_cost_layers` deferred until FIFO valuation is required                                                                                          |
+| D7  | Physical picking: FEFO for expiring stock, FIFO otherwise                           | Shelf-life safety; valuation stays independent                                                                                                                                                                 |
+| D8  | Integer quantities, `NUMERIC` money, UTC timestamps, IST business date              | Exactness and correct expiry/day boundaries                                                                                                                                                                    |
+| D9  | Balance identity via unique index with `NULLS NOT DISTINCT`                         | Postgres 15+; avoids sentinel rows for optional batch/bin                                                                                                                                                      |
+| D10 | RBAC via tables (roles, permissions, role_permissions, user_roles) + user_locations | Configurable approvals and location scope without code changes                                                                                                                                                 |
+| D11 | Idempotency records in private schema, scoped to actor + operation                  | Replay-safe mutations; not exposed via Data API                                                                                                                                                                |
+| D12 | Expiry eligibility checked in every allocation RPC, cron only for alerts            | Correctness cannot depend on a scheduled job                                                                                                                                                                   |
+| D13 | Cloud dev Supabase project; Docker local stack optional                             | Docker absent; project isolation still required                                                                                                                                                                |
+| D14 | Sales-dependent reporting marked incomplete until integration data exists           | No fabricated metrics                                                                                                                                                                                          |
+| D15 | Order shipping labels printed from `/online-orders/labels?ids=…` (no DB writes)     | Ids validated/capped server-side, `jsbarcode` CODE128 for the order ref, QR generated server-side; entry points are per-row links plus a `Print labels (N)` link for the current view — no row-selection state |
 
 ## Open questions (do not guess)
 

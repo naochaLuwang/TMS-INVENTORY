@@ -388,6 +388,66 @@ export async function updateStaff(input: UpdateStaffInput) {
   });
 }
 
+export async function deleteStaff(userId: string) {
+  return runOperation("staff.delete", async () => {
+    await requirePermission("admin.roles");
+    const viewer = await requireUser();
+    if (viewer.id === userId) {
+      throw new AppError(
+        "VALIDATION_FAILED",
+        "You cannot delete your own account.",
+        400,
+      );
+    }
+
+    const staff = await getStaff(userId);
+    if (!staff) {
+      throw new AppError("NOT_FOUND", "Staff account not found.", 404);
+    }
+    if (
+      staff.roles.some((r) => r.code === "owner") &&
+      !(await isCurrentViewerOwner())
+    ) {
+      throw new AppError(
+        "FORBIDDEN",
+        "Only an owner can delete an Owner account.",
+        403,
+      );
+    }
+
+    const admin = createAdminClient();
+    const { error } = await admin.auth.admin.deleteUser(userId);
+    if (error) {
+      log("warn", "staff.auth_delete_failed", {
+        userId,
+        status: error.status,
+        code: error.code,
+        message: error.message,
+      });
+      const msg = (error.message ?? "").toLowerCase();
+      if (
+        msg.includes("database error deleting user") ||
+        msg.includes("foreign key") ||
+        msg.includes("violates") ||
+        error.code === "23503"
+      ) {
+        throw new AppError(
+          "CONFLICT",
+          "This user has recorded sales, shifts, or inventory history and cannot be permanently deleted. Deactivate the account instead to block sign-in.",
+          409,
+        );
+      }
+      throw new AppError(
+        "INTERNAL",
+        "Could not delete the staff account.",
+        500,
+      );
+    }
+
+    return { id: userId };
+  });
+}
+
 export type ManagerPasscodeInfo = {
   scope: string;
   location_id: string | null;

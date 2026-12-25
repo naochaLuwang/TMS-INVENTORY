@@ -20,6 +20,9 @@ importers:
       '@capacitor/core':
         specifier: ^9.2.0
         version: 9.2.0
+      '@capacitor/haptics':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.2.0)
       '@capacitor/network':
         specifier: ^9.0.3
         version: 9.0.3(@capacitor/core@9.2.0)
@@ -44,6 +47,9 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
+      jsbarcode:
+        specifier: ^3.12.3
+        version: 3.12.3
       lucide-react:
         specifier: 1.86.0
         version: 1.86.0(@types/react@19.3.3)(react@19.3.1)
@@ -243,6 +249,11 @@ packages:
 
   '@capacitor/core@9.2.0':
     resolution: {integrity: sha512-9vQsUqeDrHHhfZPcqbgcg2X/0QEy3rzIlt6UxL2ozgSnET3ELJBDxJedMl9bHyfeCrOnEmdYBLDyuGPgEVUiWA==}
+
+  '@capacitor/haptics@9.0.0':
+    resolution: {integrity: sha512-WQCYaUm8Mq84JeB7vhfnChZuNjSZsTMa8hYRNhsEVwPKCuToMx3kKe3E2l6p21PjA1eeaEpbG2WXIf3uXjhIbw==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
 
   '@capacitor/network@9.0.3':
     resolution: {integrity: sha512-9Y+8J/c3WWuGJ6p26+gPA4tz5BhWjUl3EbcaTkwyL7HsBKYZvFvRr9Ik+MrPoiDX+za+0+ApW/fWx6iW0KMNUQ==}
@@ -2172,6 +2183,9 @@ packages:
     resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
     hasBin: true
 
+  jsbarcode@3.12.3:
+    resolution: {integrity: sha512-CuHU9hC6dPsHF5oVFMo8NW76uQVjH4L22CsP4hW+dNnGywJHC/B0ThA1CTDVLnxKLrrpYdicBLnd2xsgTfRnvg==}
+
   jsdom@31.0.1:
     resolution: {integrity: sha512-CbhJL8ZQg3eKswxSZth4QO9tW0jPIhmR0vtSXQSbKSfWbwIT6hoRc17wdHIVTQ43KI0mdV5iTJr3281IDgVZ5g==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
@@ -3487,6 +3501,10 @@ snapshots:
   '@capacitor/core@9.2.0':
     dependencies:
       tslib: 2.9.1
+
+  '@capacitor/haptics@9.0.0(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
 
   '@capacitor/network@9.0.3(@capacitor/core@9.2.0)':
     dependencies:
@@ -5467,6 +5485,8 @@ snapshots:
   js-yaml@4.3.2:
     dependencies:
       argparse: 2.0.1
+
+  jsbarcode@3.12.3: {}
 
   jsdom@31.0.1:
     dependencies:

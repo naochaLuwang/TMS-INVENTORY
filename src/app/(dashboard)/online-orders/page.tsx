@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Printer } from "lucide-react";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import {
   getOnlineOrderTabSummary,
@@ -9,6 +10,7 @@ import {
   type OnlineOrder,
   type OnlineOrderTab,
 } from "@/modules/integrations/online-orders";
+import { MAX_LABELS_PER_JOB } from "@/modules/integrations/order-label";
 import { istDayKey, shiftDayKey } from "@/lib/date-range";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
@@ -20,7 +22,6 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SegmentedLinks } from "@/components/ui/segmented-links";
-import { Stat, StatGrid } from "@/components/ui/stat";
 import { StatusBadge } from "@/components/ui/status-badge";
 
 function firstParam(value: string | string[] | undefined) {
@@ -72,10 +73,18 @@ function itemSummary(order: OnlineOrder) {
   return { totalUnits, label, moreCount };
 }
 
-function EditAdjustmentBadges({ order }: { order: OnlineOrder }) {
+function EditAdjustmentBadges({
+  order,
+  align = "start",
+}: {
+  order: OnlineOrder;
+  align?: "start" | "end";
+}) {
   if (order.editBalanceDue <= 0 && order.editRefundDue <= 0) return null;
   return (
-    <div className="mt-1 flex flex-wrap gap-1">
+    <div
+      className={`mt-1 flex flex-wrap gap-1 ${align === "end" ? "justify-end" : ""}`}
+    >
       {order.editBalanceDue > 0 ? (
         <span className="border-warning/30 bg-warning-soft text-warning rounded border px-1.5 py-0 text-[10.5px] font-medium tabular-nums">
           Balance due {formatMoney(order.editBalanceDue)}
@@ -97,9 +106,15 @@ function OrderTableRow({
   order: OnlineOrder;
   nowMs: number;
 }) {
-  const { totalUnits, label, moreCount } = itemSummary(order);
   const stale = isStalePending(order, nowMs);
   const age = formatOrderAge(order.createdAt, nowMs);
+  const customerMeta = [
+    order.orderType === "pickup" ? "Pickup" : "Delivery",
+    order.customerPhone,
+    order.city,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <tr className="border-border hover:bg-surface-muted/40 border-b transition-colors last:border-b-0">
@@ -114,35 +129,17 @@ function OrderTableRow({
           {timeFormatter.format(new Date(order.createdAt))}
           {" · "}
           <span className={stale ? "text-warning font-medium" : ""}>
-            {age} ago
+            {age} ago{stale ? " · 24h+" : ""}
           </span>
         </p>
       </td>
-      <td className="max-w-[200px] px-2 py-2.5 align-top">
+      <td className="max-w-[240px] px-2 py-2.5 align-top">
         <p className="truncate text-[12.5px] font-medium">
           {order.customerName ?? "Guest"}
         </p>
         <p className="text-muted-foreground truncate text-[11px]">
-          {[order.customerPhone, order.city].filter(Boolean).join(" · ") || "—"}
+          {customerMeta}
         </p>
-      </td>
-      <td className="max-w-[230px] px-2 py-2.5 align-top">
-        <p className="truncate text-[12.5px]" title={label}>
-          {label}
-          {moreCount > 0 ? (
-            <span className="text-muted-foreground ml-1 text-[11px]">
-              +{moreCount} more
-            </span>
-          ) : null}
-        </p>
-        <p className="text-muted-foreground text-[11px] tabular-nums">
-          {totalUnits} unit{totalUnits === 1 ? "" : "s"}
-        </p>
-      </td>
-      <td className="px-2 py-2.5 align-top whitespace-nowrap">
-        <span className="border-border bg-surface-muted text-foreground inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium">
-          {order.orderType === "pickup" ? "Pickup" : "Delivery"}
-        </span>
       </td>
       <td className="px-2 py-2.5 align-top whitespace-nowrap">
         <div className="flex items-center gap-1.5">
@@ -157,18 +154,30 @@ function OrderTableRow({
           status={order.status}
           label={onlineOrderStatusLabel(order.status)}
         />
-        <EditAdjustmentBadges order={order} />
       </td>
-      <td className="px-2 py-2.5 text-right align-top text-[13px] font-semibold whitespace-nowrap tabular-nums">
-        {formatMoney(order.total)}
+      <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">
+        <p className="text-[13px] font-semibold tabular-nums">
+          {formatMoney(order.total)}
+        </p>
+        <EditAdjustmentBadges order={order} align="end" />
       </td>
       <td className="py-2.5 pr-4 pl-2 text-right align-top whitespace-nowrap sm:pr-5">
-        <Link
-          href={`/online-orders/${order.id}`}
-          className="text-accent text-[12px] font-medium hover:underline"
-        >
-          Invoice →
-        </Link>
+        <div className="flex items-center justify-end gap-2">
+          <a
+            href={`/online-orders/labels?ids=${order.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-muted-foreground hover:text-foreground text-[12px] font-medium hover:underline"
+          >
+            Label
+          </a>
+          <Link
+            href={`/online-orders/${order.id}`}
+            className="text-accent text-[12px] font-medium hover:underline"
+          >
+            Open →
+          </Link>
+        </div>
       </td>
     </tr>
   );
@@ -196,15 +205,20 @@ function MobileOrderRow({
             >
               #{shortId(order.id)}
             </Link>
-            <StatusBadge
-              status={order.status}
-              label={onlineOrderStatusLabel(order.status)}
-            />
+            <span
+              className={`text-[11px] tabular-nums ${
+                stale ? "text-warning font-medium" : "text-muted-foreground"
+              }`}
+            >
+              {age} ago{stale ? " · 24h+" : ""}
+            </span>
           </div>
-          <p className="text-muted-foreground mt-0.5 truncate text-[12px]">
+          <p className="mt-0.5 truncate text-[12px] font-medium">
             {order.customerName ?? "Guest"}
-            {order.customerPhone ? ` · ${order.customerPhone}` : ""}
-            {order.city ? ` · ${order.city}` : ""}
+          </p>
+          <p className="text-muted-foreground truncate text-[11px]">
+            {[order.customerPhone, order.city].filter(Boolean).join(" · ") ||
+              "—"}
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -212,10 +226,7 @@ function MobileOrderRow({
             {formatMoney(order.total)}
           </p>
           <p className="text-muted-foreground text-[11px] tabular-nums">
-            {timeFormatter.format(new Date(order.createdAt))} ·{" "}
-            <span className={stale ? "text-warning font-medium" : ""}>
-              {age}
-            </span>
+            {timeFormatter.format(new Date(order.createdAt))}
           </p>
         </div>
       </div>
@@ -228,22 +239,36 @@ function MobileOrderRow({
 
       <EditAdjustmentBadges order={order} />
 
-      <div className="mt-2 flex items-center justify-between gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="border-border bg-surface-muted rounded border px-1.5 py-0.5 font-medium">
-            {order.orderType === "pickup" ? "Pickup" : "Delivery"}
-          </span>
+          <StatusBadge
+            status={order.status}
+            label={onlineOrderStatusLabel(order.status)}
+          />
           <StatusBadge status={order.paymentStatus} />
           <span className="text-muted-foreground uppercase">
             {order.paymentMethod}
           </span>
+          <span className="text-muted-foreground">
+            · {order.orderType === "pickup" ? "Pickup" : "Delivery"}
+          </span>
         </div>
-        <Link
-          href={`/online-orders/${order.id}`}
-          className="text-accent shrink-0 text-[12px] font-medium hover:underline"
-        >
-          Invoice →
-        </Link>
+        <div className="flex shrink-0 items-center gap-3">
+          <a
+            href={`/online-orders/labels?ids=${order.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-muted-foreground text-[12px] font-medium hover:underline"
+          >
+            Label
+          </a>
+          <Link
+            href={`/online-orders/${order.id}`}
+            className="text-accent text-[12px] font-medium hover:underline"
+          >
+            Open order →
+          </Link>
+        </div>
       </div>
     </article>
   );
@@ -300,12 +325,18 @@ export default async function OnlineOrdersPage({
   }
   const days = [...byDay.entries()].sort(([a], [b]) => b.localeCompare(a));
   const filteredTotal = orders.reduce((sum, order) => sum + order.total, 0);
+  const labelIds = orders.slice(0, MAX_LABELS_PER_JOB).map((order) => order.id);
+  const labelsHref = `/online-orders/labels?ids=${labelIds.join(",")}`;
   const website = process.env.WEBSITE_BASE_URL?.replace(/\/$/, "");
   const isAdmin = can(viewer, "admin.roles");
   const today = istDayKey();
   const yesterday = shiftDayKey(today, -1);
   // Capture once on server render for consistent age labels across all rows.
   const nowMs = new Date().getTime();
+  const dateRangeLabel =
+    effectiveFrom || effectiveTo
+      ? `${effectiveFrom ? formatDate(`${effectiveFrom}T12:00:00+05:30`) : "Any"} – ${effectiveTo ? formatDate(`${effectiveTo}T12:00:00+05:30`) : "Any"}`
+      : null;
 
   function filterHref(overrides: {
     tab?: OnlineOrderTab;
@@ -328,98 +359,71 @@ export default async function OnlineOrdersPage({
         title="Online orders"
         subtitle="Website orders grouped by day, ordered by fulfillment stage."
         actions={
-          isAdmin && website ? (
-            <Link
-              href={`${website}/admin/orders`}
-              target="_blank"
-              rel="noreferrer"
-              className={secondaryLinkClass}
-            >
-              Website admin
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/online-orders/sync" className={secondaryLinkClass}>
+              Holds & sync
             </Link>
-          ) : null
+            {isAdmin && website ? (
+              <Link
+                href={`${website}/admin/orders`}
+                target="_blank"
+                rel="noreferrer"
+                className={secondaryLinkClass}
+              >
+                Website admin
+              </Link>
+            ) : null}
+          </div>
         }
       />
 
-      <StatGrid>
-        <Stat
-          label="Pending"
-          value={summary.counts.pending}
-          hint={formatMoney(summary.pendingValue)}
-          href={filterHref({ tab: "pending" })}
-          tone={summary.counts.pending > 0 ? "warning" : "default"}
-        />
-        <Stat
-          label="In progress"
-          value={summary.inProgressCount}
-          hint={`${summary.counts.to_pack} to pack · ${summary.counts.in_transit} ready/transit`}
-          href={filterHref({
-            tab: summary.counts.to_pack > 0 ? "to_pack" : "in_transit",
-          })}
-        />
-        <Stat
-          label="Exceptions"
-          value={summary.exceptionsCount}
-          hint="Failed delivery & no-show"
-          href={filterHref({ tab: "exceptions" })}
-          tone={summary.exceptionsCount > 0 ? "danger" : "default"}
-        />
-        <Stat
-          label={TAB_LABELS[tab]}
-          value={formatMoney(filteredTotal)}
-          hint={`${orders.length} order${orders.length === 1 ? "" : "s"} · ${days.length} day${days.length === 1 ? "" : "s"}`}
-        />
-      </StatGrid>
-
       <Panel>
-        <div className="border-border flex flex-col gap-2.5 border-b px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <SegmentedLinks
-              label="Order stage"
-              items={[
-                {
-                  label: "Pending",
-                  href: filterHref({ tab: "pending" }),
-                  active: tab === "pending",
-                  count: summary.counts.pending,
-                  tone: "warning",
-                },
-                {
-                  label: "To pack",
-                  href: filterHref({ tab: "to_pack" }),
-                  active: tab === "to_pack",
-                  count: summary.counts.to_pack,
-                },
-                {
-                  label: "Ready / Transit",
-                  href: filterHref({ tab: "in_transit" }),
-                  active: tab === "in_transit",
-                  count: summary.counts.in_transit,
-                },
-                {
-                  label: "Exceptions",
-                  href: filterHref({ tab: "exceptions" }),
-                  active: tab === "exceptions",
-                  count: summary.counts.exceptions,
-                  tone: "danger",
-                },
-                {
-                  label: "Completed",
-                  href: filterHref({ tab: "completed" }),
-                  active: tab === "completed",
-                  count: summary.counts.completed,
-                },
-                {
-                  label: "Cancelled",
-                  href: filterHref({ tab: "cancelled" }),
-                  active: tab === "cancelled",
-                  count: summary.counts.cancelled,
-                },
-              ]}
-            />
-          </div>
+        <div className="border-border space-y-2.5 border-b px-4 py-3 sm:px-5">
+          <SegmentedLinks
+            label="Order stage"
+            items={[
+              {
+                label: "Pending",
+                href: filterHref({ tab: "pending" }),
+                active: tab === "pending",
+                count: summary.counts.pending,
+                tone: "warning",
+              },
+              {
+                label: "To pack",
+                href: filterHref({ tab: "to_pack" }),
+                active: tab === "to_pack",
+                count: summary.counts.to_pack,
+              },
+              {
+                label: "Ready / Transit",
+                href: filterHref({ tab: "in_transit" }),
+                active: tab === "in_transit",
+                count: summary.counts.in_transit,
+              },
+              {
+                label: "Exceptions",
+                href: filterHref({ tab: "exceptions" }),
+                active: tab === "exceptions",
+                count: summary.counts.exceptions,
+                tone: "danger",
+              },
+              {
+                label: "Completed",
+                href: filterHref({ tab: "completed" }),
+                active: tab === "completed",
+                count: summary.counts.completed,
+              },
+              {
+                label: "Cancelled",
+                href: filterHref({ tab: "cancelled" }),
+                active: tab === "cancelled",
+                count: summary.counts.cancelled,
+              },
+            ]}
+          />
 
-          <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <SegmentedLinks
               label="Order date"
               items={[
@@ -441,47 +445,103 @@ export default async function OnlineOrdersPage({
               ]}
             />
 
-            <form
-              action="/online-orders"
-              method="get"
-              className="flex flex-wrap items-end gap-2"
-            >
-              <input type="hidden" name="tab" value={tab} />
-              <div className="w-[calc(50%-0.25rem)] space-y-0.5 sm:w-36">
-                <label
-                  htmlFor="online-from"
-                  className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+            <details className="relative w-full sm:w-auto">
+              <summary
+                className={`${secondaryLinkClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+              >
+                Custom dates
+              </summary>
+              <form
+                action="/online-orders"
+                method="get"
+                className="border-border bg-surface shadow-raised mt-2 grid w-full grid-cols-2 gap-2 rounded-md border p-3 sm:absolute sm:right-0 sm:z-30 sm:mt-1 sm:w-80"
+              >
+                <input type="hidden" name="tab" value={tab} />
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="online-from"
+                    className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+                  >
+                    From
+                  </label>
+                  <input
+                    id="online-from"
+                    name="from"
+                    type="date"
+                    defaultValue={fromDay}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="online-to"
+                    className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
+                  >
+                    To
+                  </label>
+                  <input
+                    id="online-to"
+                    name="to"
+                    type="date"
+                    defaultValue={toDay}
+                    className={inputClass}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className={`${primaryButtonClass} col-span-2`}
                 >
-                  From
-                </label>
-                <input
-                  id="online-from"
-                  name="from"
-                  type="date"
-                  defaultValue={fromDay}
-                  className={inputClass}
-                />
-              </div>
-              <div className="w-[calc(50%-0.25rem)] space-y-0.5 sm:w-36">
-                <label
-                  htmlFor="online-to"
-                  className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase"
-                >
-                  To
-                </label>
-                <input
-                  id="online-to"
-                  name="to"
-                  type="date"
-                  defaultValue={toDay}
-                  className={inputClass}
-                />
-              </div>
-              <button type="submit" className={primaryButtonClass}>
-                Apply
-              </button>
-            </form>
+                  Apply
+                </button>
+              </form>
+            </details>
+
+            {dateRangeLabel ? (
+              <span className="text-muted-foreground text-[11.5px]">
+                {dateRangeLabel}
+              </span>
+            ) : null}
+            {fromDay || toDay ? (
+              <Link
+                href={filterHref({ fromDay: null, toDay: null })}
+                className="text-accent text-[11.5px] font-medium hover:underline"
+              >
+                Clear dates
+              </Link>
+            ) : null}
+            {orders.length > 0 ? (
+              <a
+                href={labelsHref}
+                target="_blank"
+                rel="noreferrer"
+                title={
+                  orders.length > MAX_LABELS_PER_JOB
+                    ? `First ${MAX_LABELS_PER_JOB} orders in this view`
+                    : undefined
+                }
+                className={`${secondaryLinkClass} ml-auto whitespace-nowrap`}
+              >
+                <Printer className="size-3.5" aria-hidden />
+                Print labels ({labelIds.length})
+              </a>
+            ) : null}
           </div>
+
+          <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]">
+            <span>
+              <span className="text-foreground font-medium">
+                {TAB_LABELS[tab]}
+              </span>{" "}
+              · {orders.length} order{orders.length === 1 ? "" : "s"} ·{" "}
+              {formatMoney(filteredTotal)} · {days.length} day
+              {days.length === 1 ? "" : "s"}
+            </span>
+            {tab !== "pending" && summary.counts.pending > 0 ? (
+              <span className="text-warning font-medium">
+                Pending value {formatMoney(summary.pendingValue)}
+              </span>
+            ) : null}
+          </p>
         </div>
 
         {datesReversed ? (
@@ -507,7 +567,21 @@ export default async function OnlineOrdersPage({
           <EmptyState
             compact
             title={`No ${TAB_LABELS[tab].toLowerCase()} orders`}
-            description="Try another fulfillment stage or date range."
+            description={
+              fromDay || toDay
+                ? "No orders in this date range. Try another fulfillment stage or clear the dates."
+                : "Try another fulfillment stage."
+            }
+            action={
+              fromDay || toDay ? (
+                <Link
+                  href={filterHref({ fromDay: null, toDay: null })}
+                  className={secondaryLinkClass}
+                >
+                  Clear dates
+                </Link>
+              ) : undefined
+            }
           />
         ) : (
           <>
@@ -527,12 +601,6 @@ export default async function OnlineOrdersPage({
                     </th>
                     <th scope="col" className="px-2 py-2 text-left">
                       Customer
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-left">
-                      Items
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-left">
-                      Type
                     </th>
                     <th scope="col" className="px-2 py-2 text-left">
                       Payment
@@ -561,7 +629,7 @@ export default async function OnlineOrdersPage({
                       <tr className="border-border bg-surface-muted/70 border-y">
                         <th
                           scope="colgroup"
-                          colSpan={8}
+                          colSpan={6}
                           className="px-4 py-1.5 text-left sm:px-5"
                         >
                           <div className="flex items-center justify-between gap-3">

@@ -105,6 +105,28 @@ export default async function LocationsPage() {
         );
       },
     },
+    ...(canWrite
+      ? [
+          {
+            key: "actions",
+            header: "",
+            align: "right" as const,
+            cell: (row: LocationRow) =>
+              row.is_system ? (
+                <span className="text-muted-foreground text-[12px]">
+                  System
+                </span>
+              ) : (
+                <Link
+                  href={`/locations/${row.id}/edit`}
+                  className="text-accent text-[12.5px] font-medium hover:underline"
+                >
+                  Edit
+                </Link>
+              ),
+          },
+        ]
+      : []),
   ];
 
   return (

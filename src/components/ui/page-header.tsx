@@ -25,7 +25,7 @@ export function PageHeader({
           {title}
         </h1>
         {subtitle ? (
-          <p className="text-muted-foreground mt-1 line-clamp-2 max-w-2xl text-[12.5px] leading-5 sm:line-clamp-none sm:text-[13px]">
+          <p className="text-muted-foreground mt-1 hidden max-w-2xl text-[13px] leading-5 sm:block">
             {subtitle}
           </p>
         ) : null}

@@ -10,13 +10,15 @@ import {
   listLocations,
 } from "@/modules/locations/server";
 import {
+  branchMatchesLabel,
   getDeliveryFulfillment,
   getPickupFulfillment,
 } from "@/modules/pos/pickup";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { backLinkClass } from "@/components/shared/form";
+import { backLinkClass, secondaryLinkClass } from "@/components/shared/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ConvertToPosButton } from "./convert-button";
 import { DeliveryFulfillmentPanel } from "./delivery-panel";
 import { PickupFulfillmentPanel } from "./pickup-panel";
 
@@ -41,15 +43,18 @@ export default async function OnlineOrderInvoicePage({
   const pickupBranches = allLocations.filter(
     (l) => l.type === "branch" && l.is_active && pickupFlags.get(l.id),
   );
-  const labelLower = (order.shippingLabel ?? "").toLowerCase();
   const matchedBranch =
-    pickupBranches.find((b) =>
-      labelLower.includes(b.name.toLowerCase().split(" ")[0] ?? ""),
-    ) ?? pickupBranches[0];
+    pickupBranches.find((b) => branchMatchesLabel(b, order.shippingLabel)) ??
+    pickupBranches[0];
   const [fulfillment, deliveryFulfillment] =
     order.orderType === "pickup"
       ? [await getPickupFulfillment(order.id), null]
       : [null, await getDeliveryFulfillment(order.id)];
+  const convertLocationId =
+    (order.orderType === "pickup"
+      ? (fulfillment?.locationId ?? matchedBranch?.id)
+      : deliveryFulfillment?.locationId) ?? null;
+  const convertLocation = allLocations.find((l) => l.id === convertLocationId);
 
   const address = [
     order.address.street,
@@ -78,6 +83,28 @@ export default async function OnlineOrderInvoicePage({
                 <span>
                   {order.orderType === "pickup" ? "Pickup" : "Delivery"}
                 </span>
+              </>
+            }
+            actions={
+              <>
+                <a
+                  href={`/online-orders/labels?ids=${order.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={secondaryLinkClass}
+                >
+                  Print label
+                </a>
+                {order.status === "pending" &&
+                can(viewer, "pos.sell") &&
+                convertLocationId &&
+                convertLocation ? (
+                  <ConvertToPosButton
+                    orderId={order.id}
+                    locationId={convertLocationId}
+                    locationCode={convertLocation.code}
+                  />
+                ) : null}
               </>
             }
           />
@@ -135,48 +162,52 @@ export default async function OnlineOrderInvoicePage({
           </div>
         </dl>
 
-        <table className="mt-5 w-full border-collapse text-[12.5px]">
-          <thead>
-            <tr className="border-border border-y">
-              <th className="text-muted-foreground bg-surface-muted py-2 pl-2 text-left text-[10px] font-medium tracking-[0.08em] uppercase">
-                Item
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Qty
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Price
-              </th>
-              <th className="text-muted-foreground bg-surface-muted py-2 pr-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
-                Amount
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {order.items.map((item, index) => (
-              <tr key={index} className="border-border border-b">
-                <td className="py-2 pl-2">
-                  <p className="font-medium">{item.name}</p>
-                  <p className="text-muted-foreground font-mono text-[11px]">
-                    {[item.variantTitle, item.sku].filter(Boolean).join(" · ")}
-                  </p>
-                </td>
-                <td className="py-2 text-right tabular-nums">{item.qty}</td>
-                <td className="py-2 text-right tabular-nums">
-                  {formatMoney(item.unitPrice)}
-                  {item.mrp !== null && item.mrp > item.unitPrice ? (
-                    <span className="text-muted-foreground ml-1 text-[10.5px] line-through">
-                      {formatMoney(item.mrp)}
-                    </span>
-                  ) : null}
-                </td>
-                <td className="py-2 pr-2 text-right font-medium tabular-nums">
-                  {formatMoney(item.unitPrice * item.qty)}
-                </td>
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]">
+            <thead>
+              <tr className="border-border border-y">
+                <th className="text-muted-foreground bg-surface-muted py-2 pl-2 text-left text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Item
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Qty
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Price
+                </th>
+                <th className="text-muted-foreground bg-surface-muted py-2 pr-2 text-right text-[10px] font-medium tracking-[0.08em] uppercase">
+                  Amount
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {order.items.map((item, index) => (
+                <tr key={index} className="border-border border-b">
+                  <td className="py-2 pl-2">
+                    <p className="font-medium">{item.name}</p>
+                    <p className="text-muted-foreground font-mono text-[11px]">
+                      {[item.variantTitle, item.sku]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </td>
+                  <td className="py-2 text-right tabular-nums">{item.qty}</td>
+                  <td className="py-2 text-right tabular-nums">
+                    {formatMoney(item.unitPrice)}
+                    {item.mrp !== null && item.mrp > item.unitPrice ? (
+                      <span className="text-muted-foreground ml-1 text-[10.5px] line-through">
+                        {formatMoney(item.mrp)}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="py-2 pr-2 text-right font-medium tabular-nums">
+                    {formatMoney(item.unitPrice * item.qty)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <dl className="mt-4 ml-auto max-w-xs space-y-1 text-[12.5px]">
           <div className="flex justify-between">

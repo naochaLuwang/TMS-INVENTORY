@@ -56,7 +56,7 @@ export function BatchPriceEditor({
           onClick={() => setEditing(true)}
           aria-label={`Edit selling price for ${batchNo ? `batch ${batchNo}` : "batch"}`}
           title="Edit batch selling price"
-          className="border-border bg-surface text-muted-foreground hover:border-accent hover:text-foreground inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border transition-colors"
+          className="border-border bg-surface text-muted-foreground hover:border-accent hover:text-foreground inline-flex size-10 shrink-0 items-center justify-center rounded border transition-colors sm:size-7"
         >
           <Pencil className="size-3.5" aria-hidden />
         </button>
@@ -83,13 +83,13 @@ export function BatchPriceEditor({
             fallbackPrice !== null ? String(fallbackPrice) : "Default"
           }
           aria-label={`Selling price for ${batchNo ? `batch ${batchNo}` : "batch"}`}
-          className="border-border bg-surface focus:border-accent h-7 w-24 rounded border px-2 text-right text-[12px] tabular-nums focus:outline-none"
+          className="border-border bg-surface focus:border-accent h-10 w-28 rounded border px-2 text-right text-[13px] tabular-nums focus:outline-none sm:h-7 sm:w-24 sm:text-[12px]"
         />
         <button
           type="submit"
           disabled={pending}
           aria-label="Save selling price"
-          className="bg-accent text-accent-foreground inline-flex h-7 w-7 shrink-0 items-center justify-center rounded transition-opacity disabled:opacity-50"
+          className="bg-accent text-accent-foreground inline-flex size-10 shrink-0 items-center justify-center rounded transition-opacity disabled:opacity-50 sm:size-7"
         >
           <Check className="size-3.5" aria-hidden />
         </button>
@@ -98,7 +98,7 @@ export function BatchPriceEditor({
           disabled={pending}
           onClick={() => setEditing(false)}
           aria-label="Cancel editing selling price"
-          className="border-border bg-surface text-muted-foreground hover:text-foreground inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border"
+          className="border-border bg-surface text-muted-foreground hover:text-foreground inline-flex size-10 shrink-0 items-center justify-center rounded border sm:size-7"
         >
           <X className="size-3.5" aria-hidden />
         </button>

@@ -4083,7 +4083,7 @@ export type Database = {
         Returns: Json;
       };
       get_next_pos_invoice_preview: {
-        Args: Record<PropertyKey, never>;
+        Args: { p_location_id?: string };
         Returns: string;
       };
       get_online_stock_snapshot: {
@@ -4151,6 +4151,24 @@ export type Database = {
           sku: string;
           suggested_qty: number;
           target_qty: number;
+          variant_id: string;
+          variant_name: string;
+        }[];
+      };
+      list_transfer_request_candidates: {
+        Args: {
+          p_destination_location_id: string;
+          p_limit?: number;
+          p_offset?: number;
+          p_out_of_stock_only?: boolean;
+          p_query?: string;
+        };
+        Returns: {
+          destination_available: number;
+          other_locations: Json;
+          product_name: string;
+          sku: string;
+          total_count: number;
           variant_id: string;
           variant_name: string;
         }[];

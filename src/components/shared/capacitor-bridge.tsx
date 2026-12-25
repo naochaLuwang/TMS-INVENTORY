@@ -7,6 +7,8 @@ import { App } from "@capacitor/app";
 import { Network } from "@capacitor/network";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { WifiOff } from "lucide-react";
+import { hapticImpact } from "@/lib/native/haptics";
+import { syncNativeStatusBar } from "./theme-toggle";
 
 export function CapacitorBridge() {
   const pathname = usePathname();
@@ -15,11 +17,32 @@ export function CapacitorBridge() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
+    syncNativeStatusBar(document.documentElement.classList.contains("dark"));
+
     let cancelled = false;
     let removeBack: (() => Promise<void>) | null = null;
     let removeNetwork: (() => Promise<void>) | null = null;
 
+    function onDocumentClick(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const interactive = target.closest(
+        'button:not(:disabled), [role="button"], nav a',
+      );
+      if (interactive) {
+        hapticImpact("light");
+      }
+    }
+
+    document.addEventListener("click", onDocumentClick, { passive: true });
+
     void App.addListener("backButton", ({ canGoBack }) => {
+      const openDialog = document.querySelector('[role="dialog"]');
+      if (openDialog) {
+        window.dispatchEvent(new CustomEvent("tms:close-overlays"));
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        return;
+      }
       if (canGoBack && window.history.length > 1) {
         window.history.back();
       } else {
@@ -43,6 +66,7 @@ export function CapacitorBridge() {
 
     return () => {
       cancelled = true;
+      document.removeEventListener("click", onDocumentClick);
       void removeBack?.();
       void removeNetwork?.();
     };

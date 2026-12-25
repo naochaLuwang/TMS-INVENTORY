@@ -396,6 +396,31 @@ export async function completeSaleAction(
   redirect(`/pos/sales/${saleId}?paid=1`);
 }
 
+export async function syncOfflineSaleAction(input: {
+  idempotencyKey: string;
+  formEntries: Record<string, string>;
+}): Promise<{ ok: boolean; saleId?: string; error?: string }> {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(input.formEntries)) {
+    formData.set(key, value);
+  }
+  const parsed = completeSaleSchema.safeParse(parse(formData));
+  if (!parsed.success) {
+    return { ok: false, error: firstIssue(parsed.error) };
+  }
+
+  try {
+    const result = await completeSale(parsed.data, input.idempotencyKey);
+    await safePushOnlineStock(parsed.data.lines.map((l) => l.variantId));
+    revalidatePath("/pos");
+    revalidatePath("/pos/sales");
+    revalidatePath("/pos/shift");
+    return { ok: true, saleId: result.sale_id };
+  } catch (error) {
+    return { ok: false, error: toActionError(error).error };
+  }
+}
+
 export async function voidSaleAction(
   _previous: FormState,
   formData: FormData,

@@ -1,7 +1,9 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
-import { fromDbError } from "@/lib/errors/app-error";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { canAny, getViewer } from "@/lib/auth/viewer";
+import { AppError, fromDbError } from "@/lib/errors/app-error";
 import { runOperation } from "@/lib/errors/run-operation";
 import { listLocations } from "@/modules/locations/server";
 import type {
@@ -249,6 +251,29 @@ export type NetworkAvailabilityRow = {
   available: number;
 };
 
+export type TransferRequestCandidateLocation = {
+  locationId: string;
+  locationCode: string;
+  locationName: string;
+  available: number;
+};
+
+export type TransferRequestCandidate = {
+  variantId: string;
+  sku: string;
+  productName: string;
+  variantName: string;
+  destinationAvailable: number;
+  otherLocations: TransferRequestCandidateLocation[];
+};
+
+export type TransferRequestCandidatePage = {
+  rows: TransferRequestCandidate[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
 export type TransferCapabilities = {
   canApprove: boolean;
   canExecute: boolean;
@@ -312,6 +337,76 @@ export async function listNetworkAvailability(input: {
       available: row.available,
     }),
   );
+}
+
+function mapCandidateLocations(
+  value: unknown,
+): TransferRequestCandidateLocation[] {
+  if (!Array.isArray(value)) return [];
+  const locations: TransferRequestCandidateLocation[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.location_id !== "string") continue;
+    const available = Number(entry.available);
+    if (!Number.isInteger(available) || available <= 0) continue;
+    locations.push({
+      locationId: entry.location_id,
+      locationCode:
+        typeof entry.location_code === "string" ? entry.location_code : "",
+      locationName:
+        typeof entry.location_name === "string" ? entry.location_name : "",
+      available,
+    });
+  }
+  return locations;
+}
+
+/** Destination-based products with network availability for stock requests. */
+export async function listTransferRequestCandidates(input: {
+  destinationLocationId: string;
+  query?: string | null;
+  outOfStockOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<TransferRequestCandidatePage> {
+  const limit = input.limit ?? 25;
+  const offset = input.offset ?? 0;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(
+    "list_transfer_request_candidates",
+    {
+      p_destination_location_id: input.destinationLocationId,
+      p_query: input.query ?? "",
+      p_out_of_stock_only: input.outOfStockOnly ?? true,
+      p_limit: limit,
+      p_offset: offset,
+    },
+  );
+  if (error) throw fromDbError(error);
+
+  const rawRows = (data ?? []) as Array<{
+    variant_id: string;
+    sku: string;
+    product_name: string;
+    variant_name: string;
+    destination_available: number;
+    other_locations: unknown;
+    total_count: number;
+  }>;
+  return {
+    rows: rawRows.map((row) => ({
+      variantId: row.variant_id,
+      sku: row.sku,
+      productName: row.product_name,
+      variantName: row.variant_name,
+      destinationAvailable: row.destination_available,
+      otherLocations: mapCandidateLocations(row.other_locations),
+    })),
+    total: Number(rawRows[0]?.total_count ?? 0),
+    page: Math.floor(offset / limit) + 1,
+    pageSize: limit,
+  };
 }
 
 /** Source locations the signed-in user can approve requests for. */
@@ -535,4 +630,174 @@ export async function cancelTransfer(id: string, idempotencyKey: string) {
     if (error) throw fromDbError(error);
     return data;
   });
+}
+
+export type BranchStockLocation = {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+};
+
+export type BranchStockMatrixRow = {
+  variantId: string;
+  sku: string;
+  productName: string;
+  brand: string | null;
+  byLocation: Record<string, number>;
+  totalAvailable: number;
+  suggestedSourceId: string | null;
+  suggestedDestinationId: string | null;
+  suggestedQty: number;
+  imbalanced: boolean;
+};
+
+/**
+ * Cross-branch available sellable stock matrix for one-click rebalancing.
+ * Only exposes unit availability counts (no costs) to transfer-authorized users.
+ */
+export async function listBranchStockMatrix(): Promise<{
+  locations: BranchStockLocation[];
+  rows: BranchStockMatrixRow[];
+}> {
+  const viewer = await getViewer();
+  if (!canAny(viewer, ["transfer.request", "inventory.transfer"])) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Not authorised to view transfer stock.",
+      403,
+    );
+  }
+  const admin = createAdminClient();
+
+  const { data: locRows, error: locErr } = await admin
+    .from("locations")
+    .select("id, code, name, type")
+    .eq("is_active", true)
+    .eq("is_system", false)
+    .in("type", ["warehouse", "branch"])
+    .order("type", { ascending: false })
+    .order("name", { ascending: true });
+  if (locErr) throw fromDbError(locErr);
+
+  const locations: BranchStockLocation[] = (locRows ?? []).map((l) => ({
+    id: l.id,
+    code: l.code,
+    name: l.name,
+    type: l.type,
+  }));
+
+  if (locations.length < 2) {
+    return { locations, rows: [] };
+  }
+
+  const todayIst = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const locIds = locations.map((l) => l.id);
+  const { data: balRows, error: balErr } = await admin
+    .from("inventory_balances")
+    .select(
+      "variant_id, location_id, on_hand_qty, reserved_qty, batch:product_batches(expiry_date), variant:product_variants!inner(id, sku, status, product:products!inner(name, status, brands(name)))",
+    )
+    .in("location_id", locIds)
+    .eq("classification", "sellable")
+    .gt("on_hand_qty", 0);
+  if (balErr) throw fromDbError(balErr);
+
+  type VariantAcc = {
+    variantId: string;
+    sku: string;
+    productName: string;
+    brand: string | null;
+    byLocation: Record<string, number>;
+  };
+
+  const map = new Map<string, VariantAcc>();
+  for (const row of balRows ?? []) {
+    const batch = one(row.batch);
+    if (batch?.expiry_date && batch.expiry_date < todayIst) continue;
+    const variant = one(row.variant);
+    if (!variant || variant.status !== "active") continue;
+    const product = one(variant.product);
+    if (!product || product.status !== "active") continue;
+    const brand = one(product.brands);
+
+    const avail = Math.max(
+      0,
+      Number(row.on_hand_qty ?? 0) - Number(row.reserved_qty ?? 0),
+    );
+    if (avail <= 0) continue;
+
+    let acc = map.get(variant.id);
+    if (!acc) {
+      acc = {
+        variantId: variant.id,
+        sku: variant.sku,
+        productName: product.name,
+        brand: brand?.name ?? null,
+        byLocation: {},
+      };
+      map.set(variant.id, acc);
+    }
+    acc.byLocation[row.location_id] =
+      (acc.byLocation[row.location_id] ?? 0) + avail;
+  }
+
+  const rows: BranchStockMatrixRow[] = [];
+  for (const acc of map.values()) {
+    let totalAvailable = 0;
+    let maxLocId: string | null = null;
+    let maxQty = -1;
+    let minLocId: string | null = null;
+    let minQty = Number.MAX_SAFE_INTEGER;
+
+    for (const loc of locations) {
+      const q = acc.byLocation[loc.id] ?? 0;
+      totalAvailable += q;
+      if (q > maxQty) {
+        maxQty = q;
+        maxLocId = loc.id;
+      }
+      if (q < minQty) {
+        minQty = q;
+        minLocId = loc.id;
+      }
+    }
+
+    const imbalanced =
+      maxLocId !== null &&
+      minLocId !== null &&
+      maxLocId !== minLocId &&
+      maxQty >= 4 &&
+      minQty <= 1;
+
+    const suggestedQty = imbalanced
+      ? Math.max(1, Math.min(Math.floor(maxQty / 2), 5))
+      : 1;
+
+    rows.push({
+      variantId: acc.variantId,
+      sku: acc.sku,
+      productName: acc.productName,
+      brand: acc.brand,
+      byLocation: acc.byLocation,
+      totalAvailable,
+      suggestedSourceId: maxLocId,
+      suggestedDestinationId: minLocId !== maxLocId ? minLocId : null,
+      suggestedQty,
+      imbalanced,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.imbalanced !== b.imbalanced) return a.imbalanced ? -1 : 1;
+    return b.totalAvailable - a.totalAvailable;
+  });
+
+  return { locations, rows };
 }

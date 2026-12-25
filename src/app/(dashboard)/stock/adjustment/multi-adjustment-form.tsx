@@ -207,7 +207,7 @@ export function MultiAdjustmentForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-6 pb-24 lg:pb-0">
       <section className="space-y-3">
         <h3 className="text-muted-foreground text-[11px] font-medium tracking-[0.06em] uppercase">
           Document details
@@ -490,7 +490,7 @@ export function MultiAdjustmentForm({
 
       <FormError error={error.message} correlationId={error.correlationId} />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="max-lg:bg-surface max-lg:border-border max-lg:shadow-raised flex flex-wrap items-center justify-between gap-3 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-lg:z-20 max-lg:border-t max-lg:px-4 max-lg:py-2.5">
         <p className="text-muted-foreground text-[12.5px] tabular-nums">
           {lines.length} item{lines.length === 1 ? "" : "s"} · Net change{" "}
           {netUnits > 0 ? `+${netUnits}` : netUnits} unit
@@ -499,7 +499,7 @@ export function MultiAdjustmentForm({
         <button
           type="submit"
           disabled={pending || lines.length === 0}
-          className={`${primaryButtonClass} w-full sm:w-auto`}
+          className={`${primaryButtonClass} w-auto sm:w-auto`}
         >
           {pending ? "Submitting…" : "Submit for approval"}
         </button>

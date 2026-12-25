@@ -2599,10 +2599,15 @@ export async function verifyPosMcoinsPin(
   });
 }
 
-export async function getNextPosInvoicePreview(): Promise<string | null> {
+export async function getNextPosInvoicePreview(
+  locationId?: string,
+): Promise<string | null> {
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_next_pos_invoice_preview");
+    const { data, error } = await supabase.rpc(
+      "get_next_pos_invoice_preview",
+      locationId ? { p_location_id: locationId } : {},
+    );
     if (error || !data) return null;
     return String(data);
   } catch {

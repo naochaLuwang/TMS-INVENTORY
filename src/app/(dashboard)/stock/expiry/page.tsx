@@ -177,6 +177,8 @@ export default async function ExpiryPage({
   const due90Units = unitsIn(["days30", "days90"]);
   const hasFilters = locationId !== "" || band !== "";
   const canQuarantine = can(viewer, "inventory.quarantine");
+  const canPromo = can(viewer, "admin.roles");
+  const canPresets = can(viewer, "catalog.write");
 
   return (
     <div className="space-y-6 sm:space-y-7">
@@ -199,11 +201,26 @@ export default async function ExpiryPage({
               </span>
             }
             actions={
-              canQuarantine ? (
-                <Link href="/stock/quarantine" className={buttonLinkClass}>
-                  Quarantine stock
-                </Link>
-              ) : null
+              <div className="flex flex-wrap items-center gap-2">
+                {due90Units > 0 && canPresets ? (
+                  <Link
+                    href="/catalogue/presets"
+                    className={secondaryLinkClass}
+                  >
+                    Clearance discount
+                  </Link>
+                ) : null}
+                {due90Units > 0 && canPromo ? (
+                  <Link href="/admin/promos/new" className={secondaryLinkClass}>
+                    Create clearance promo
+                  </Link>
+                ) : null}
+                {canQuarantine ? (
+                  <Link href="/stock/quarantine" className={buttonLinkClass}>
+                    Quarantine stock
+                  </Link>
+                ) : null}
+              </div>
             }
           />
         </div>

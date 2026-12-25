@@ -4,8 +4,6 @@ import { useState, useTransition } from "react";
 import { quickSetCatalogPresetDiscountAction } from "@/modules/catalog/actions";
 import { inputClass, secondaryButtonClass } from "@/components/shared/form";
 
-const QUICK_PERCENTS = [5, 10, 15, 20, 25];
-
 export function PresetDiscountForm({
   entity,
   id,
@@ -67,38 +65,6 @@ export function PresetDiscountForm({
         onSubmit={handleSubmit}
         className="flex flex-wrap items-center gap-1.5"
       >
-        <div className="hidden items-center gap-1 sm:flex">
-          {QUICK_PERCENTS.map((pct) => {
-            const active = currentPercent === pct;
-            return (
-              <button
-                key={pct}
-                type="button"
-                disabled={pending}
-                onClick={() => applyPercent(pct)}
-                className={`rounded border px-2 py-1 text-[11px] font-medium tabular-nums transition-colors ${
-                  active
-                    ? "border-accent bg-accent text-accent-foreground"
-                    : "border-border bg-surface hover:bg-surface-muted text-muted-foreground"
-                }`}
-              >
-                {pct}%
-              </button>
-            );
-          })}
-          {currentPercent !== null ? (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => applyPercent(null)}
-              className="border-border hover:bg-surface-muted text-muted-foreground rounded border px-2 py-1 text-[11px]"
-              title="Clear override and inherit from parent"
-            >
-              Clear
-            </button>
-          ) : null}
-        </div>
-
         <label htmlFor={inputId} className="sr-only">
           Preset discount percent for {name}
         </label>
@@ -110,9 +76,14 @@ export function PresetDiscountForm({
           step="0.01"
           inputMode="decimal"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError(null);
+            setSavedMsg(null);
+          }}
           placeholder="Inherit"
-          className={`${inputClass} h-8 w-20 text-right text-[12.5px] tabular-nums`}
+          title="Blank inherits the preset; 0 disables the discount."
+          className={`${inputClass} h-8 w-24 text-right text-[12.5px] tabular-nums`}
         />
         <span className="text-muted-foreground text-[12px]">%</span>
         <button
@@ -122,6 +93,17 @@ export function PresetDiscountForm({
         >
           {pending ? "…" : "Save"}
         </button>
+        {currentPercent !== null ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => applyPercent(null)}
+            className="text-muted-foreground hover:text-foreground px-1.5 text-[11.5px] font-medium"
+            title="Clear and inherit the applicable preset"
+          >
+            Clear
+          </button>
+        ) : null}
       </form>
       {error ? (
         <p role="alert" className="text-danger text-[11px]">

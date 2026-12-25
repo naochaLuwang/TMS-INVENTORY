@@ -77,5 +77,10 @@ export const updateStaffSchema = staffBase
   })
   .superRefine(checkRoleAndLocation);
 
+export const deleteStaffSchema = z.object({
+  userId: uuid,
+});
+
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
+export type DeleteStaffInput = z.infer<typeof deleteStaffSchema>;

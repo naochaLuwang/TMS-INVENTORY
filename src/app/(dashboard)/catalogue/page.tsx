@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Pencil } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import { can, requireCapability } from "@/lib/auth/viewer";
 import { listCatalogView } from "@/modules/catalog/server";
 import { listSellableStockSummary } from "@/modules/inventory/server";
@@ -17,7 +17,6 @@ import {
 import { pageOf } from "@/lib/stock-view";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel, PanelHeader } from "@/components/ui/panel";
-import { Stat, StatGrid } from "@/components/ui/stat";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
 import {
@@ -33,6 +32,49 @@ import { OnlineSyncButtons } from "./online-sync-buttons";
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
+
+function DesktopFilterSelect({
+  id,
+  label,
+  name,
+  value,
+  options,
+  className = "w-36",
+}: {
+  id: string;
+  label: string;
+  name: string;
+  value: string;
+  options: { value: string; label: string }[];
+  className?: string;
+}) {
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      <label
+        htmlFor={id}
+        className="text-muted-foreground text-[11px] font-medium tracking-[0.08em] uppercase"
+      >
+        {label}
+      </label>
+      <select id={id} name={name} defaultValue={value} className={selectClass}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+const SORT_LABELS: Record<CatalogSort, string> = {
+  name: "Name (A–Z)",
+  sku: "SKU",
+  price_desc: "Price (high → low)",
+  price_asc: "Price (low → high)",
+  stock_desc: "Stock (high → low)",
+  stock_asc: "Stock (low → high)",
+};
 
 function CatalogueFilterFields({
   idPrefix,
@@ -360,6 +402,67 @@ export default async function CataloguePage({
     hygiene,
     sort !== "name" ? sort : "",
   ].filter(Boolean).length;
+  const desktopMoreFilterCount = [
+    category,
+    status !== "active" ? status || "all" : "",
+    tracking,
+    hygiene,
+    sort !== "name" ? sort : "",
+  ].filter(Boolean).length;
+  const desktopChips: { key: string; label: string; href: string }[] = [];
+  if (brand) {
+    desktopChips.push({
+      key: "brand",
+      label: `Brand: ${brand}`,
+      href: catalogueHref({ ...base, brand: "", page: 1 }),
+    });
+  }
+  if (category) {
+    desktopChips.push({
+      key: "category",
+      label: `Category: ${category}`,
+      href: catalogueHref({ ...base, category: "", page: 1 }),
+    });
+  }
+  if (status !== "active") {
+    desktopChips.push({
+      key: "status",
+      label: `Status: ${status === "archived" ? "Archived" : "All"}`,
+      href: catalogueHref({ ...base, status: "active", page: 1 }),
+    });
+  }
+  if (tracking) {
+    desktopChips.push({
+      key: "tracking",
+      label: `Tracking: ${
+        tracking === "batches" ? "Batch tracked" : "Expiry tracked"
+      }`,
+      href: catalogueHref({ ...base, tracking: "", page: 1 }),
+    });
+  }
+  if (stock) {
+    desktopChips.push({
+      key: "stock",
+      label: `Stock: ${stock === "in_stock" ? "In stock" : "Out of stock"}`,
+      href: catalogueHref({ ...base, stock: "", page: 1 }),
+    });
+  }
+  if (hygiene) {
+    desktopChips.push({
+      key: "hygiene",
+      label: `${
+        hygiene === "missing_barcode" ? "Missing barcode" : "Missing price"
+      }`,
+      href: catalogueHref({ ...base, hygiene: "", page: 1 }),
+    });
+  }
+  if (sort !== "name") {
+    desktopChips.push({
+      key: "sort",
+      label: `Sort: ${SORT_LABELS[sort]}`,
+      href: catalogueHref({ ...base, sort: "name", page: 1 }),
+    });
+  }
   const resetHref = "/catalogue";
   const exportParams = catalogueSearchParams({ ...base, page: 1 });
   const exportQuery = exportParams.toString();
@@ -378,14 +481,11 @@ export default async function CataloguePage({
           >
             {row.productName}
           </Link>
-          <p className="text-muted-foreground mt-0.5 font-mono text-[11px]">
-            {row.sku}
+          <p className="text-muted-foreground mt-0.5 text-[11px]">
+            <span className="font-mono">{row.sku}</span>
+            {row.name !== row.productName ? ` · ${row.name}` : ""}
+            {row.brandName ? ` · ${row.brandName}` : ""}
           </p>
-          {row.name !== row.productName ? (
-            <p className="text-muted-foreground truncate text-[11.5px]">
-              {row.name}
-            </p>
-          ) : null}
         </div>
       ),
     },
@@ -396,7 +496,7 @@ export default async function CataloguePage({
         row.barcodes.length === 0 ? (
           <span className="text-muted-foreground">—</span>
         ) : (
-          <div className="min-w-0">
+          <div className="max-w-[10rem] min-w-0">
             <span className="block truncate font-mono text-[11.5px]">
               {row.barcodes[0]}
             </span>
@@ -406,30 +506,6 @@ export default async function CataloguePage({
               </span>
             ) : null}
           </div>
-        ),
-    },
-    {
-      key: "brand",
-      header: "Brand",
-      cell: (row) =>
-        row.brandName ? (
-          <span className="bg-accent-soft text-accent-foreground rounded-full px-2 py-0.5 text-[10.5px] font-semibold">
-            {row.brandName}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
-    },
-    {
-      key: "category",
-      header: "Category",
-      cell: (row) =>
-        row.categoryName ? (
-          <span className="bg-surface-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10.5px] font-medium">
-            {row.categoryName}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
         ),
     },
     {
@@ -452,10 +528,6 @@ export default async function CataloguePage({
             row.mrp !== row.sellingPrice ? (
               <p className="text-muted-foreground text-[10.5px]">
                 MRP {formatMoney(row.mrp)}
-              </p>
-            ) : row.defaultCost != null ? (
-              <p className="text-muted-foreground text-[10.5px]">
-                Cost {formatMoney(row.defaultCost)}
               </p>
             ) : null}
           </div>
@@ -510,7 +582,7 @@ export default async function CataloguePage({
   const mobileRow = (row: CatalogRow) => {
     const effective = effectiveCatalogPrice(row);
     const stock = stockByVariant.get(row.id);
-    const meta = [row.brandName, row.categoryName].filter(Boolean).join(" · ");
+    const meta = row.brandName;
 
     return (
       <div className="flex items-center gap-2 px-4 py-3">
@@ -593,34 +665,60 @@ export default async function CataloguePage({
         <PageHeader
           eyebrow="Catalogue"
           title="Catalogue"
-          subtitle="One product per SKU. Find it, check pricing and stock, and edit in one step."
+          subtitle="One product per SKU. Check pricing and stock, then edit in one step."
           actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href="/catalogue/labels" className={secondaryLinkClass}>
-                Print labels
-              </Link>
+            <div className="flex items-center gap-2">
+              {!canWrite ? (
+                <Link href="/catalogue/labels" className={secondaryLinkClass}>
+                  Print labels
+                </Link>
+              ) : (
+                <details className="relative">
+                  <summary
+                    className={`${secondaryLinkClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+                  >
+                    More
+                  </summary>
+                  <div className="border-border bg-surface shadow-raised absolute right-0 z-30 mt-1 w-64 space-y-2 rounded-lg border p-3">
+                    <Link
+                      href="/catalogue/labels"
+                      className="hover:bg-surface-muted block rounded px-2 py-1.5 text-[12.5px]"
+                    >
+                      Print labels
+                    </Link>
+                    <Link
+                      href="/catalogue/import"
+                      className="hover:bg-surface-muted block rounded px-2 py-1.5 text-[12.5px]"
+                    >
+                      Import
+                    </Link>
+                    <Link
+                      href="/catalogue/categories"
+                      className="hover:bg-surface-muted block rounded px-2 py-1.5 text-[12.5px]"
+                    >
+                      Categories
+                    </Link>
+                    <Link
+                      href="/catalogue/presets"
+                      className="hover:bg-surface-muted block rounded px-2 py-1.5 text-[12.5px]"
+                    >
+                      Presets
+                    </Link>
+                    <div className="border-border border-t pt-2">
+                      <p className="text-muted-foreground px-2 text-[11px] font-medium tracking-[0.08em] uppercase">
+                        Online store
+                      </p>
+                      <div className="mt-2">
+                        <OnlineSyncButtons autoPushEnabled={autoPushEnabled} />
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              )}
               {canWrite ? (
-                <>
-                  <OnlineSyncButtons autoPushEnabled={autoPushEnabled} />
-                  <Link href="/catalogue/import" className={secondaryLinkClass}>
-                    Import
-                  </Link>
-                  <Link
-                    href="/catalogue/categories"
-                    className={secondaryLinkClass}
-                  >
-                    Categories
-                  </Link>
-                  <Link
-                    href="/catalogue/presets"
-                    className={secondaryLinkClass}
-                  >
-                    Presets
-                  </Link>
-                  <Link href="/catalogue/new" className={buttonLinkClass}>
-                    Add product
-                  </Link>
-                </>
+                <Link href="/catalogue/new" className={buttonLinkClass}>
+                  Add product
+                </Link>
               ) : null}
             </div>
           }
@@ -628,51 +726,78 @@ export default async function CataloguePage({
       </div>
 
       <div className="hidden lg:block">
-        <StatGrid>
-          <Stat
-            label="Active SKUs"
-            value={activeRows.length.toLocaleString("en-IN")}
-            hint={`${rows.length.toLocaleString("en-IN")} total`}
-            href="/catalogue"
-          />
+        <div className="border-border bg-surface shadow-card flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-lg border px-4 py-2.5 text-[12.5px]">
+          <Link href="/catalogue" className="hover:underline">
+            <span className="text-muted-foreground">Active SKUs </span>
+            <span className="font-semibold tabular-nums">
+              {activeRows.length.toLocaleString("en-IN")}
+            </span>
+            <span className="text-muted-foreground">
+              {" "}
+              / {rows.length.toLocaleString("en-IN")} total
+            </span>
+          </Link>
           {canReadStock ? (
-            <Stat
-              label="In stock"
-              value={inStockCount.toLocaleString("en-IN")}
-              hint={`${outOfStockCount.toLocaleString("en-IN")} out of stock`}
+            <Link
               href={catalogueHref({
                 ...base,
                 stock: "in_stock",
                 hygiene: "",
                 page: 1,
               })}
-            />
+              className="hover:underline"
+            >
+              <span className="text-muted-foreground">In stock </span>
+              <span className="font-semibold tabular-nums">
+                {inStockCount.toLocaleString("en-IN")}
+              </span>
+              <span className="text-muted-foreground">
+                {" "}
+                · {outOfStockCount.toLocaleString("en-IN")} out
+              </span>
+            </Link>
           ) : null}
-          <Stat
-            label="Missing barcode"
-            value={missingBarcodeCount.toLocaleString("en-IN")}
-            hint="Active SKUs without barcode"
-            tone={missingBarcodeCount > 0 ? "warning" : "default"}
+          <Link
             href={catalogueHref({
               ...base,
               stock: "",
               hygiene: "missing_barcode",
               page: 1,
             })}
-          />
-          <Stat
-            label="Missing price"
-            value={missingPriceCount.toLocaleString("en-IN")}
-            hint="Active SKUs without price/MRP"
-            tone={missingPriceCount > 0 ? "warning" : "default"}
+            className="hover:underline"
+          >
+            <span className="text-muted-foreground">Missing barcode </span>
+            <span
+              className={
+                missingBarcodeCount > 0
+                  ? "text-warning font-semibold tabular-nums"
+                  : "font-semibold tabular-nums"
+              }
+            >
+              {missingBarcodeCount.toLocaleString("en-IN")}
+            </span>
+          </Link>
+          <Link
             href={catalogueHref({
               ...base,
               stock: "",
               hygiene: "missing_price",
               page: 1,
             })}
-          />
-        </StatGrid>
+            className="hover:underline"
+          >
+            <span className="text-muted-foreground">Missing price </span>
+            <span
+              className={
+                missingPriceCount > 0
+                  ? "text-warning font-semibold tabular-nums"
+                  : "font-semibold tabular-nums"
+              }
+            >
+              {missingPriceCount.toLocaleString("en-IN")}
+            </span>
+          </Link>
+        </div>
       </div>
 
       <CatalogueMobileBar
@@ -713,74 +838,181 @@ export default async function CataloguePage({
         }
       />
 
-      <div className="hidden lg:block">
+      <div className="hidden space-y-2 lg:block">
         <form
           action="/catalogue"
           method="get"
           className="border-border bg-surface shadow-card flex flex-wrap items-end gap-2 rounded-lg border p-3"
         >
-          <div className="min-w-[12rem] flex-1">
+          <div className="min-w-[14rem] flex-1">
             <CatalogueSearch defaultValue={q} id="catalogue-search-desktop" />
           </div>
-          <CatalogueFilterFields
-            idPrefix="catalogue-desktop"
-            brandOptions={brandOptions}
-            categoryOptions={categoryOptions}
-            brand={brand}
-            category={category}
-            status={status}
-            tracking={tracking}
-            stock={stock}
-            hygiene={hygiene}
-            sort={sort}
-            canReadStock={canReadStock}
+          <DesktopFilterSelect
+            id="catalogue-desktop-brand"
+            label="Brand"
+            name="brand"
+            value={brand}
+            options={[
+              { value: "", label: "All brands" },
+              ...brandOptions.map((option) => ({
+                value: option,
+                label: option,
+              })),
+            ]}
           />
-          <div className="flex items-center gap-2">
-            <button type="submit" className={primaryButtonClass}>
-              Apply
-            </button>
-            {hasFilters ? (
-              <Link href={resetHref} className={secondaryLinkClass}>
-                Clear
-              </Link>
-            ) : null}
-          </div>
+          {canReadStock ? (
+            <DesktopFilterSelect
+              id="catalogue-desktop-stock"
+              label="Stock"
+              name="stock"
+              value={stock}
+              options={[
+                { value: "", label: "All stock" },
+                { value: "in_stock", label: "In stock" },
+                { value: "out_of_stock", label: "Out of stock" },
+              ]}
+              className="w-32"
+            />
+          ) : null}
+          <details className="relative">
+            <summary
+              className={`${secondaryLinkClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+            >
+              Filters
+              {desktopMoreFilterCount > 0 ? (
+                <span className="bg-accent-soft text-accent-foreground inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums">
+                  {desktopMoreFilterCount}
+                </span>
+              ) : null}
+            </summary>
+            <div className="border-border bg-surface shadow-raised absolute right-0 z-30 mt-1 grid w-72 grid-cols-2 gap-3 rounded-lg border p-3">
+              <DesktopFilterSelect
+                id="catalogue-desktop-category"
+                label="Category"
+                name="category"
+                value={category}
+                options={[
+                  { value: "", label: "All categories" },
+                  ...categoryOptions.map((option) => ({
+                    value: option,
+                    label: option,
+                  })),
+                ]}
+                className="col-span-2 w-full"
+              />
+              <DesktopFilterSelect
+                id="catalogue-desktop-status"
+                label="Status"
+                name="status"
+                value={status === "" ? "all" : status}
+                options={[
+                  { value: "active", label: "Active" },
+                  { value: "archived", label: "Archived" },
+                  { value: "all", label: "All" },
+                ]}
+                className="w-full"
+              />
+              <DesktopFilterSelect
+                id="catalogue-desktop-tracking"
+                label="Tracking"
+                name="tracking"
+                value={tracking}
+                options={[
+                  { value: "", label: "All tracking" },
+                  { value: "batches", label: "Batch tracked" },
+                  { value: "expiry", label: "Expiry tracked" },
+                ]}
+                className="w-full"
+              />
+              <DesktopFilterSelect
+                id="catalogue-desktop-hygiene"
+                label="Hygiene"
+                name="hygiene"
+                value={hygiene}
+                options={[
+                  { value: "", label: "All items" },
+                  { value: "missing_barcode", label: "Missing barcode" },
+                  { value: "missing_price", label: "Missing price" },
+                ]}
+                className="w-full"
+              />
+              <DesktopFilterSelect
+                id="catalogue-desktop-sort"
+                label="Sort"
+                name="sort"
+                value={sort}
+                options={[
+                  { value: "name", label: "Name (A–Z)" },
+                  { value: "sku", label: "SKU" },
+                  { value: "price_desc", label: "Price (high → low)" },
+                  { value: "price_asc", label: "Price (low → high)" },
+                  ...(canReadStock
+                    ? [
+                        { value: "stock_desc", label: "Stock (high → low)" },
+                        { value: "stock_asc", label: "Stock (low → high)" },
+                      ]
+                    : []),
+                ]}
+                className="w-full"
+              />
+            </div>
+          </details>
+          <button type="submit" className={primaryButtonClass}>
+            Apply
+          </button>
+          {hasFilters ? (
+            <Link href={resetHref} className={secondaryLinkClass}>
+              Clear
+            </Link>
+          ) : null}
         </form>
+        {desktopChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {desktopChips.map((chip) => (
+              <Link
+                key={chip.key}
+                href={chip.href}
+                aria-label={`Remove ${chip.label} filter`}
+                className="border-border bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors"
+              >
+                <span className="truncate">{chip.label}</span>
+                <X className="size-3 shrink-0" aria-hidden />
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <Panel>
         <PanelHeader
           title="Products"
           description={
-            skus.total === 0 ? (
-              "No products match these filters."
-            ) : (
-              <>
-                Showing {skus.from}–{skus.to} of {skus.total}
-                {stockSummary.truncated ? (
-                  <span className="hidden lg:inline">
-                    {" "}
-                    · stock totals cover the first 5,000 balance rows
-                  </span>
-                ) : null}
-              </>
-            )
+            skus.total === 0
+              ? "No products match these filters."
+              : `Showing ${skus.from}–${skus.to} of ${skus.total}`
           }
           actions={
-            <div className="hidden items-center gap-1.5 lg:flex">
-              <a
-                href={`/api/v1/catalogue/export?format=csv${exportSuffix}`}
-                className={secondaryLinkClass}
+            <details className="relative hidden lg:block">
+              <summary
+                className={`${secondaryLinkClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
               >
-                Export CSV
-              </a>
-              <a
-                href={`/api/v1/catalogue/export?format=xlsx${exportSuffix}`}
-                className={secondaryLinkClass}
-              >
-                Export XLSX
-              </a>
-            </div>
+                Export
+              </summary>
+              <div className="border-border bg-surface shadow-raised absolute right-0 z-30 mt-1 min-w-36 rounded-lg border p-1">
+                <a
+                  href={`/api/v1/catalogue/export?format=csv${exportSuffix}`}
+                  className="hover:bg-surface-muted block rounded px-2.5 py-1.5 text-[12.5px]"
+                >
+                  Export CSV
+                </a>
+                <a
+                  href={`/api/v1/catalogue/export?format=xlsx${exportSuffix}`}
+                  className="hover:bg-surface-muted block rounded px-2.5 py-1.5 text-[12.5px]"
+                >
+                  Export XLSX
+                </a>
+              </div>
+            </details>
           }
         />
         <DataTable
@@ -801,6 +1033,11 @@ export default async function CataloguePage({
           label="products"
           href={(next) => catalogueHref({ ...base, page: next })}
         />
+        {stockSummary.truncated ? (
+          <p className="text-muted-foreground border-border hidden border-t px-4 py-2 text-[11px] lg:block">
+            Stock totals cover the first 5,000 balance rows.
+          </p>
+        ) : null}
       </Panel>
     </div>
   );

@@ -16,6 +16,7 @@ import {
 type ReceiveLine = {
   id: string;
   sku: string;
+  productName: string;
   variantName: string;
   batchNo: string | null;
   outstanding: number;
@@ -72,51 +73,51 @@ export function ReceiveForm({
         {lines.map((line) => {
           const row = rows[line.id];
           return (
-            <div key={line.id} className="border-border rounded-md border p-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm font-medium">
-                  {line.sku}{" "}
-                  <span className="text-muted-foreground">
-                    · {line.variantName}
-                    {line.batchNo ? ` · ${line.batchNo}` : ""}
-                  </span>
-                </p>
-                <p className="text-muted-foreground text-xs">
-                  Still in transit{" "}
+            <div
+              key={line.id}
+              className="border-border rounded-md border p-3 sm:p-3.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium break-words">
+                    {line.productName || line.variantName}
+                  </p>
+                  <p className="text-muted-foreground mt-0.5 text-[11.5px] break-words">
+                    <span className="font-mono">{line.sku}</span>
+                    {line.variantName && line.variantName !== line.productName
+                      ? ` · ${line.variantName}`
+                      : ""}
+                    {line.batchNo ? ` · Batch ${line.batchNo}` : ""}
+                  </p>
+                </div>
+                <p className="text-muted-foreground shrink-0 text-right text-[11.5px]">
+                  Outstanding{" "}
                   <span className="text-foreground font-medium tabular-nums">
                     {line.outstanding}
                   </span>
                 </p>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Field
-                  label="Received (sellable)"
-                  htmlFor={`rec-${line.id}`}
-                  hint="Adds sellable stock at the destination."
-                >
+                <Field label="Received (sellable)" htmlFor={`rec-${line.id}`}>
                   <input
                     id={`rec-${line.id}`}
                     type="number"
                     min={0}
                     step={1}
-                    className={inputClass}
+                    className={`${inputClass} min-h-11 sm:min-h-0`}
                     value={row.received}
                     onChange={(event) =>
                       update(line.id, { received: event.target.value })
                     }
                   />
                 </Field>
-                <Field
-                  label="Damaged"
-                  htmlFor={`dmg-${line.id}`}
-                  hint="Stored as damaged, never sellable."
-                >
+                <Field label="Damaged" htmlFor={`dmg-${line.id}`}>
                   <input
                     id={`dmg-${line.id}`}
                     type="number"
                     min={0}
                     step={1}
-                    className={inputClass}
+                    className={`${inputClass} min-h-11 sm:min-h-0`}
                     value={row.damaged}
                     onChange={(event) =>
                       update(line.id, { damaged: event.target.value })
@@ -140,7 +141,11 @@ export function ReceiveForm({
 
       <FormError error={state.error} correlationId={state.correlationId} />
 
-      <button type="submit" disabled={pending} className={buttonClass}>
+      <button
+        type="submit"
+        disabled={pending}
+        className={`${buttonClass} min-h-11 w-full sm:min-h-0 sm:w-auto`}
+      >
         {pending ? "Receiving..." : "Receive goods"}
       </button>
     </form>

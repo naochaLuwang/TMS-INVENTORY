@@ -18,11 +18,18 @@ import {
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { PresetDiscountForm } from "./preset-discount-form";
 
-type Tab = "products" | "brands" | "categories";
+type Tab = "brands" | "products";
+
+const SOURCE_LABELS = {
+  SKU: "SKU override",
+  Product: "Product default",
+  Category: "Category preset",
+  Brand: "Brand default",
+} as const;
 
 function effectivePreset(row: CatalogPresetProductRow): {
   percent: number;
-  source: "SKU" | "Product" | "Category" | "Brand" | "None";
+  source: keyof typeof SOURCE_LABELS | "None";
 } {
   if (row.variantPreset != null) {
     return { percent: row.variantPreset, source: "SKU" };
@@ -39,22 +46,30 @@ function effectivePreset(row: CatalogPresetProductRow): {
   return { percent: 0, source: "None" };
 }
 
+function effectiveDiscountLabel(
+  eff: ReturnType<typeof effectivePreset>,
+): string {
+  if (eff.source === "None") return "Not set";
+  if (eff.percent === 0) return "0% · Disabled";
+  return `${eff.percent}% · ${SOURCE_LABELS[eff.source]}`;
+}
+
 export function PresetsWorkspace({
   brands,
-  categories,
   products,
 }: {
   brands: CatalogPresetDiscountRow[];
-  categories: CatalogPresetDiscountRow[];
   products: CatalogPresetProductRow[];
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("products");
+  const [tab, setTab] = useState<Tab>("brands");
   const [search, setSearch] = useState("");
   const [brandFilter, setBrandFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
   const [overrideFilter, setOverrideFilter] = useState<
     "all" | "custom" | "inherited"
+  >("all");
+  const [brandStatusFilter, setBrandStatusFilter] = useState<
+    "all" | "set" | "unset"
   >("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkPercent, setBulkPercent] = useState("");
@@ -66,7 +81,6 @@ export function PresetsWorkspace({
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
       if (brandFilter && p.brandId !== brandFilter) return false;
-      if (categoryFilter && p.categoryId !== categoryFilter) return false;
       if (overrideFilter === "custom" && p.variantPreset == null) return false;
       if (overrideFilter === "inherited" && p.variantPreset != null)
         return false;
@@ -78,19 +92,24 @@ export function PresetsWorkspace({
         p.barcodes.some((b) => b.toLowerCase().includes(q))
       );
     });
-  }, [brandFilter, categoryFilter, overrideFilter, products, search]);
+  }, [brandFilter, overrideFilter, products, search]);
 
   const filteredBrands = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return brands;
-    return brands.filter((b) => b.name.toLowerCase().includes(q));
-  }, [brands, search]);
+    return brands.filter((b) => {
+      if (brandStatusFilter === "set" && b.presetDiscountPercent == null) {
+        return false;
+      }
+      if (brandStatusFilter === "unset" && b.presetDiscountPercent != null) {
+        return false;
+      }
+      return !q || b.name.toLowerCase().includes(q);
+    });
+  }, [brands, brandStatusFilter, search]);
 
-  const filteredCategories = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return categories;
-    return categories.filter((c) => c.name.toLowerCase().includes(q));
-  }, [categories, search]);
+  const brandsSetCount = brands.filter(
+    (brand) => brand.presetDiscountPercent != null,
+  ).length;
 
   const visibleProducts = filteredProducts.slice(0, 150);
   const allVisibleSelected =
@@ -141,14 +160,14 @@ export function PresetsWorkspace({
         <div className="border-border bg-surface-muted inline-flex rounded-lg border p-0.5 text-[12.5px] font-medium">
           {(
             [
-              { id: "products", label: `Products (${products.length})` },
               { id: "brands", label: `Brands (${brands.length})` },
-              { id: "categories", label: `Categories (${categories.length})` },
+              { id: "products", label: `SKU overrides (${products.length})` },
             ] as const
           ).map((item) => (
             <button
               key={item.id}
               type="button"
+              aria-pressed={tab === item.id}
               onClick={() => setTab(item.id)}
               className={`rounded-md px-3 py-1.5 transition-colors ${
                 tab === item.id
@@ -173,7 +192,7 @@ export function PresetsWorkspace({
             placeholder={
               tab === "products"
                 ? "Search product, SKU, barcode…"
-                : `Filter ${tab}…`
+                : "Search brands…"
             }
             className={`${inputClass} h-9 pl-8 text-[12.5px]`}
           />
@@ -183,8 +202,8 @@ export function PresetsWorkspace({
       {tab === "products" ? (
         <Panel>
           <PanelHeader
-            title="Product & SKU overrides"
-            description="Filter by brand or category to give specific products a higher or lower discount than their brand/category default."
+            title="SKU overrides"
+            description="Set per-SKU exceptions. Blank inherits the applicable preset; 0% disables the discount."
           />
 
           <div className="border-border flex flex-wrap items-center gap-2 border-t px-4 py-3 sm:px-5">
@@ -200,23 +219,6 @@ export function PresetsWorkspace({
                   {b.name}
                   {b.presetDiscountPercent != null
                     ? ` (${b.presetDiscountPercent}%)`
-                    : ""}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              aria-label="Filter by category"
-              className={`${selectClass} h-8 w-auto min-w-[150px] text-[12px]`}
-            >
-              <option value="">All categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.presetDiscountPercent != null
-                    ? ` (${c.presetDiscountPercent}%)`
                     : ""}
                 </option>
               ))}
@@ -239,6 +241,9 @@ export function PresetsWorkspace({
 
             <span className="text-muted-foreground ml-auto text-[11.5px]">
               Showing {visibleProducts.length} of {filteredProducts.length}
+              {filteredProducts.length > visibleProducts.length
+                ? " (first 150)"
+                : ""}
             </span>
           </div>
 
@@ -366,9 +371,6 @@ export function PresetsWorkspace({
                           {row.brandName ? (
                             <span>· {row.brandName}</span>
                           ) : null}
-                          {row.categoryName ? (
-                            <span>· {row.categoryName}</span>
-                          ) : null}
                           {row.sellingPrice != null ? (
                             <span className="text-foreground font-medium">
                               ·{" "}
@@ -390,18 +392,16 @@ export function PresetsWorkspace({
                         <div className="mt-1">
                           <span
                             className={`inline-block rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
-                              eff.source === "SKU" || eff.source === "Product"
+                              (eff.source === "SKU" ||
+                                eff.source === "Product") &&
+                              eff.percent > 0
                                 ? "bg-accent-soft text-accent"
                                 : eff.percent > 0
                                   ? "bg-success-soft/60 text-success"
                                   : "bg-muted text-muted-foreground"
                             }`}
                           >
-                            {eff.percent > 0
-                              ? `${eff.percent}% active (${eff.source})`
-                              : eff.source === "SKU" || eff.source === "Product"
-                                ? "0% disabled (Override)"
-                                : "No discount"}
+                            {effectiveDiscountLabel(eff)}
                           </span>
                         </div>
                       </div>
@@ -427,11 +427,28 @@ export function PresetsWorkspace({
         <Panel>
           <PanelHeader
             title="Brand presets"
-            description="Applies to all products of this brand unless overridden at the product, category or SKU level."
+            description={`${brands.length} brands · ${brandsSetCount} with preset · ${brands.length - brandsSetCount} not set`}
           />
+          <div className="border-border flex flex-wrap items-center gap-2 border-t px-4 py-3 sm:px-5">
+            <select
+              value={brandStatusFilter}
+              onChange={(e) =>
+                setBrandStatusFilter(e.target.value as "all" | "set" | "unset")
+              }
+              aria-label="Filter brands by preset status"
+              className={`${selectClass} h-8 w-auto text-[12px]`}
+            >
+              <option value="all">All brands</option>
+              <option value="unset">Not set only</option>
+              <option value="set">Preset set</option>
+            </select>
+            <span className="text-muted-foreground ml-auto text-[11.5px]">
+              Showing {filteredBrands.length} of {brands.length}
+            </span>
+          </div>
           {filteredBrands.length === 0 ? (
             <p className="text-muted-foreground border-border border-t px-4 py-5 text-[12.5px] sm:px-5">
-              No brands match your search.
+              No brands match these filters.
             </p>
           ) : (
             <ul className="divide-border border-border divide-y border-t">
@@ -448,57 +465,13 @@ export function PresetsWorkspace({
                       {row.presetDiscountPercent === null
                         ? "Not set"
                         : row.presetDiscountPercent === 0
-                          ? "0% (disabled)"
-                          : `${row.presetDiscountPercent}% off selling price`}
+                          ? "0% · Disabled"
+                          : `${row.presetDiscountPercent}% · Active preset`}
                     </p>
                   </div>
                   <PresetDiscountForm
                     key={`${row.id}:${row.presetDiscountPercent ?? "x"}`}
                     entity="brand"
-                    id={row.id}
-                    name={row.name}
-                    currentPercent={row.presetDiscountPercent}
-                    onSaved={() => router.refresh()}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      ) : null}
-
-      {tab === "categories" ? (
-        <Panel>
-          <PanelHeader
-            title="Category presets"
-            description="Applies to products in this category unless overridden at the product or SKU level."
-          />
-          {filteredCategories.length === 0 ? (
-            <p className="text-muted-foreground border-border border-t px-4 py-5 text-[12.5px] sm:px-5">
-              No categories match your search.
-            </p>
-          ) : (
-            <ul className="divide-border border-border divide-y border-t">
-              {filteredCategories.map((row) => (
-                <li
-                  key={row.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] font-medium">
-                      {row.name}
-                    </p>
-                    <p className="text-muted-foreground text-[11.5px]">
-                      {row.presetDiscountPercent === null
-                        ? "Not set"
-                        : row.presetDiscountPercent === 0
-                          ? "0% (disabled)"
-                          : `${row.presetDiscountPercent}% off selling price`}
-                    </p>
-                  </div>
-                  <PresetDiscountForm
-                    key={`${row.id}:${row.presetDiscountPercent ?? "x"}`}
-                    entity="category"
                     id={row.id}
                     name={row.name}
                     currentPercent={row.presetDiscountPercent}

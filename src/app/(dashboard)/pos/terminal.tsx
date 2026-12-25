@@ -20,12 +20,20 @@ import {
   Plus,
   Printer,
   Search,
+  Star,
   Trash2,
   Unlock,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
+import { hapticNotification } from "@/lib/native/haptics";
+import {
+  cachePosProducts,
+  readOfflineQueue,
+  writeOfflineQueue,
+  type QueuedOfflineSale,
+} from "@/lib/pos/offline-queue";
 import {
   DEFAULT_PRINT_FORMAT,
   PRINT_FORMATS,
@@ -43,6 +51,7 @@ import {
   completeSaleAction,
   getCustomerHistoryAction,
   lookupCustomerByMemberCodeAction,
+  syncOfflineSaleAction,
   validatePosCouponAction,
   validatePosGiftCardAction,
   verifyMcoinsPinAction,
@@ -162,6 +171,33 @@ type CartLine = {
   presetDiscountPercent?: number;
   discountEdited?: boolean;
 };
+
+function revalidateCartLines(
+  lines: CartLine[],
+  products: PosProduct[],
+): CartLine[] {
+  const byKey = new Map(products.map((p) => [PosProductKey(p), p]));
+  const next: CartLine[] = [];
+  for (const line of lines) {
+    const product = byKey.get(line.key);
+    if (!product || product.price === null || product.available <= 0) continue;
+    next.push({
+      ...line,
+      variantId: product.variantId,
+      batchId: product.batchId,
+      batchNo: product.batchNo,
+      expiryDate: product.expiryDate,
+      sku: product.sku,
+      productName: product.productName,
+      variantName: product.variantName,
+      gstRate: product.gstRate,
+      catalogPrice: product.price,
+      available: product.available,
+      qty: Math.min(Math.max(1, Math.trunc(line.qty) || 1), product.available),
+    });
+  }
+  return next;
+}
 
 type HeldBill = {
   id: string;
@@ -313,6 +349,78 @@ export function PosTerminal({
     completeSaleAction,
     initialState,
   );
+
+  useEffect(() => {
+    if (state.error) hapticNotification("error");
+    else if (state.ok) hapticNotification("success");
+  }, [state]);
+
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+  const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineSale[]>(() =>
+    typeof window !== "undefined" ? readOfflineQueue(locationId) : [],
+  );
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState<string>();
+
+  useEffect(() => {
+    cachePosProducts(locationId, products);
+  }, [locationId, products]);
+
+  const syncingRef = useRef(false);
+
+  async function syncOfflineQueue() {
+    if (syncingRef.current || !navigator.onLine) return;
+    const current = readOfflineQueue(locationId);
+    if (current.length === 0) return;
+    syncingRef.current = true;
+    setSyncingQueue(true);
+    const remaining: QueuedOfflineSale[] = [];
+    let synced = 0;
+
+    for (const item of current) {
+      const res = await syncOfflineSaleAction({
+        idempotencyKey: item.id,
+        formEntries: item.formEntries,
+      });
+      if (res.ok) {
+        synced += 1;
+      } else {
+        remaining.push({ ...item, lastError: res.error ?? "Sync failed" });
+      }
+    }
+
+    writeOfflineQueue(locationId, remaining);
+    setOfflineQueue(remaining);
+    syncingRef.current = false;
+    setSyncingQueue(false);
+    if (synced > 0) {
+      hapticNotification("success");
+      setOfflineNotice(
+        `Synced ${synced} offline sale${synced === 1 ? "" : "s"}.`,
+      );
+    }
+  }
+
+  useEffect(() => {
+    function onOnline() {
+      setIsOnline(true);
+      if (readOfflineQueue(locationId).length > 0) {
+        void syncOfflineQueue();
+      }
+    }
+    function onOffline() {
+      setIsOnline(false);
+    }
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationId]);
   const formRef = useRef<HTMLFormElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const customerSearchRef = useRef<HTMLInputElement>(null);
@@ -323,6 +431,43 @@ export function PosTerminal({
   const lastScanRef = useRef<{ code: string; at: number } | null>(null);
 
   const [search, setSearch] = useState("");
+  const [pinnedVariantIds, setPinnedVariantIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(`tms:pos:pinned:${locationId}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  function togglePin(variantId: string) {
+    setPinnedVariantIds((prev) => {
+      const exists = prev.includes(variantId);
+      const next = exists
+        ? prev.filter((id) => id !== variantId)
+        : [variantId, ...prev].slice(0, 16);
+      try {
+        window.localStorage.setItem(
+          `tms:pos:pinned:${locationId}`,
+          JSON.stringify(next),
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }
+
+  const pinnedProducts = useMemo(() => {
+    const out: PosProduct[] = [];
+    for (const id of pinnedVariantIds) {
+      const match = products.find((p) => p.variantId === id && p.available > 0);
+      if (match) out.push(match);
+    }
+    return out;
+  }, [pinnedVariantIds, products]);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string>();
   const [scanNotice, setScanNotice] = useState<string>();
@@ -444,7 +589,14 @@ export function PosTerminal({
   // Hydrate location-scoped held bills, active draft, exchange context, and print preference safely after mount.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setHeldBills(loadHeldBills(locationId));
+      setHeldBills(
+        loadHeldBills(locationId)
+          .map((bill) => ({
+            ...bill,
+            cart: revalidateCartLines(bill.cart, products),
+          }))
+          .filter((bill) => bill.cart.length > 0),
+      );
       try {
         const saved = window.localStorage.getItem(PRINT_FORMAT_STORAGE_KEY);
         if (saved) setPrintFormat(parsePrintFormat(saved));
@@ -475,8 +627,11 @@ export function PosTerminal({
               extraChargeAmount?: string;
               extraChargeLabel?: string;
             };
-            if (Array.isArray(parsed.cart) && parsed.cart.length > 0) {
-              setCart(parsed.cart);
+            const validCart = Array.isArray(parsed.cart)
+              ? revalidateCartLines(parsed.cart, products)
+              : [];
+            if (validCart.length > 0) {
+              setCart(validCart);
               if (parsed.notes) setNotes(parsed.notes);
               if (parsed.salesAssociateId)
                 setSalesAssociateId(parsed.salesAssociateId);
@@ -488,6 +643,10 @@ export function PosTerminal({
                 setExtraChargeAmount(parsed.extraChargeAmount);
               if (parsed.extraChargeLabel)
                 setExtraChargeLabel(parsed.extraChargeLabel);
+            } else {
+              window.localStorage.removeItem(
+                `tms:pos:active-draft:${locationId}`,
+              );
             }
           }
         }
@@ -1522,12 +1681,77 @@ export function PosTerminal({
       : []),
   ]);
 
+  function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (isOnline) return;
+    event.preventDefault();
+    if (
+      verifiedWalletToken ||
+      verifiedMcoins ||
+      appliedGiftCard ||
+      appliedCoupon
+    ) {
+      hapticNotification("error");
+      setOfflineNotice(
+        "M-Wallet, M-Coins, Gift Cards, and Coupons require internet. Use Cash or UPI while offline.",
+      );
+      return;
+    }
+
+    const fd = new FormData(event.currentTarget);
+    const formEntries: Record<string, string> = {};
+    for (const [k, v] of fd.entries()) {
+      if (typeof v === "string") formEntries[k] = v;
+    }
+
+    const nextItem: QueuedOfflineSale = {
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      locationId,
+      total: totals.total,
+      itemCount,
+      formEntries,
+    };
+    const nextQueue = [...readOfflineQueue(locationId), nextItem];
+    writeOfflineQueue(locationId, nextQueue);
+    setOfflineQueue(nextQueue);
+    setCart([]);
+    hapticNotification("success");
+    setOfflineNotice(
+      `Saved offline (${nextQueue.length} queued). Will auto-sync when online.`,
+    );
+  }
+
   return (
     <form
       ref={formRef}
       action={action}
+      onSubmit={handleFormSubmit}
       className="flex min-h-0 flex-1 flex-col gap-3 pb-20 lg:pb-0"
     >
+      {!isOnline || offlineQueue.length > 0 || offlineNotice ? (
+        <div
+          role="status"
+          className="border-warning/30 bg-warning-soft text-warning flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[12px]"
+        >
+          <span>
+            {!isOnline
+              ? "Offline mode — Cash & UPI sales will queue locally and sync when reconnected."
+              : offlineNotice ||
+                `${offlineQueue.length} offline sale${offlineQueue.length === 1 ? "" : "s"} queued.`}
+            {offlineQueue.length > 0 ? ` (${offlineQueue.length} pending)` : ""}
+          </span>
+          {isOnline && offlineQueue.length > 0 ? (
+            <button
+              type="button"
+              disabled={syncingQueue}
+              onClick={() => void syncOfflineQueue()}
+              className="border-warning/40 bg-surface text-foreground rounded border px-2.5 py-0.5 text-[11.5px] font-medium"
+            >
+              {syncingQueue ? "Syncing…" : "Sync now"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <input type="hidden" name="locationId" value={locationId} />
       <input type="hidden" name="lines" value={linesPayload} />
       <input type="hidden" name="tenders" value={tenderPayload} />
@@ -1865,7 +2089,10 @@ export function PosTerminal({
                         }
 
                         return (
-                          <li key={group.variantId}>
+                          <li
+                            key={group.variantId}
+                            className="flex items-center justify-between"
+                          >
                             <button
                               type="button"
                               onClick={() => {
@@ -1920,6 +2147,30 @@ export function PosTerminal({
                                   {group.totalAvailable} available
                                 </span>
                               </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => togglePin(product.variantId)}
+                              aria-label={
+                                pinnedVariantIds.includes(product.variantId)
+                                  ? `Unpin ${product.productName}`
+                                  : `Pin ${product.productName}`
+                              }
+                              title={
+                                pinnedVariantIds.includes(product.variantId)
+                                  ? "Unpin from Quick Picks"
+                                  : "Pin to Quick Picks"
+                              }
+                              className="text-muted-foreground hover:text-accent shrink-0 px-2.5 py-2"
+                            >
+                              <Star
+                                className={`size-3.5 ${
+                                  pinnedVariantIds.includes(product.variantId)
+                                    ? "fill-accent text-accent"
+                                    : ""
+                                }`}
+                                aria-hidden
+                              />
                             </button>
                           </li>
                         );
@@ -2009,6 +2260,36 @@ export function PosTerminal({
               </button>
             </div>
           </div>
+
+          {pinnedProducts.length > 0 ? (
+            <div className="border-border bg-surface-muted/40 flex items-center gap-1.5 overflow-x-auto border-b px-3 py-2">
+              <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[10.5px] font-medium uppercase">
+                <Star className="text-accent size-3 fill-current" aria-hidden />
+                Quick
+              </span>
+              {pinnedProducts.map((p) => (
+                <button
+                  key={p.variantId}
+                  type="button"
+                  disabled={p.price === null}
+                  onClick={() => {
+                    addProduct(p);
+                    searchRef.current?.focus();
+                  }}
+                  className="border-border bg-surface hover:border-accent hover:bg-accent-soft/40 flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors active:scale-95 disabled:opacity-50"
+                >
+                  <span className="max-w-[140px] truncate">
+                    {p.productName}
+                  </span>
+                  {p.price !== null ? (
+                    <span className="text-muted-foreground tabular-nums">
+                      {formatMoney(p.price)}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           {scanning ? (
             <div className="border-border border-b px-3 py-2">

@@ -1,12 +1,12 @@
 import Link from "next/link";
+import { redirect, notFound } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import { canAny, getViewer } from "@/lib/auth/viewer";
-import { notFound, redirect } from "next/navigation";
 import {
   getTransfer,
   getTransferCapabilities,
 } from "@/modules/transfers/server";
 import {
-  cancelTransferAction,
   closeTransferAction,
   dispatchTransferAction,
   reserveTransferAction,
@@ -27,18 +27,26 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import type { TransferLine } from "@/modules/transfers/server";
 import { ReceiveForm } from "./receive-form";
+import { CancelTransferButton } from "./cancel-transfer-button";
 
 const lineColumns: Column<TransferLine>[] = [
   {
-    key: "sku",
-    header: "SKU",
-    primary: true,
-    cell: (line) => <span className="font-mono text-[12.5px]">{line.sku}</span>,
-  },
-  {
     key: "product",
     header: "Product",
-    cell: (line) => line.variantName,
+    primary: true,
+    cell: (line) => (
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium break-words">
+          {line.productName || line.variantName}
+        </p>
+        <p className="text-muted-foreground mt-0.5 text-[11.5px] break-words">
+          <span className="font-mono">{line.sku}</span>
+          {line.variantName && line.variantName !== line.productName
+            ? ` · ${line.variantName}`
+            : ""}
+        </p>
+      </div>
+    ),
   },
   {
     key: "batch",
@@ -87,17 +95,100 @@ const lineColumns: Column<TransferLine>[] = [
     key: "returned",
     header: "Returned",
     align: "right",
-    hideOnMobile: true,
-    cell: (line) => line.returnedQty,
+    cell: (line) => (
+      <span className={line.returnedQty > 0 ? "text-warning" : ""}>
+        {line.returnedQty}
+      </span>
+    ),
   },
   {
     key: "cost",
     header: "Unit cost",
     align: "right",
-    hideOnMobile: true,
     cell: (line) => formatMoney(line.unitCost),
   },
 ];
+
+function lineQtyClass(value: number) {
+  return value > 0 ? "text-warning" : "";
+}
+
+function MobileLineCard({ line }: { line: TransferLine }) {
+  return (
+    <div className="px-4 py-4">
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium break-words">
+          {line.productName || line.variantName}
+        </p>
+        <p className="text-muted-foreground mt-0.5 text-[11.5px] break-words">
+          <span className="font-mono">{line.sku}</span>
+          {line.variantName && line.variantName !== line.productName
+            ? ` · ${line.variantName}`
+            : ""}
+        </p>
+        <p className="text-muted-foreground mt-1.5 text-[11.5px]">
+          Batch{" "}
+          <span className="text-foreground tabular-nums">
+            {line.batchNo ?? "—"}
+          </span>
+          {line.expiryDate ? ` · ${formatDate(line.expiryDate)}` : ""}
+        </p>
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2.5">
+        <div>
+          <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+            Requested
+          </dt>
+          <dd className="mt-0.5 text-[12.5px] tabular-nums">
+            {line.requestedQty}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+            Dispatched
+          </dt>
+          <dd className="mt-0.5 text-[12.5px] tabular-nums">
+            {line.dispatchedQty}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+            Received
+          </dt>
+          <dd className="mt-0.5 text-[12.5px] tabular-nums">
+            {line.receivedQty}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+            Damaged
+          </dt>
+          <dd
+            className={`mt-0.5 text-[12.5px] tabular-nums ${lineQtyClass(line.damagedQty)}`}
+          >
+            {line.damagedQty}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+            Returned
+          </dt>
+          <dd
+            className={`mt-0.5 text-[12.5px] tabular-nums ${lineQtyClass(line.returnedQty)}`}
+          >
+            {line.returnedQty}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-muted-foreground mt-3 text-[11px]">
+        Unit cost{" "}
+        <span className="text-foreground tabular-nums">
+          {formatMoney(line.unitCost)}
+        </span>
+      </p>
+    </div>
+  );
+}
 
 export default async function TransferDetailPage({
   params,
@@ -135,26 +226,40 @@ export default async function TransferDetailPage({
     0,
   );
   const open = ["in_transit", "partially_received"].includes(transfer.status);
+  const showInTransit = open || inTransitQty > 0;
   const receiveLines = transfer.lines
     .map((line) => ({
       id: line.id,
       sku: line.sku,
+      productName: line.productName,
       variantName: line.variantName,
       batchNo: line.batchNo,
       outstanding: line.dispatchedQty - line.receivedQty - line.damagedQty,
     }))
     .filter((line) => line.outstanding > 0);
+  const openDiscrepancies = transfer.discrepancies.filter(
+    (item) => item.status === "open",
+  );
+  const openDiscrepancyQty = openDiscrepancies.reduce(
+    (sum, item) => sum + item.qty,
+    0,
+  );
+  const showCancel =
+    capabilities.canExecute &&
+    ["draft", "requested", "approved", "picking", "reserved"].includes(
+      transfer.status,
+    );
+  const showReject = transfer.status === "requested" && capabilities.canApprove;
 
   return (
-    <div className="space-y-6 sm:space-y-7">
+    <div className="space-y-5 sm:space-y-6">
       <div>
         <Link href="/transfers" className={backLinkClass}>
           ← Transfers
         </Link>
         <div className="mt-2">
           <PageHeader
-            eyebrow="Transfer"
-            title={transfer.transferNo}
+            title={<span className="font-mono">{transfer.transferNo}</span>}
             subtitle={`${transfer.sourceLocationName} → ${transfer.destinationLocationName}`}
             meta={
               <>
@@ -167,98 +272,117 @@ export default async function TransferDetailPage({
             }
             actions={
               <>
-                <Link
-                  href={`/transfers/${transfer.id}/pick-list`}
-                  className={secondaryButtonClass}
-                >
-                  Pick list
-                </Link>
-                <Link
-                  href={`/transfers/${transfer.id}/challan`}
-                  className={secondaryButtonClass}
-                >
-                  Print challan
-                </Link>
-                <Link
-                  href={`/transfers/${transfer.id}/carton-labels`}
-                  className={secondaryButtonClass}
-                >
-                  Carton labels
-                </Link>
-
-                {transfer.status === "draft" && capabilities.canExecute ? (
-                  <>
-                    <TransitionButton
-                      id={transfer.id}
-                      action="submit"
-                      label="Submit"
-                    />
-                    <CancelButton id={transfer.id} />
-                  </>
+                <details className="relative">
+                  <summary
+                    className={`${secondaryButtonClass} h-11 cursor-pointer list-none gap-1 sm:h-9 [&::-webkit-details-marker]:hidden`}
+                  >
+                    Print & labels
+                    <ChevronDown className="size-3.5" aria-hidden />
+                  </summary>
+                  <div className="border-border bg-surface shadow-raised absolute left-0 z-40 mt-1.5 w-44 rounded-md border py-1 sm:right-0 sm:left-auto">
+                    <Link
+                      href={`/transfers/${transfer.id}/pick-list`}
+                      className="hover:bg-surface-muted flex min-h-11 items-center px-3 text-[13px] sm:min-h-8 sm:text-[12.5px]"
+                    >
+                      Pick list
+                    </Link>
+                    <Link
+                      href={`/transfers/${transfer.id}/challan`}
+                      className="hover:bg-surface-muted flex min-h-11 items-center px-3 text-[13px] sm:min-h-8 sm:text-[12.5px]"
+                    >
+                      Print challan
+                    </Link>
+                    <Link
+                      href={`/transfers/${transfer.id}/carton-labels`}
+                      className="hover:bg-surface-muted flex min-h-11 items-center px-3 text-[13px] sm:min-h-8 sm:text-[12.5px]"
+                    >
+                      Carton labels
+                    </Link>
+                  </div>
+                </details>
+                {showCancel ? (
+                  <CancelTransferButton
+                    id={transfer.id}
+                    transferNo={transfer.transferNo}
+                  />
                 ) : null}
 
-                {transfer.status === "requested" ? (
-                  <>
-                    {capabilities.canApprove ? (
-                      <>
-                        <TransitionButton
-                          id={transfer.id}
-                          action="approve"
-                          label="Approve"
-                        />
-                        <TransitionButton
-                          id={transfer.id}
-                          action="reject"
-                          label="Reject"
-                          withReason
-                        />
-                      </>
-                    ) : null}
-                    {capabilities.canExecute ? (
-                      <CancelButton id={transfer.id} />
-                    ) : null}
-                  </>
+                {showReject ? (
+                  <details className="relative">
+                    <summary
+                      className={`${secondaryButtonClass} h-11 cursor-pointer list-none sm:h-9 [&::-webkit-details-marker]:hidden`}
+                    >
+                      Reject
+                    </summary>
+                    <form
+                      action={transitionTransferAction}
+                      className="border-border bg-surface shadow-raised fixed inset-x-4 top-24 z-50 flex flex-col gap-2 rounded-md border p-3 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-72"
+                    >
+                      <input type="hidden" name="id" value={transfer.id} />
+                      <input type="hidden" name="action" value="reject" />
+                      <label
+                        htmlFor="reject-reason"
+                        className="text-[12px] font-medium"
+                      >
+                        Reason
+                      </label>
+                      <input
+                        id="reject-reason"
+                        name="reason"
+                        required
+                        minLength={3}
+                        maxLength={300}
+                        className={`${inputClass} min-h-11 sm:min-h-0`}
+                      />
+                      <button
+                        type="submit"
+                        className={`${dangerButtonClass} min-h-11 w-full sm:min-h-0`}
+                      >
+                        Reject transfer
+                      </button>
+                    </form>
+                  </details>
+                ) : null}
+
+                {transfer.status === "draft" && capabilities.canExecute ? (
+                  <TransitionButton
+                    id={transfer.id}
+                    action="submit"
+                    label="Submit"
+                  />
+                ) : null}
+
+                {transfer.status === "requested" && capabilities.canApprove ? (
+                  <TransitionButton
+                    id={transfer.id}
+                    action="approve"
+                    label="Approve"
+                  />
                 ) : null}
 
                 {transfer.status === "approved" && capabilities.canExecute ? (
-                  <>
-                    <ActionForm
-                      action={reserveTransferAction}
-                      id={transfer.id}
-                      label="Start picking"
-                    />
-                    <CancelButton id={transfer.id} />
-                  </>
+                  <ActionForm
+                    action={reserveTransferAction}
+                    id={transfer.id}
+                    label="Start picking"
+                  />
                 ) : null}
 
                 {transfer.status === "picking" && capabilities.canExecute ? (
-                  <>
-                    <TransitionButton
-                      id={transfer.id}
-                      action="pack"
-                      label="Mark packed"
-                    />
-                    <CancelButton id={transfer.id} />
-                  </>
+                  <TransitionButton
+                    id={transfer.id}
+                    action="pack"
+                    label="Mark packed"
+                  />
                 ) : null}
 
-                {transfer.status === "packed" && capabilities.canExecute ? (
+                {["packed", "reserved"].includes(transfer.status) &&
+                capabilities.canExecute ? (
                   <ActionForm
                     action={dispatchTransferAction}
                     id={transfer.id}
                     label="Dispatch"
                   />
-                ) : null}
-
-                {transfer.status === "reserved" && capabilities.canExecute ? (
-                  <>
-                    <ActionForm
-                      action={dispatchTransferAction}
-                      id={transfer.id}
-                      label="Dispatch"
-                    />
-                    <CancelButton id={transfer.id} />
-                  </>
                 ) : null}
               </>
             }
@@ -267,13 +391,11 @@ export default async function TransferDetailPage({
       </div>
 
       <Panel>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 text-[13px] sm:grid-cols-3 sm:px-5 lg:grid-cols-5">
-          <div>
-            <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
-              Created
-            </dt>
-            <dd className="mt-1">{formatDateTime(transfer.createdAt)}</dd>
-          </div>
+        <dl
+          className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 text-[13px] sm:px-5 ${
+            showInTransit ? "sm:grid-cols-4" : "sm:grid-cols-3"
+          }`}
+        >
           <div>
             <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
               Dispatched
@@ -292,152 +414,209 @@ export default async function TransferDetailPage({
               {transfer.receivedAt ? formatDateTime(transfer.receivedAt) : "—"}
             </dd>
           </div>
-          <div>
-            <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
-              Still in transit
-            </dt>
-            <dd className="mt-1 tabular-nums">
-              <span className={inTransitQty > 0 ? "text-warning" : ""}>
-                {inTransitQty} pcs
-              </span>
-            </dd>
-          </div>
+          {showInTransit ? (
+            <div>
+              <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
+                Still in transit
+              </dt>
+              <dd className="mt-1 tabular-nums">
+                <span className={inTransitQty > 0 ? "text-warning" : ""}>
+                  {inTransitQty} pcs
+                </span>
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="text-muted-foreground text-[10px] font-medium tracking-[0.08em] uppercase">
               Lines / units
             </dt>
             <dd className="mt-1 tabular-nums">
-              {transfer.lines.length} · {transfer.totalQty} pcs
+              {transfer.lines.length}{" "}
+              {transfer.lines.length === 1 ? "line" : "lines"} ·{" "}
+              {transfer.totalQty} pcs
             </dd>
           </div>
         </dl>
         {transfer.reason ? (
           <p className="border-border text-muted-foreground border-t px-4 py-3 text-[12.5px] sm:px-5">
+            <span className="text-foreground font-medium">Reason:</span>{" "}
             {transfer.reason}
           </p>
         ) : null}
-        {transfer.status === "reserved" ? (
-          <p className="border-warning/20 bg-warning-soft text-warning border-t px-4 py-3 text-[12px] sm:px-5">
-            {transfer.totalQty} pcs are reserved at{" "}
-            {transfer.sourceLocationName}. Dispatching takes them out of that
-            location into in-transit; the destination then receives them.
-          </p>
-        ) : null}
-        {open ? (
-          <p className="border-info/20 bg-info-soft text-info border-t px-4 py-3 text-[12px] sm:px-5">
-            {inTransitQty} pcs are in transit. Receiving records what arrived
-            (sellable or damaged); closing short returns the remainder to{" "}
-            {transfer.sourceLocationName}.
-          </p>
-        ) : null}
       </Panel>
 
-      <Panel>
-        <PanelHeader
-          title="Lines"
-          description="Requested is what the source was asked to send. Dispatched is what actually left the source. Received is what arrived sellable at the destination, and damaged is what arrived unusable. Returned went back to the source when the transfer was closed short."
-        />
-        <DataTable
-          columns={lineColumns}
-          rows={transfer.lines}
-          getKey={(line) => line.id}
-          caption="Transfer lines"
-          emptyTitle="No lines on this transfer"
-        />
-      </Panel>
+      {openDiscrepancies.length > 0 ? (
+        <a
+          href="#discrepancies"
+          className="border-warning/25 bg-warning-soft text-warning flex min-h-11 items-center justify-between gap-3 rounded-lg border px-4 py-3 text-[12.5px] font-medium"
+        >
+          <span>
+            {openDiscrepancies.length} open{" "}
+            {openDiscrepancies.length === 1 ? "discrepancy" : "discrepancies"} ·{" "}
+            {openDiscrepancyQty} pcs
+          </span>
+          <span className="whitespace-nowrap">Review →</span>
+        </a>
+      ) : null}
+
+      {open && !capabilities.canReceive && receiveLines.length > 0 ? (
+        <p className="border-info/20 bg-info-soft text-info rounded-lg border px-4 py-3 text-[12.5px]">
+          Waiting for {transfer.destinationLocationName} to receive.
+        </p>
+      ) : null}
 
       {open && capabilities.canReceive && receiveLines.length > 0 ? (
         <Panel>
-          <PanelHeader
-            title="Receive goods"
-            description="Received units become sellable; damaged units are stored as damaged. Partial receipts are allowed."
-          />
+          <PanelHeader title="Receive goods" />
           <div className="px-4 py-4 sm:px-5">
             <ReceiveForm transferId={transfer.id} lines={receiveLines} />
           </div>
         </Panel>
       ) : null}
 
+      <Panel>
+        <PanelHeader title="Lines" />
+        <DataTable
+          columns={lineColumns}
+          rows={transfer.lines}
+          getKey={(line) => line.id}
+          caption="Transfer lines"
+          emptyTitle="No lines on this transfer"
+          mobileRow={(line) => <MobileLineCard line={line} />}
+        />
+      </Panel>
+
       {open && capabilities.canClose ? (
-        <Panel>
-          <PanelHeader
-            title="Close with discrepancy"
-            description="Any stock still in transit is returned to the source and recorded as an open discrepancy."
-          />
+        <details className="group bg-surface shadow-card overflow-hidden rounded-lg border">
+          <summary className="hover:bg-surface-muted flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] font-medium transition-colors sm:px-5 [&::-webkit-details-marker]:hidden">
+            <span className="text-danger">Close transfer short</span>
+            <ChevronDown
+              className="text-muted-foreground size-4 transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
           <form
             action={closeTransferAction}
-            className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:px-5"
+            className="border-border space-y-3 border-t px-4 py-4 sm:px-5"
           >
             <input type="hidden" name="transferId" value={transfer.id} />
-            <input
-              name="reason"
-              required
-              placeholder="Reason for closing short"
-              maxLength={300}
-              className={`${inputClass} sm:max-w-xs`}
-            />
-            <button type="submit" className={secondaryButtonClass}>
-              Close transfer
-            </button>
+            {inTransitQty > 0 ? (
+              <p className="text-muted-foreground text-[12px]">
+                Remaining {inTransitQty} pcs returns to{" "}
+                {transfer.sourceLocationName} and records an open discrepancy.
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label
+                  htmlFor="close-reason"
+                  className="text-[12px] font-medium"
+                >
+                  Reason
+                </label>
+                <input
+                  id="close-reason"
+                  name="reason"
+                  required
+                  maxLength={300}
+                  className={`${inputClass} mt-1 min-h-11 sm:min-h-0`}
+                />
+              </div>
+              <button
+                type="submit"
+                className={`${dangerButtonClass} min-h-11 w-full sm:min-h-0 sm:w-auto`}
+              >
+                Close transfer
+              </button>
+            </div>
           </form>
-        </Panel>
+        </details>
       ) : null}
 
       {transfer.discrepancies.length > 0 ? (
-        <Panel>
-          <PanelHeader
-            title="Discrepancies"
-            description="Unresolved shortages stay visible until someone reconciles them."
-          />
-          <ul className="divide-border divide-y">
-            {transfer.discrepancies.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-medium tabular-nums">
-                    {item.qty} units
-                    <span className="text-muted-foreground ml-2 font-normal">
+        <div id="discrepancies" className="scroll-mt-20">
+          <Panel>
+            <PanelHeader title="Discrepancies" />
+            <ul className="divide-border divide-y">
+              {transfer.discrepancies.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[13px] font-medium tabular-nums">
+                        {item.qty} {item.qty === 1 ? "unit" : "units"}
+                      </p>
+                      <StatusBadge status={item.status} />
+                    </div>
+                    <p className="text-muted-foreground mt-1 text-[12px] break-words">
                       {item.reason}
-                    </span>
-                  </p>
-                  <p className="text-muted-foreground mt-0.5 text-[11.5px]">
-                    {formatDateTime(item.createdAt)}
-                  </p>
-                </div>
-                <StatusBadge status={item.status} />
-                {item.status === "open" && capabilities.canClose ? (
-                  <form
-                    action={resolveDiscrepancyAction}
-                    className="flex items-center gap-2"
-                  >
-                    <input type="hidden" name="discrepancyId" value={item.id} />
-                    <input
-                      type="hidden"
-                      name="transferId"
-                      value={transfer.id}
-                    />
-                    <input
-                      name="reason"
-                      required
-                      minLength={3}
-                      maxLength={300}
-                      placeholder="Resolution"
-                      className={`${inputClass} h-8 w-40`}
-                    />
-                    <button
-                      type="submit"
-                      className={`${secondaryButtonClass} h-8 px-2.5 text-[12px]`}
+                    </p>
+                    <p className="text-muted-foreground mt-0.5 text-[11.5px]">
+                      {formatDateTime(item.createdAt)}
+                    </p>
+                  </div>
+                  {item.status === "open" && capabilities.canClose ? (
+                    <form
+                      action={resolveDiscrepancyAction}
+                      className="flex flex-col gap-2 sm:flex-row sm:items-center"
                     >
-                      Resolve
-                    </button>
-                  </form>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Panel>
+                      <input
+                        type="hidden"
+                        name="discrepancyId"
+                        value={item.id}
+                      />
+                      <input
+                        type="hidden"
+                        name="transferId"
+                        value={transfer.id}
+                      />
+                      <label htmlFor={`resolve-${item.id}`} className="sr-only">
+                        Resolution
+                      </label>
+                      <input
+                        id={`resolve-${item.id}`}
+                        name="reason"
+                        required
+                        minLength={3}
+                        maxLength={300}
+                        placeholder="Resolution"
+                        className={`${inputClass} min-h-11 sm:min-h-0 sm:w-40`}
+                      />
+                      <button
+                        type="submit"
+                        className={`${secondaryButtonClass} min-h-11 w-full sm:min-h-0 sm:w-auto`}
+                      >
+                        Resolve
+                      </button>
+                    </form>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <div className="border-border bg-surface-muted/40 flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] sm:px-5">
+              <span className="text-muted-foreground">
+                Move damaged stock to quarantine or record a shortage
+                adjustment:
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/stock/quarantine"
+                  className="text-accent font-medium hover:underline"
+                >
+                  Quarantine damaged →
+                </Link>
+                <Link
+                  href="/stock/adjustment"
+                  className="text-accent font-medium hover:underline"
+                >
+                  New adjustment →
+                </Link>
+              </div>
+            </div>
+          </Panel>
+        </div>
       ) : null}
 
       {transfer.receipts.length > 0 ? (
@@ -479,7 +658,7 @@ function ActionForm({
   return (
     <form action={action}>
       <input type="hidden" name="id" value={id} />
-      <button type="submit" className={buttonClass}>
+      <button type="submit" className={`${buttonClass} min-h-11 sm:min-h-0`}>
         {label}
       </button>
     </form>
@@ -490,43 +669,17 @@ function TransitionButton({
   id,
   action,
   label,
-  withReason,
 }: {
   id: string;
-  action: "submit" | "approve" | "reject" | "pack";
+  action: "submit" | "approve" | "pack";
   label: string;
-  withReason?: boolean;
 }) {
   return (
-    <form
-      action={transitionTransferAction}
-      className="flex w-full items-center gap-2 sm:w-auto"
-    >
+    <form action={transitionTransferAction}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="action" value={action} />
-      {withReason ? (
-        <input
-          name="reason"
-          required
-          minLength={3}
-          maxLength={300}
-          placeholder="Reason"
-          className={`${inputClass} h-9 w-full sm:w-40`}
-        />
-      ) : null}
-      <button type="submit" className={buttonClass}>
+      <button type="submit" className={`${buttonClass} min-h-11 sm:min-h-0`}>
         {label}
-      </button>
-    </form>
-  );
-}
-
-function CancelButton({ id }: { id: string }) {
-  return (
-    <form action={cancelTransferAction}>
-      <input type="hidden" name="id" value={id} />
-      <button type="submit" className={dangerButtonClass}>
-        Cancel
       </button>
     </form>
   );

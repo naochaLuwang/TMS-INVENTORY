@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { getPosDashboard } from "@/modules/pos/server";
 import { getOnlineOrderDashboard } from "@/modules/integrations/online-orders";
+import { getAssociateCouponReport } from "@/modules/reporting/server";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import type { ReportWindow } from "@/lib/date-range";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -21,14 +22,23 @@ export async function SalesTab({
   canUsePos: boolean;
   canReadOnline: boolean;
 }) {
-  const [posDashboard, onlineDashboard] = await Promise.all([
+  const [posDashboard, onlineDashboard, associateReport] = await Promise.all([
     canUsePos
       ? getPosDashboard(locationId, window.startDay, window.endDay)
       : Promise.resolve(null),
     canReadOnline
       ? getOnlineOrderDashboard(window.startDay, window.endDay)
       : Promise.resolve(null),
+    canUsePos
+      ? getAssociateCouponReport({
+          fromIso: window.fromIso,
+          toIso: window.toIso,
+          locationId: locationId ?? undefined,
+        }).catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  const leaderboard = (associateReport?.associates ?? []).slice(0, 8);
 
   if (!posDashboard && !onlineDashboard) {
     return (
@@ -277,6 +287,68 @@ export async function SalesTab({
           </div>
         </Panel>
       </div>
+
+      {leaderboard.length > 0 ? (
+        <Panel>
+          <PanelHeader
+            title="Target vs achievement leaderboard"
+            description="Net sales against monthly advisor targets."
+            actions={
+              <Link
+                href={reportHref("/reports/associates", window, locationId)}
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[12px]"
+              >
+                Full report <ArrowRight className="size-3" aria-hidden />
+              </Link>
+            }
+          />
+          <ul className="divide-border divide-y">
+            {leaderboard.map((row, idx) => {
+              const target = row.monthlyTarget;
+              const pct =
+                target > 0
+                  ? Math.min(100, Math.round((row.netSales / target) * 100))
+                  : null;
+              return (
+                <li
+                  key={`${row.associateName}:${idx}`}
+                  className="px-4 py-3 sm:px-5"
+                >
+                  <div className="flex items-center justify-between gap-3 text-[12.5px]">
+                    <span className="flex min-w-0 items-center gap-2 font-medium">
+                      <span className="text-muted-foreground w-5 font-mono text-[11.5px]">
+                        #{idx + 1}
+                      </span>
+                      <span className="truncate">{row.associateName}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      <span className="font-semibold">
+                        {formatMoney(row.netSales)}
+                      </span>
+                      {target > 0 ? (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          / {formatMoney(target)} ({pct}%)
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  {pct !== null ? (
+                    <div className="bg-surface-muted mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
+                      <div
+                        className={`h-full rounded-full ${
+                          pct >= 100 ? "bg-success" : "bg-accent"
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+      ) : null}
     </div>
   );
 }

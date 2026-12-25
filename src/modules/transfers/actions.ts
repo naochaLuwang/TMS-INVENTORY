@@ -10,7 +10,7 @@ import {
   closeTransfer,
   createTransfer,
   dispatchTransfer,
-  listNetworkAvailability,
+  listTransferRequestCandidates,
   receiveTransfer,
   requestTransfer,
   reserveTransfer,
@@ -18,14 +18,16 @@ import {
   transitionTransfer,
 } from "./server";
 import {
-  availabilityQuerySchema,
+  candidateQuerySchema,
   closeTransferSchema,
   createTransferSchema,
   receiveTransferSchema,
   requestTransferSchema,
   resolveDiscrepancySchema,
+  TRANSFER_REQUEST_CANDIDATE_PAGE_SIZE,
   transitionTransferSchema,
 } from "./schemas";
+import type { CandidateQueryInput } from "./schemas";
 
 export type FormState = { error?: string; correlationId?: string };
 
@@ -85,18 +87,21 @@ export async function requestTransferAction(
   redirect(`/transfers/${transferId}`);
 }
 
-export async function searchAvailabilityAction(input: {
-  sourceLocationId: string;
-  query?: string;
-}) {
-  const parsed = availabilityQuerySchema.safeParse(input);
-  if (!parsed.success) return { rows: [] };
+export async function listRequestCandidatesAction(input: CandidateQueryInput) {
+  const parsed = candidateQuerySchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
 
+  const page = parsed.data.page ?? 1;
   try {
-    const rows = await listNetworkAvailability(parsed.data);
-    return { rows };
+    return await listTransferRequestCandidates({
+      destinationLocationId: parsed.data.destinationLocationId,
+      query: parsed.data.query,
+      outOfStockOnly: parsed.data.outOfStockOnly ?? true,
+      limit: TRANSFER_REQUEST_CANDIDATE_PAGE_SIZE,
+      offset: (page - 1) * TRANSFER_REQUEST_CANDIDATE_PAGE_SIZE,
+    });
   } catch (error) {
-    return { rows: [], error: toActionError(error).error };
+    return { error: toActionError(error).error };
   }
 }
 

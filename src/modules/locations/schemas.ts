@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { optionalText } from "@/lib/validation/common";
+import { checkbox, optionalText, uuid } from "@/lib/validation/common";
 
 export const locationTypes = [
   "warehouse",
@@ -22,3 +22,11 @@ export const locationSchema = z.object({
 });
 
 export type LocationInput = z.infer<typeof locationSchema>;
+
+export const updateLocationSchema = locationSchema.extend({
+  locationId: uuid,
+  isActive: checkbox,
+  onlineFulfillmentEnabled: checkbox,
+});
+
+export type UpdateLocationInput = z.infer<typeof updateLocationSchema>;

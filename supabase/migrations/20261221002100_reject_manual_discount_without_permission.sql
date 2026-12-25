@@ -346,7 +346,7 @@ begin
            b.id
   for update;
 
-  v_sale_no := app.next_doc_no('INV');
+  v_sale_no := app.next_doc_no('INV', p_location_id);
   insert into public.sales (
     id, sale_no, location_id, shift_id, customer_name, customer_phone,
     customer_gstin, notes, sold_by, sales_associate_id, sales_associate_name,

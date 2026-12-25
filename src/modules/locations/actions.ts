@@ -4,8 +4,12 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { firstIssue } from "@/lib/validation/common";
 import { toActionError } from "@/lib/errors/app-error";
-import { createLocation, setLocationPickupEnabled } from "./server";
-import { locationSchema } from "./schemas";
+import {
+  createLocation,
+  setLocationPickupEnabled,
+  updateLocation,
+} from "./server";
+import { locationSchema, updateLocationSchema } from "./schemas";
 import { z } from "zod";
 
 export type FormState = { error?: string; correlationId?: string };
@@ -26,6 +30,26 @@ export async function createLocationAction(
   }
 
   revalidatePath("/locations");
+  redirect("/locations");
+}
+
+export async function updateLocationAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const parsed = updateLocationSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+
+  try {
+    await updateLocation(parsed.data);
+  } catch (error) {
+    return toActionError(error);
+  }
+
+  revalidatePath("/locations");
+  revalidatePath(`/locations/${parsed.data.locationId}/edit`);
   redirect("/locations");
 }
 

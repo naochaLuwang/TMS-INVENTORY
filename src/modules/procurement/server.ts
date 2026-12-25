@@ -219,6 +219,11 @@ export type SupplierDetail = SupplierRow & {
   orders: PurchaseOrderRow[];
   invoices: PurchaseInvoiceRow[];
   returns: PurchaseReturnRow[];
+  ledgerSummary: {
+    totalInvoiced: number;
+    totalReturned: number;
+    netPayable: number;
+  };
 };
 
 export async function getSupplierDetail(
@@ -228,37 +233,83 @@ export async function getSupplierDetail(
   if (!supplier) return null;
 
   const supabase = await createClient();
-  const [poRes, invRes, retRes] = await Promise.all([
-    supabase
-      .from("purchase_orders")
-      .select(
-        "id, po_no, status, order_date, expected_date, total_value, created_at, locations(name), purchase_order_items(id)",
-      )
-      .eq("supplier_id", id)
-      .order("created_at", { ascending: false })
-      .limit(50),
-    supabase
-      .from("goods_receipts")
-      .select(
-        "id, grn_no, status, receipt_date, posted_at, supplier_invoice_no, locations(name)",
-      )
-      .eq("supplier_id", id)
-      .eq("source", "direct_invoice")
-      .order("created_at", { ascending: false })
-      .limit(50),
-    supabase
-      .from("purchase_returns")
-      .select(
-        "id, return_no, status, return_date, reason, posted_at, goods_receipts(grn_no)",
-      )
-      .eq("supplier_id", id)
-      .order("created_at", { ascending: false })
-      .limit(50),
-  ]);
+  const [poRes, invRes, retRes, postedGrnsRes, postedRetsRes] =
+    await Promise.all([
+      supabase
+        .from("purchase_orders")
+        .select(
+          "id, po_no, status, order_date, expected_date, total_value, created_at, locations(name), purchase_order_items(id)",
+        )
+        .eq("supplier_id", id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      supabase
+        .from("goods_receipts")
+        .select(
+          "id, grn_no, status, receipt_date, posted_at, supplier_invoice_no, locations(name)",
+        )
+        .eq("supplier_id", id)
+        .eq("source", "direct_invoice")
+        .order("created_at", { ascending: false })
+        .limit(50),
+      supabase
+        .from("purchase_returns")
+        .select(
+          "id, return_no, status, return_date, reason, posted_at, goods_receipts(grn_no)",
+        )
+        .eq("supplier_id", id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      supabase
+        .from("goods_receipts")
+        .select("id, goods_receipt_items(accepted_qty, unit_cost)")
+        .eq("supplier_id", id)
+        .eq("status", "posted"),
+      supabase
+        .from("purchase_returns")
+        .select("id, purchase_return_items(return_qty, unit_cost)")
+        .eq("supplier_id", id)
+        .eq("status", "posted"),
+    ]);
 
   if (poRes.error) throw fromDbError(poRes.error);
   if (invRes.error) throw fromDbError(invRes.error);
   if (retRes.error) throw fromDbError(retRes.error);
+
+  let totalInvoiced = 0;
+  for (const grn of postedGrnsRes.data ?? []) {
+    const items = Array.isArray(grn.goods_receipt_items)
+      ? grn.goods_receipt_items
+      : [];
+    for (const item of items as {
+      accepted_qty?: number;
+      unit_cost?: number | string;
+    }[]) {
+      totalInvoiced +=
+        Number(item.accepted_qty ?? 0) * Number(item.unit_cost ?? 0);
+    }
+  }
+
+  let totalReturned = 0;
+  for (const ret of postedRetsRes.data ?? []) {
+    const items = Array.isArray(ret.purchase_return_items)
+      ? ret.purchase_return_items
+      : [];
+    for (const item of items as {
+      return_qty?: number;
+      unit_cost?: number | string;
+    }[]) {
+      totalReturned +=
+        Number(item.return_qty ?? 0) * Number(item.unit_cost ?? 0);
+    }
+  }
+
+  totalInvoiced = Math.round(totalInvoiced * 100) / 100;
+  totalReturned = Math.round(totalReturned * 100) / 100;
+  const netPayable = Math.max(
+    0,
+    Math.round((totalInvoiced - totalReturned) * 100) / 100,
+  );
 
   return {
     ...supplier,
@@ -297,6 +348,11 @@ export async function getSupplierDetail(
       reason: row.reason,
       postedAt: row.posted_at,
     })),
+    ledgerSummary: {
+      totalInvoiced,
+      totalReturned,
+      netPayable,
+    },
   };
 }
 
